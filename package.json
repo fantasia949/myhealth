@@ -13,6 +13,7 @@
     "lint": "oxlint --ignore-pattern archived/**",
     "lint:fix": "oxlint --fix  --ignore-pattern archived/**"
   },
+  "packageManager": "pnpm@11.28.13",
   "dependencies": {
     "@echarts-readymade/core": "^2.0.6",
     "@echarts-readymade/line": "^2.0.6",
