@@ -94,7 +94,7 @@ const range: Record<string, number[]> = {
   IgM: [22, 240],
   'DHEA.SO4': [0.889, 4.27],
   Weight: [65, 75],
-  Ketone: [0.5, 3],
+  Ketone: [0.1, 0.3],
   SHBG: [15, 55],
   'Cystatin C': [0.7, 1.1],
   'P-LCR': [6, 41],
@@ -103,6 +103,7 @@ const range: Record<string, number[]> = {
   'Total Choles / HDL': [0, 3.5],
   Estradiol: [10, 40],
   TSAT: [15, 50],
+  'Lipoprotein - APO-B': [0, 90]
 }
 
 const strictRange: Record<string, number[]> = {
@@ -113,6 +114,7 @@ const strictRange: Record<string, number[]> = {
   'CRP-hs': [0, 1],
   SHBG: [20, 40],
   Estradiol: [20, 30],
+   'Lipoprotein - APO-B': [0, 80],
   //   Calcium: [9.0, 9.8]
   // Creatinine: 0.7–1.1
   // BUN: 8–16
