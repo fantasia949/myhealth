@@ -74,5 +74,5 @@ export default {
     '-melatonin', // con 200mg sang toi
   ],
   review: ['mien', '+khoai lang', 'preload-glucose', ''],
-  plan: ['+astaxanthin', '+ngoc-cau', '+phuc-linh', '+lipoic-acid'],
+  plan: ['+astaxanthin', '+ngoc-cau', '+phuc-linh', '+lipoic-acid', '+blueberry', '+curcumin', '+oyster', '+gac-oil', '-hmb', '+calcium-citrate', '++magesium'],
 }

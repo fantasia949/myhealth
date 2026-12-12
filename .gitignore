@@ -8,3 +8,5 @@ blob-report/
 *.log
 /*.png
 
+.vercel
+.env*

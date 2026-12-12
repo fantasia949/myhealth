@@ -1,6 +1,6 @@
 {
   "name": "myhealth",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "",
   "keywords": [],
   "type": "module",
@@ -23,30 +23,30 @@
     "echarts": "6.1.0",
     "echarts-for-react": "^3.1.0",
     "echarts-stat": "^1.2.0",
-    "jotai": "^3.0.2",
+    "jotai": "^3.1.0",
     "ogl": "^1.0.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "eslint-plugin-react-you-might-not-need-an-effect": "^1.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint-plugin-react-you-might-not-need-an-effect": "^1.4.0",
     "oxc-transform-react": "^0.158.0",
-    "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0"
   },
   "browserslist": [
     "last 2 Chrome versions"
   ],
-  "packageManager": "pnpm@11.28.13"
+  "packageManager": "pnpm@12.29.0"
 }
