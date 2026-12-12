@@ -231,6 +231,7 @@ This document provides an overview of all implemented charts in the application.
 **Purpose:** An ECharts Parallel Coordinates visualization tracking the longitudinal evolution of Spearman rank percentiles over time for the top 10 most volatile biomarkers (ranked by Coefficient of Variation, CV = SD / Mean). It reveals rank inversions and shifting physiological dynamics across historical measurement dates.
 
 **Key Features:**
+
 - **Parallel Axis Layout:** Each vertical axis represents a measurement date in chronological order.
 - **Spearman Rank Percentiles:** Converts non-inferred historical ranks into 0–100% percentiles (with 1st percentile / top ranks at the top).
 - **Interactive Tooltip:** Shows biomarker name, percentile rank, and raw numerical value for each date.
@@ -244,6 +245,7 @@ This document provides an overview of all implemented charts in the application.
 **Purpose:** A dual time-series line chart equipped with an ECharts interactive brush tool (`lineX`) allowing users to drag and isolate arbitrary historical time windows. Unlike all-time static correlation averages, it computes local Spearman/Pearson correlation strictly over the brushed window, highlighting statistically significant windows ($p \le \alpha$) with an ECharts `markArea` highlight and displaying a live summary badge (local $\rho$, $p$-value, sample size $N$, and significance status).
 
 **Key Features:**
+
 - **Interactive Time-Window Brush:** Allows horizontal brush selection across timeline dates.
 - **Dynamic Secondary Biomarker Selector:** Lets the user pick any candidate biomarker to compare against the primary target, defaulting to the top correlate.
 - **Spearman Rank Trajectories:** Plots dual rank trajectories over time (`formattedLabels`).

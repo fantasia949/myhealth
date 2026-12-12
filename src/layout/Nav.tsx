@@ -39,8 +39,6 @@ import { Spinner } from '../components/ui/Spinner'
 export type NavProps = {
   selected: string[]
   onSelect: (name: string) => void
-  chartType: string
-  onChartTypeChange: (type: string) => void
   onClearSelection: () => void
   filterText: string
   filterTag: string | null
@@ -74,8 +72,6 @@ export default React.memo<NavProps>(
   ({
     selected,
     onSelect,
-    chartType: _chartType,
-    onChartTypeChange: _onChartTypeChange,
     onClearSelection,
     filterText,
     filterTag,

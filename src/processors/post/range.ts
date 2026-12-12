@@ -103,7 +103,7 @@ const range: Record<string, number[]> = {
   'Total Choles / HDL': [0, 3.5],
   Estradiol: [10, 40],
   TSAT: [15, 50],
-  'Lipoprotein - APO-B': [0, 90]
+  'Lipoprotein - APO-B': [0, 90],
 }
 
 const strictRange: Record<string, number[]> = {
@@ -114,7 +114,7 @@ const strictRange: Record<string, number[]> = {
   'CRP-hs': [0, 1],
   SHBG: [20, 40],
   Estradiol: [20, 30],
-   'Lipoprotein - APO-B': [0, 80],
+  'Lipoprotein - APO-B': [0, 80],
   //   Calcium: [9.0, 9.8]
   // Creatinine: 0.7–1.1
   // BUN: 8–16

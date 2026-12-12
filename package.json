@@ -3,6 +3,7 @@
   "version": "1.0.1",
   "description": "",
   "keywords": [],
+  "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,7 +13,6 @@
     "lint": "oxlint --ignore-pattern archive/**",
     "lint:fix": "oxlint --fix --ignore-pattern archive/**"
   },
-  "packageManager": "pnpm@11.28.13",
   "dependencies": {
     "@headlessui/react": "^2.2.10",
     "@heroicons/react": "^2.2.0",
@@ -46,5 +46,6 @@
   },
   "browserslist": [
     "last 2 Chrome versions"
-  ]
+  ],
+  "packageManager": "pnpm@11.28.13"
 }

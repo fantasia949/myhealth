@@ -7,14 +7,17 @@ This repository contains a React 19 + TypeScript health biomarker analytics dash
 ## Chart Design Guidelines
 
 ### Dark Theme Consistency
+
 - All ECharts instances must set `backgroundColor: 'transparent'` and `theme: 'dark'`.
 - Shared palette is imported from `src/layout/Chart2.tsx` (`CHART_PALETTE`). Do not hardcode series colors.
 
 ### Tooltip Format
+
 - Standardize tooltips with `#111111` background, `#3a3a3a80` border, and `#f0f0f0` text.
 - Include rich context (date, percentile/rank, raw numerical value, unit). Guard against null/undefined values and `NaN`.
 
 ### ECharts Data & Missing Values
+
 - Sentinel value `'-'` should be used for missing data points in time-series and parallel coordinate lines to render clean gaps without throwing errors.
 - Always guard against missing or non-numeric entries when iterating over raw biomarker data (`BioMarker[1]`).
 

@@ -6,16 +6,22 @@ import Table from './layout/Table'
 const DarkVeil = React.lazy(() => import('./components/ui/DarkVeil'))
 const PValue = React.lazy(() => import('./features/analysis/PValue'))
 const Correlation = React.lazy(() => import('./features/correlation/Correlation'))
-const SupplementCorrelation = React.lazy(() => import('./features/correlation/SupplementCorrelation'))
+const SupplementCorrelation = React.lazy(
+  () => import('./features/correlation/SupplementCorrelation'),
+)
 const SystemClustering = React.lazy(() => import('./features/analysis/SystemClustering'))
 import { useAtomValue, useAtom } from 'jotai'
 
 const ScatterChart = React.lazy(() => import('./components/charts/ScatterChart'))
 const CorrelationHeatmap = React.lazy(() => import('./features/correlation/CorrelationHeatmap'))
 const RadarChart = React.lazy(() => import('./components/charts/RadarChart'))
-const CorrelationChordDiagram = React.lazy(() => import('./features/correlation/CorrelationChordDiagram'))
+const CorrelationChordDiagram = React.lazy(
+  () => import('./features/correlation/CorrelationChordDiagram'),
+)
 const RankScatterMatrix = React.lazy(() => import('./components/charts/RankScatterMatrix'))
-const LongitudinalRankParallel = React.lazy(() => import('./components/charts/LongitudinalRankParallel'))
+const LongitudinalRankParallel = React.lazy(
+  () => import('./components/charts/LongitudinalRankParallel'),
+)
 
 import {
   getBioMarkersAtom,
@@ -43,9 +49,8 @@ export default function App() {
   const [showOrigColumns, setShowOrigColumns] = React.useState<boolean>(false)
   const [showRecords, setShowRecords] = React.useState<number>(5)
   const [chartKeys, setChartKeys] = React.useState<string[] | null>(null)
-  const [chartType, setChartType] = React.useState<string>('scatter')
   const [comparedSourceTarget, setSourceTarget] = React.useState<BioMarker[] | null>(null)
-  const [corrlationKey, setCorrelationKey] = React.useState<string | null>(null)
+  const [correlationKey, setCorrelationKey] = React.useState<string | null>(null)
   const [correlationSupplement, setCorrelationSupplement] = React.useState<string | null>(null)
   const [showAiKey, setShowAiKey] = React.useState(false)
   const [showGistToken, setShowGistToken] = React.useState(false)
@@ -193,10 +198,6 @@ export default function App() {
     })
   }, [])
 
-  const onChartTypeChange = React.useCallback((type: string) => {
-    setChartType(type)
-  }, [])
-
   const onClearSelection = React.useCallback(() => {
     setSelect([])
     setChartKeys(null)
@@ -219,8 +220,6 @@ export default function App() {
     () => ({
       selected,
       onSelect,
-      chartType,
-      onChartTypeChange,
       onClearSelection,
       filterText: searchText,
       filterTag,
@@ -242,8 +241,6 @@ export default function App() {
     [
       selected,
       onSelect,
-      chartType,
-      onChartTypeChange,
       onClearSelection,
       searchText,
       filterTag,
@@ -334,13 +331,10 @@ export default function App() {
           {filterTag && (!chartKeys || chartKeys.length === 0) && (
             <RadarChart data={radarChartData} tag={filterTag} />
           )}
-          {chartKeys && chartKeys.length > 0 && chartType === 'scatter' && (
-            <ScatterChart keys={chartKeys} />
+          {chartKeys && chartKeys.length > 0 && <ScatterChart keys={chartKeys} />}
+          {chartKeys && chartKeys.length >= 2 && chartKeys.length <= 5 && (
+            <RankScatterMatrix keys={chartKeys} />
           )}
-          {chartKeys &&
-            chartKeys.length >= 2 &&
-            chartKeys.length <= 5 &&
-            chartType === 'scatter' && <RankScatterMatrix keys={chartKeys} />}
         </>
       )
     }
@@ -374,7 +368,7 @@ export default function App() {
         }
       >
         <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
-        <Correlation target={corrlationKey} onClose={onCorrelationClose} />
+        <Correlation target={correlationKey} onClose={onCorrelationClose} />
         <SupplementCorrelation
           supplementName={correlationSupplement}
           onClose={onSupplementCorrelationClose}

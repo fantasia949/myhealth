@@ -12,19 +12,19 @@ MyHealth is a **client-side personal health tracking and biomarker analysis dash
 
 ## Tech Stack
 
-| Layer            | Technology                                                        |
-| ---------------- | ----------------------------------------------------------------- |
-| UI framework     | React 19 + TypeScript 7                                           |
-| Bundler          | Vite 8                                                            |
-| Styling          | Tailwind CSS 4                                                    |
-| State management | Jotai 3 (atomic, async atoms)                                     |
-| Data tables      | TanStack React Table 9                                            |
-| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)                     |
-| Statistics       | @stdlib/stats-pcorrtest, echarts-stat                             |
-| UI components    | @headlessui/react, @heroicons/react                               |
-| Utilities        | classnames, react-markdown                                        |
-| Testing          | Playwright 1 (E2E + benchmarks)                                   |
-| Package manager  | **pnpm** (use pnpm for all install/run commands)                  |
+| Layer            | Technology                                       |
+| ---------------- | ------------------------------------------------ |
+| UI framework     | React 19 + TypeScript 7                          |
+| Bundler          | Vite 8                                           |
+| Styling          | Tailwind CSS 4                                   |
+| State management | Jotai 3 (atomic, async atoms)                    |
+| Data tables      | TanStack React Table 9                           |
+| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)    |
+| Statistics       | @stdlib/stats-pcorrtest, echarts-stat            |
+| UI components    | @headlessui/react, @heroicons/react              |
+| Utilities        | classnames, react-markdown                       |
+| Testing          | Playwright 1 (E2E + benchmarks)                  |
+| Package manager  | **pnpm** (use pnpm for all install/run commands) |
 
 ---
 
@@ -209,20 +209,20 @@ When adding or modifying features:
 
 ## Key Files for Common Tasks
 
-| Task                             | Files to read / modify                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------ |
-| Add a new chart                  | `src/components/charts/`, `src/features/correlation/`, `src/atom/dataAtom.ts`  |
-| Add a new data processor         | `src/processors/{pre,enrich,post}/`                                            |
-| Add a new biomarker field        | `src/data/`, `src/processors/`, `src/types/biomarker.ts`                       |
-| Change state / derived data      | `src/atom/`                                                                    |
-| Integrate a new external service | `src/service/`                                                                 |
-| Update the data table            | `src/layout/Table.tsx`                                                         |
-| Adjust correlation logic         | `src/processors/stats.ts`, `src/atom/correlationAtom.ts`                       |
-| Update PhenoAge algorithm        | `src/processors/enrich/phenoAge.ts`                                            |
-| Add a new data snapshot          | `src/data/` (new `YYYYMMDD.ts`), `src/data/loader.ts`                          |
+| Task                             | Files to read / modify                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------- |
+| Add a new chart                  | `src/components/charts/`, `src/features/correlation/`, `src/atom/dataAtom.ts`    |
+| Add a new data processor         | `src/processors/{pre,enrich,post}/`                                              |
+| Add a new biomarker field        | `src/data/`, `src/processors/`, `src/types/biomarker.ts`                         |
+| Change state / derived data      | `src/atom/`                                                                      |
+| Integrate a new external service | `src/service/`                                                                   |
+| Update the data table            | `src/layout/Table.tsx`                                                           |
+| Adjust correlation logic         | `src/processors/stats.ts`, `src/atom/correlationAtom.ts`                         |
+| Update PhenoAge algorithm        | `src/processors/enrich/phenoAge.ts`                                              |
+| Add a new data snapshot          | `src/data/` (new `YYYYMMDD.ts`), `src/data/loader.ts`                            |
 | Update supplement tracking       | `src/processors/enrich/suppStack.ts`, `src/components/ui/SupplementsPopover.tsx` |
-| Work with notes / annotations    | `src/types/notes.ts`, `src/features/notes/`, `src/atom/dataAtom.ts`            |
-| Add or adjust UI components      | `src/components/ui/`, `src/layout/`                                            |
+| Work with notes / annotations    | `src/types/notes.ts`, `src/features/notes/`, `src/atom/dataAtom.ts`              |
+| Add or adjust UI components      | `src/components/ui/`, `src/layout/`                                              |
 
 ---
 
