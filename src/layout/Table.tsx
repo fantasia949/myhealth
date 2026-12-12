@@ -2,7 +2,13 @@ import SupplementsPopover from '../components/ui/SupplementsPopover'
 import React from 'react'
 import cn from 'classnames'
 import { labels } from '../data'
-import { visibleDataAtom, notesAtom, filterTextAtom, tagAtom } from '../atom/dataAtom'
+import {
+  visibleDataAtom,
+  notesAtom,
+  filterTextAtom,
+  tagAtom,
+  averageCountAtom,
+} from '../atom/dataAtom'
 import { useAtomValue } from 'jotai'
 import {
   useTable,
@@ -31,7 +37,6 @@ import {
   InboxIcon,
   MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline'
-import { averageCountAtom } from '../atom/dataAtom'
 import { BioMarker } from '../types/biomarker'
 
 const BiomarkerCorrelation = React.lazy(

@@ -12,19 +12,19 @@ MyHealth is a **client-side personal health tracking and biomarker analysis dash
 
 ## Tech Stack
 
-| Layer            | Technology                                       |
-| ---------------- | ------------------------------------------------ |
-| UI framework     | React 19 + TypeScript 7                          |
-| Bundler          | Vite 8                                           |
-| Styling          | Tailwind CSS 4                                   |
-| State management | Jotai 3 (atomic, async atoms)                    |
-| Data tables      | TanStack React Table 9                           |
-| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)    |
-| Statistics       | @stdlib/stats-pcorrtest, echarts-stat            |
-| UI components    | @headlessui/react, @heroicons/react              |
-| Utilities        | classnames, react-markdown                       |
-| Testing          | Playwright 1 (E2E + benchmarks)                  |
-| Package manager  | **pnpm** (use pnpm for all install/run commands) |
+| Layer            | Technology                                         |
+| ---------------- | -------------------------------------------------- |
+| UI framework     | React 19 + TypeScript 7                            |
+| Bundler          | Vite 8                                             |
+| Styling          | Tailwind CSS 4                                     |
+| State management | Jotai 3 (atomic, async atoms)                      |
+| Data tables      | TanStack React Table 9                             |
+| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)      |
+| Statistics       | Custom Pearson/Spearman (`stats.ts`), echarts-stat |
+| UI components    | @headlessui/react, @heroicons/react                |
+| Utilities        | classnames, react-markdown                         |
+| Testing          | Playwright 1 (E2E + benchmarks)                    |
+| Package manager  | **pnpm** (use pnpm for all install/run commands)   |
 
 ---
 
