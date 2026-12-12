@@ -2,21 +2,19 @@ import React, { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
 import { rankedDataMapAtom } from '../../atom/dataAtom'
-import { correlationMethodAtom } from '../../atom/correlationAtom'
 import { CHART_PALETTE } from '../../config/chartPalette'
 import { formattedLabels } from '../../data'
 import { CorrelationResult } from './BiomarkerCorrelation.types'
+import { calculatePearson } from '../../processors/stats'
 
 export interface BumpChartProps {
   targetBiomarker: string
   correlations: CorrelationResult[]
   noteValues: NoteItem[]
 }
-import { calculatePearson } from '../../processors/stats'
 
 export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartProps) => {
   const rankedDataMap = useAtomValue(rankedDataMapAtom)
-  const _correlationMethod = useAtomValue(correlationMethodAtom)
 
   const options = useMemo(() => {
     // Only proceed if we have a target biomarker and correlated supplements

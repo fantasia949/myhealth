@@ -30,7 +30,6 @@ import {
   aiKeyAtom,
   aiModelAtom,
   gistTokenAtom,
-  isEvolutionViewOpenAtom,
 } from './atom/dataAtom'
 import { BioMarker } from './types/biomarker'
 import { PasswordInput } from './components/ui/PasswordInput'
@@ -61,7 +60,7 @@ export default function App() {
   const [showGistToken, setShowGistToken] = React.useState(false)
   const [isMatrixViewOpen, setIsMatrixViewOpen] = React.useState(false)
   const [isNetworkViewOpen, setIsNetworkViewOpen] = React.useState(false)
-  const [isEvolutionViewOpen, setIsEvolutionViewOpen] = useAtom(isEvolutionViewOpenAtom)
+  const [isEvolutionViewOpen, setIsEvolutionViewOpen] = React.useState(false)
 
   React.useEffect(() => {
     const handler = setTimeout(() => {

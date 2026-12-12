@@ -35,7 +35,6 @@ export default (notes: Notes) => {
     for (let k = 0; k < transients.length; k++) {
       supps.delete(transients[k])
     }
-    console.log(noteItems, dates[date])
   }
 
   return notes
