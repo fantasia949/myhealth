@@ -38,6 +38,11 @@ import { Spinner } from './components/ui/Spinner'
 
 export default function App() {
   const [isClusteringOpen, setIsClusteringOpen] = React.useState(false)
+  const [hasClusteringMounted, setHasClusteringMounted] = React.useState(false)
+  const [hasPValueMounted, setHasPValueMounted] = React.useState(false)
+  const [hasCorrelationMounted, setHasCorrelationMounted] = React.useState(false)
+  const [hasSupplementCorrelationMounted, setHasSupplementCorrelationMounted] =
+    React.useState(false)
   const data = useAtomValue(getBioMarkersAtom)
   const [selected, setSelect] = React.useState<string[]>([])
   const [filterText, setFilterText] = useAtom(filterTextAtom)
@@ -172,6 +177,7 @@ export default function App() {
     for (let i = 0; i < sourceTarget.length; i++) {
       if (!sourceTarget[i]) return
     }
+    setHasPValueMounted(true)
     setSourceTarget((v) => {
       if (v && sourceTarget[0] === v[0] && sourceTarget[1] === v[1]) {
         return null
@@ -181,6 +187,7 @@ export default function App() {
   }, [selected, data])
 
   const onSupplementCorrelation = React.useCallback((name: string) => {
+    setHasSupplementCorrelationMounted(true)
     setCorrelationSupplement((v) => {
       if (name === v) {
         return null
@@ -189,7 +196,15 @@ export default function App() {
     })
   }, [])
 
+  const onSetCorrelationSupplement = React.useCallback((name: string | null) => {
+    if (name) {
+      setHasSupplementCorrelationMounted(true)
+    }
+    setCorrelationSupplement(name)
+  }, [])
+
   const onCorrelation = React.useCallback((name: string) => {
+    setHasCorrelationMounted(true)
     setCorrelationKey((v) => {
       if (name === v) {
         return null
@@ -230,7 +245,10 @@ export default function App() {
       onVisualize,
       onPValue,
       onSupplementCorrelation,
-      onOpenClustering: () => setIsClusteringOpen(true),
+      onOpenClustering: () => {
+        setHasClusteringMounted(true)
+        setIsClusteringOpen(true)
+      },
       isMatrixViewOpen,
       onToggleMatrixView: () => setIsMatrixViewOpen((prev) => !prev),
       isNetworkViewOpen,
@@ -286,7 +304,7 @@ export default function App() {
       showRecords,
       onClearFilters,
       onCorrelation,
-      setCorrelationSupplement,
+      setCorrelationSupplement: onSetCorrelationSupplement,
       onOriginValueToggle,
     }),
     [
@@ -296,7 +314,7 @@ export default function App() {
       showRecords,
       onClearFilters,
       onCorrelation,
-      setCorrelationSupplement,
+      onSetCorrelationSupplement,
       onOriginValueToggle,
     ],
   )
@@ -367,13 +385,21 @@ export default function App() {
           </div>
         }
       >
-        <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
-        <Correlation target={correlationKey} onClose={onCorrelationClose} />
-        <SupplementCorrelation
-          supplementName={correlationSupplement}
-          onClose={onSupplementCorrelationClose}
-        />
-        <SystemClustering isOpen={isClusteringOpen} onClose={() => setIsClusteringOpen(false)} />
+        {hasPValueMounted && (
+          <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
+        )}
+        {hasCorrelationMounted && (
+          <Correlation target={correlationKey} onClose={onCorrelationClose} />
+        )}
+        {hasSupplementCorrelationMounted && (
+          <SupplementCorrelation
+            supplementName={correlationSupplement}
+            onClose={onSupplementCorrelationClose}
+          />
+        )}
+        {hasClusteringMounted && (
+          <SystemClustering isOpen={isClusteringOpen} onClose={() => setIsClusteringOpen(false)} />
+        )}
       </React.Suspense>
       <main id="main-content" tabIndex={-1}>
         <React.Suspense

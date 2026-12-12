@@ -33,8 +33,9 @@ import {
   averageCountAtom,
 } from '../atom/dataAtom'
 import { calculateSpearmanRanked } from '../processors/stats'
-import Markdown from 'react-markdown'
 import { Spinner } from '../components/ui/Spinner'
+
+const Markdown = React.lazy(() => import('react-markdown'))
 
 export type NavProps = {
   selected: string[]
@@ -872,7 +873,16 @@ export default React.memo<NavProps>(
                       </button>
                     </Dialog.Title>
                     <div className="mt-2 prose prose-invert max-w-none overflow-y-auto">
-                      <Markdown>{canvasText}</Markdown>
+                      <React.Suspense
+                        fallback={
+                          <div className="flex items-center gap-2 py-4 text-gray-400">
+                            <Spinner />
+                            <span>Rendering response...</span>
+                          </div>
+                        }
+                      >
+                        <Markdown>{canvasText}</Markdown>
+                      </React.Suspense>
                     </div>
 
                     <div className="mt-4 flex gap-2">

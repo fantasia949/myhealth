@@ -952,10 +952,12 @@ export default React.memo(
             ))}
           </tfoot>
         </table>
-        <BiomarkerCorrelation
-          biomarkerId={correlationBiomarker}
-          onClose={() => setCorrelationBiomarker(null)}
-        />
+        {correlationBiomarker && (
+          <BiomarkerCorrelation
+            biomarkerId={correlationBiomarker}
+            onClose={() => setCorrelationBiomarker(null)}
+          />
+        )}
       </React.Suspense>
     )
   },
