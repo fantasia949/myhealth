@@ -291,9 +291,21 @@ const TableRow = React.memo(
                 type="button"
                 disabled={isExcludedFromSuppCorr}
                 onClick={() => setCorrelationBiomarker(name)}
-                title={correlationTitle}
-                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${correlationClass}`}
-                aria-label={correlationTitle}
+                title={
+                  isExcludedFromSuppCorr
+                    ? `${name} supplement correlation is excluded`
+                    : `Correlate ${name} with supplements`
+                }
+                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${
+                  isExcludedFromSuppCorr
+                    ? 'text-gray-600 cursor-not-allowed opacity-50'
+                    : 'hover:text-blue-400'
+                }`}
+                aria-label={
+                  isExcludedFromSuppCorr
+                    ? `${name} supplement correlation is excluded`
+                    : `Correlate ${name} with supplements`
+                }
               >
                 <CalculatorIcon className="h-5 w-5" aria-hidden="true" />
               </button>

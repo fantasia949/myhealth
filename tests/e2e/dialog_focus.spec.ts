@@ -18,9 +18,9 @@ test('dialog close buttons should have visible focus styles', async ({ page }) =
   )
   await correlationButton.click()
 
-  // Wait for button (this implies dialog is open)
+  // Wait for button (this implies lazy dialog is loaded and open)
   const closeCorrelation = page.getByRole('button', { name: 'Close dialog' }).first()
-  await expect(closeCorrelation).toBeVisible()
+  await expect(closeCorrelation).toBeVisible({ timeout: 15000 })
 
   // Check for focus styles (failure condition: has outline-none but no ring)
   const closeClass = await closeCorrelation.getAttribute('class')
@@ -38,8 +38,9 @@ test('dialog close buttons should have visible focus styles', async ({ page }) =
   const secondCheckbox = page.locator('tbody input[type="checkbox"]').nth(1)
   await secondCheckbox.check()
 
-  // Click "P-Value" button in Nav
-  await page.getByRole('button', { name: 'P-Value' }).click()
+  // Open Analyze menu and click Calculate P-Value
+  await page.getByRole('button', { name: 'Analyze' }).click()
+  await page.getByRole('button', { name: /Calculate P-Value/ }).click()
 
   // Wait for button
   const closePValue = page.getByRole('button', { name: 'Close dialog' }).first()

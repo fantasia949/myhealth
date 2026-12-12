@@ -23,9 +23,9 @@ test('Correlation results are rendered in a semantic table', async ({ page }) =>
   // Check if Correlation view appears
   const dialogPanel = page.locator('div[role="dialog"]').first()
 
-  // Verify table structure
+  // Verify table structure (allow time for lazy modal + echarts chunk load)
   const table = dialogPanel.locator('table').first()
-  await expect(table).toBeVisible()
+  await expect(table).toBeVisible({ timeout: 15000 })
 
   // Verify headers
   const thead = table.locator('thead')

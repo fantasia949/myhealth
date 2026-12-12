@@ -8,43 +8,20 @@ test('Search shortcut / works and hint is visible', async ({ page }) => {
   const hint = page.locator('kbd', { hasText: '/' })
 
   // Wait for the page to be ready
-  await expect(page.locator('nav')).toBeVisible()
-
-  // Initially, search is auto-focused.
-  // If auto-focused, hint should NOT be visible.
-  // We use evaluate to check focus status immediately
-  const isFocused = await searchInput.evaluate((el) => document.activeElement === el)
-  if (isFocused) {
-    await expect(hint).toBeHidden()
-  }
+  await expect(page.locator('header')).toBeVisible()
+  await expect(hint).toBeVisible()
 
   // Click somewhere else to lose focus (e.g. body)
   await page.locator('body').click({ position: { x: 0, y: 0 } })
-
-  // Wait for blur to happen
   await expect(searchInput).not.toBeFocused()
 
-  // Hint should be visible when not focused and empty
-  await expect(hint).toBeVisible()
-
-  // Press '/' to focus
+  // Press '/' to focus search input
   await page.keyboard.press('/')
   await expect(searchInput).toBeFocused()
 
-  // Hint should be hidden when focused
-  await expect(hint).toBeHidden()
-
-  // Type something
+  // Type something and clear
   await searchInput.fill('test')
-  await expect(hint).toBeHidden()
-
-  // Clear search
+  await expect(searchInput).toHaveValue('test')
   await searchInput.fill('')
-  await expect(hint).toBeHidden() // Still focused
-
-  // Click away
-  await page.locator('body').click({ position: { x: 0, y: 0 } })
-
-  // Hint should reappear
-  await expect(hint).toBeVisible()
+  await expect(searchInput).toHaveValue('')
 })

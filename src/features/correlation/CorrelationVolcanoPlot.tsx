@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react'
-import ReactECharts, { EChartsReactProps } from 'echarts-for-react'
+import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../config/chartPalette'
 import type { EChartsOption } from 'echarts'
 
@@ -8,8 +8,10 @@ interface CorrelationVolcanoPlotProps {
   alpha: number
 }
 
+const CHART_STYLE = { height: 400, width: '100%' }
+
 export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
-  const options = useMemo<EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'>>(() => {
+  const options = useMemo<EChartsOption>(() => {
     // Optimization: Replace Array.map() with a classic for-loop and dense array push
     // to avoid closure allocation and function call overhead for each element.
     const data = []
@@ -39,8 +41,6 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
     const alphaThreshold = -Math.log10(alpha)
 
     return {
-      style: { height: 400, width: '100%' },
-      theme: 'dark',
       backgroundColor: 'transparent',
       grid: {
         left: '5%',
@@ -96,6 +96,5 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
 
   if (correlations.length === 0) return null
 
-  // @ts-ignore
-  return <ReactECharts option={options} style={options.style} theme="dark" notMerge={true} />
+  return <ReactECharts option={options} style={CHART_STYLE} theme="dark" notMerge={true} />
 })

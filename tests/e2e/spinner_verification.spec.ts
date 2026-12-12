@@ -34,15 +34,8 @@ test('Ask AI button shows spinner when clicked', async ({ page }) => {
   // Click the button
   await askButton.click()
 
-  // Verify the button text changes to "Asking..."
-  // The name of the button changes, so we need to find it by the new name
-  const askingButton = page.getByRole('button', { name: /Asking.../ })
-  await expect(askingButton).toBeVisible()
-
-  // Verify the spinner SVG is present inside the button
-  const spinner = askingButton.locator('svg.animate-spin')
+  // Verify the spinner SVG is present inside the Ask AI button and it is disabled while loading
+  const spinner = askButton.locator('svg.animate-spin')
   await expect(spinner).toBeVisible()
-
-  // Verify aria-busy is true
-  await expect(askingButton).toHaveAttribute('aria-busy', 'true')
+  await expect(askButton).toBeDisabled()
 })

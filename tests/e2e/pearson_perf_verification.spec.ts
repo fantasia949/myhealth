@@ -15,9 +15,9 @@ test('Verify Pearson correlation functionality and performance', async ({ page }
   await expect(correlationButton).toBeVisible()
   await correlationButton.click()
 
-  // 4. Wait for dialog to open and locate the method select
+  // 4. Wait for lazy dialog to open and locate the method select
   const methodSelect = page.locator('select#corr-method')
-  await expect(methodSelect).toBeVisible()
+  await expect(methodSelect).toBeVisible({ timeout: 15000 })
 
   // 5. Select "Pearson" method
   await methodSelect.selectOption('pearson')

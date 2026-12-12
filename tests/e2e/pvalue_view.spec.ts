@@ -21,11 +21,10 @@ test('PValue view shows Spearman details', async ({ page }) => {
   await rows.nth(0).locator('input[type="checkbox"]').check()
   await rows.nth(1).locator('input[type="checkbox"]').check()
 
-  // Click "P-Value" button (Assuming there is one)
-  const pValueButton = page.getByRole('button', { name: 'P-Value' })
+  // Open Analyze menu and click Calculate P-Value
+  await page.getByRole('button', { name: 'Analyze' }).click()
+  const pValueButton = page.getByRole('button', { name: /Calculate P-Value/ })
   await expect(pValueButton).toBeVisible()
-
-  // Wait for button to be enabled (might be disabled if selection logic is slow)
   await expect(pValueButton).toBeEnabled()
   await pValueButton.click()
 

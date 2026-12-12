@@ -73,10 +73,10 @@ test('p-value dialog close button has aria-label', async ({ page }) => {
   await tableCheckboxes.nth(0).click()
   await tableCheckboxes.nth(1).click()
 
-  // Wait for P-Value button to appear
-  const pValueButton = page.getByRole('button', { name: 'P-Value' })
+  // Open Analyze menu and click Calculate P-Value
+  await page.getByRole('button', { name: 'Analyze' }).click()
+  const pValueButton = page.getByRole('button', { name: /Calculate P-Value/ })
   await expect(pValueButton).toBeVisible()
-  // Ensure the button is enabled before clicking. Sometimes it might take a moment.
   await expect(pValueButton).toBeEnabled()
   await pValueButton.click()
 
@@ -120,13 +120,12 @@ test('selected item chips in nav are accessible and removable', async ({ page })
 
   await firstCheckbox.click()
 
-  // Verify the chip appears in the nav
-  // The chip button no longer has name={name}, it uses aria-label
-  const chip = page.locator(`nav button[aria-label="Remove ${name} from selection"]`)
+  // Verify the chip appears in the header
+  const chip = page.locator(`header button[aria-label="Remove ${name}"]`)
   await expect(chip).toBeVisible()
 
   // Verify aria-label
-  await expect(chip).toHaveAttribute('aria-label', `Remove ${name} from selection`)
+  await expect(chip).toHaveAttribute('aria-label', `Remove ${name}`)
 
   // Verify it contains the X icon (by class or SVG presence)
   const icon = chip.locator('svg')

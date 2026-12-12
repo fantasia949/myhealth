@@ -28,4 +28,4 @@ The **Evolution Matrix** (`LongitudinalRankParallel.tsx`) implements a Parallel 
 1. **Selection Criteria**: Selects top 10 measured (non-inferred) biomarkers with highest Coefficient of Variation ($CV = \frac{\sigma}{\mu}$).
 2. **Axis Mapping**: Parallel axes represent historical dates (`labels`), inverted so that top rank percentiles ($0\%$) appear at the top.
 3. **Data Mapping**: Converts Spearman ranks from `rankedDataMapAtom` to percentiles ($0-100\%$).
-4. **Navigation Integration**: Toggled via the Analyze menu in `Nav.tsx` (`isEvolutionViewOpenAtom`).
+4. **Navigation Integration**: Toggled via the Analyze menu in `Nav.tsx` (`isEvolutionViewOpen` state in `App.tsx`).

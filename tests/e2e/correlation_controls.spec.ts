@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 
 test('Correlation controls appear and are functional', async ({ page }) => {
+  test.setTimeout(60000)
+
   // Go to the app
   await page.goto('http://localhost:5173/')
 
@@ -20,19 +22,12 @@ test('Correlation controls appear and are functional', async ({ page }) => {
   // Click it
   await correlationButton.click()
 
-  // Check if Correlation view appears
-  // Use a more generic locator that is sure to be there.
-  // Wait for the panel to slide in
-  await page.waitForTimeout(2000)
-
-  // Check for the Close button using a specific locator
-  // Button with class containing "relative rounded-md text-gray-400 hover:text-white"
-  // Or just by the XMarkIcon inside it
+  // Check for the Close button once lazy dialog loads
   const closeButton = page
     .locator('button')
     .filter({ has: page.locator('svg') })
     .filter({ hasText: 'Close panel' })
-  await expect(closeButton).toBeVisible()
+  await expect(closeButton).toBeVisible({ timeout: 15000 })
 
   // Check for new controls - now SELECT instead of INPUT for alpha
   const alphaSelect = page.locator('select#corr-alpha')
@@ -51,13 +46,13 @@ test('Correlation controls appear and are functional', async ({ page }) => {
   await page.reload()
 
   // Wait for load again
-  await expect(rowLocator).toBeVisible({ timeout: 10000 })
+  await expect(rowLocator).toBeVisible({ timeout: 15000 })
 
   // Re-open using the row button
   const newRowLocator = page.locator('tbody tr:has(input[type="checkbox"])').first()
   await newRowLocator.locator('button[title^="Correlate "][title$=" other biomarkers"]').click()
 
   // Check values
-  await expect(alphaSelect).toHaveValue('0.05')
+  await expect(alphaSelect).toHaveValue('0.05', { timeout: 15000 })
   await expect(hypothesisSelect).toHaveValue('greater')
 })
