@@ -169,6 +169,28 @@ test('includes statistically significant pairwise Spearman correlations with p-v
       tag: ['8-WBC'],
       sortTag: '8-WBC',
     }),
+    // Trivial percentage vs absolute count pairs of the same biomarker
+    makeBiomarker('% Eosinophil', ['1', '2', '3', '4', '5', '6', '7', '8'], '%', {
+      tag: ['8-WBC'],
+      sortTag: '8-WBC',
+    }),
+    makeBiomarker(
+      'SL Eosinophil',
+      ['0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8'],
+      'G/L',
+      {
+        tag: ['8-WBC'],
+        sortTag: '8-WBC',
+      },
+    ),
+    makeBiomarker('RDW-CV', ['12.0', '12.2', '12.4', '12.6', '12.8', '13.0', '13.2', '13.4'], '%', {
+      tag: ['1-RBC'],
+      sortTag: '1-RBC',
+    }),
+    makeBiomarker('RDW-SD', ['40', '41', '42', '43', '44', '45', '46', '47'], 'fL', {
+      tag: ['1-RBC'],
+      sortTag: '1-RBC',
+    }),
   ]
 
   const output = generateLlmsTxt(biomarkers, dates)
@@ -178,4 +200,6 @@ test('includes statistically significant pairwise Spearman correlations with p-v
   expect(output).toContain('| MarkerA | MarkerB | +1.000 | <1e-16 | 8 |')
   expect(output).toContain('| MarkerA | MarkerC | -1.000 | <1e-16 | 8 |')
   expect(output).not.toContain('| MarkerA | MarkerNoise |')
+  expect(output).not.toContain('| % Eosinophil | SL Eosinophil |')
+  expect(output).not.toContain('| RDW-CV | RDW-SD |')
 })

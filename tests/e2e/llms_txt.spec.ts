@@ -28,6 +28,12 @@ test.describe('llms.txt endpoints', () => {
     // Strong known correlation pair appears with Spearman r and p-value
     expect(text).toMatch(/\| Cholesterol \| LDL \| \+0\.9\d\d \|/)
 
+    // Trivial percentage-vs-absolute pairs of the same biomarker must be filtered out
+    expect(text).not.toContain('| % Eosinophil | SL Eosinophil |')
+    expect(text).not.toContain('| % Basophil | SL Basophil |')
+    expect(text).not.toContain('| % Monocyte | SL Monocyte |')
+    expect(text).not.toContain('| RDW-CV | RDW-SD |')
+
     // Excluded sections, overview items, and columns must not appear
     expect(text).not.toContain('Tracking range')
     expect(text).not.toContain('Measured biomarkers')

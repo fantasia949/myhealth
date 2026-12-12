@@ -117,6 +117,35 @@ function formatPValue(pValue: number): string {
   return pValue.toFixed(4)
 }
 
+const REDUNDANT_PERCENT_ABSOLUTE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['rdw-cv', 'rdw-sd'],
+  ['p-lcr', 'sl tiểu cầu kt lớn'],
+  ['p-lcr', 'p-lcc'],
+  ['% các tb non lớn', 'sl tb non lớn'],
+]
+
+function isTrivialPercentAbsolutePair(nameA: string, nameB: string): boolean {
+  const a = nameA.trim().toLowerCase()
+  const b = nameB.trim().toLowerCase()
+
+  // Same biomarker expressed as percentage (`% X`) vs absolute count (`SL X`)
+  if (a.startsWith('% ') && b.startsWith('sl ') && a.slice(2).trim() === b.slice(3).trim()) {
+    return true
+  }
+  if (b.startsWith('% ') && a.startsWith('sl ') && b.slice(2).trim() === a.slice(3).trim()) {
+    return true
+  }
+
+  for (let i = 0; i < REDUNDANT_PERCENT_ABSOLUTE_PAIRS.length; i++) {
+    const [p1, p2] = REDUNDANT_PERCENT_ABSOLUTE_PAIRS[i]
+    if ((a === p1 && b === p2) || (a === p2 && b === p1)) {
+      return true
+    }
+  }
+
+  return false
+}
+
 function computeSignificantCorrelations(
   items: NormalizedBiomarker[],
   totalDates: number,
@@ -146,6 +175,7 @@ function computeSignificantCorrelations(
     const a = eligible[i]
     for (let j = i + 1; j < eligible.length; j++) {
       const b = eligible[j]
+      if (isTrivialPercentAbsolutePair(a.name, b.name)) continue
       let count = 0
 
       // Pairwise-complete overlapping numeric measurements to avoid spurious
