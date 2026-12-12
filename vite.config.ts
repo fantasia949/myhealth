@@ -2,17 +2,20 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { llmsTxtPlugin } from './scripts/viteLlmsTxtPlugin.ts'
 
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
     react({ compiler: true }),
     tailwindcss(),
+    llmsTxtPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png', 'masked-icon.svg'],
       workbox: {
         maximumFileSizeToCacheInBytes: 5000000,
+        navigateFallbackDenylist: [/^\/llms(-full)?\.txt$/],
       },
       manifest: {
         name: 'MyHealth',
