@@ -9,7 +9,7 @@ This repository contains a React 19 + TypeScript health biomarker analytics dash
 ### Dark Theme Consistency
 
 - All ECharts instances must set `backgroundColor: 'transparent'` and `theme: 'dark'`.
-- Shared palette is imported from `src/layout/Chart2.tsx` (`CHART_PALETTE`). Do not hardcode series colors.
+- Shared palette is imported from `src/config/chartPalette.ts` (`CHART_PALETTE`). Do not hardcode series colors.
 
 ### Tooltip Format
 

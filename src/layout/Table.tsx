@@ -32,8 +32,11 @@ import {
   MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline'
 import { averageCountAtom } from '../atom/dataAtom'
-import BiomarkerCorrelation from '../features/correlation/BiomarkerCorrelation'
 import { BioMarker } from '../types/biomarker'
+
+const BiomarkerCorrelation = React.lazy(
+  () => import('../features/correlation/BiomarkerCorrelation'),
+)
 
 export interface TableProps {
   onOriginValueToggle: (checked: boolean) => void

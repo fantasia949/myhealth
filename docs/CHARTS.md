@@ -4,40 +4,27 @@ This document provides an overview of all implemented charts in the application.
 
 ## Table of Contents
 
-1. [Chart (Wrapper)](#chart-wrapper)
-2. [Chart2 (Base Definitions)](#chart2-base-definitions)
-3. [BiomarkerCorrelationBumpChart](#biomarkercorrelationbumpchart)
-4. [BiomarkerCorrelationGraph](#biomarkercorrelationgraph)
-5. [BoxplotChart](#boxplotchart)
-6. [CorrelationChordDiagram](#correlationchorddiagram)
-7. [FocusedCorrelationChart](#focusedcorrelationchart)
-8. [HistogramChart](#histogramchart)
-9. [LineChart](#linechart)
-10. [RadarChart](#radarchart)
-11. [ScatterChart](#scatterchart)
-12. [SupplementCorrelationGraph](#supplementcorrelationgraph)
-13. [SystemClustering](#systemclustering)
-14. [CorrelationHeatmap](#correlationheatmap)
-15. [KeystoneCentralityScatter](#keystonecentralityscatter)
+1. [Chart Palette (Base Definitions)](#chart-palette-base-definitions)
+2. [BiomarkerCorrelationBumpChart](#biomarkercorrelationbumpchart)
+3. [BiomarkerCorrelationGraph](#biomarkercorrelationgraph)
+4. [BoxplotChart](#boxplotchart)
+5. [CorrelationChordDiagram](#correlationchorddiagram)
+6. [FocusedCorrelationChart](#focusedcorrelationchart)
+7. [HistogramChart](#histogramchart)
+8. [LineChart](#linechart)
+9. [RadarChart](#radarchart)
+10. [ScatterChart](#scatterchart)
+11. [SupplementCorrelationGraph](#supplementcorrelationgraph)
+12. [SystemClustering](#systemclustering)
+13. [CorrelationHeatmap](#correlationheatmap)
+14. [KeystoneCentralityScatter](#keystonecentralityscatter)
 
 ---
 
-## Chart (Wrapper)
-
-**Locations in UI:** Main View (Dashboard)
-**Locations in code file:** `src/layout/Chart.tsx`
-**Purpose:** A multi-axis line chart wrapper built on `@echarts-readymade/core`. It dynamically generates multiple Y-axes (alternating left/right with offsets) to support plotting multiple series on the same timeline grid without overlap. Used for displaying multiple distinct biomarker timelines simultaneously on a single view, allowing for visual correlation across different units and scales.
-**Technical info:**
-
-- **Chart Type:** `line`
-- **Data/Atom:** Prop: `keys: string[]` (Array of biomarker names to fetch from global state). Uses `ChartProvider` context for data injection.
-
----
-
-## Chart2 (Base Definitions)
+## Chart Palette (Base Definitions)
 
 **Locations in UI:** N/A (Helper)
-**Locations in code file:** `src/layout/Chart2.tsx`
+**Locations in code file:** `src/config/chartPalette.ts`
 **Purpose:** Not a standalone chart component, but a foundational file exporting shared chart configurations, specifically the `CHART_PALETTE` array used across multiple visualizations to ensure consistent dark-mode theming. It also registers the `echarts-stat` regression transform.
 **Technical info:**
 
@@ -49,7 +36,7 @@ This document provides an overview of all implemented charts in the application.
 ## BiomarkerCorrelationBumpChart
 
 **Locations in UI:** Biomarker Correlation Modal (`BiomarkerCorrelation.tsx`)
-**Locations in code file:** `src/layout/BiomarkerCorrelationBumpChart.tsx`
+**Locations in code file:** `src/features/correlation/BiomarkerCorrelationBumpChart.tsx`
 **Purpose:** A specialized bump chart displaying the correlation ranking between a target biomarker and various supplements/factors over time. It visually tracks how the correlation rank changes across different time windows.
 **Technical info:**
 
@@ -61,7 +48,7 @@ This document provides an overview of all implemented charts in the application.
 ## BiomarkerCorrelationGraph
 
 **Locations in UI:** Biomarker Correlation Modal (`BiomarkerCorrelation.tsx`)
-**Locations in code file:** `src/layout/BiomarkerCorrelationGraph.tsx`
+**Locations in code file:** `src/features/correlation/BiomarkerCorrelationGraph.tsx`
 **Purpose:** A force-directed network graph showing the correlation strength between a specific target biomarker and other related factors. Node size and edge thickness represent the absolute correlation magnitude (rho), while colors represent positive (emerald) vs negative (red) correlations.
 **Technical info:**
 
@@ -73,7 +60,7 @@ This document provides an overview of all implemented charts in the application.
 ## BoxplotChart
 
 **Locations in UI:** Table Row Expansion (Data Grid)
-**Locations in code file:** `src/layout/BoxplotChart.tsx`
+**Locations in code file:** `src/components/charts/BoxplotChart.tsx`
 **Purpose:** A standard boxplot visualization for a single continuous variable. Analyzes the distribution, central tendency, and outliers of a specific biomarker's values across all recorded timepoints.
 **Technical info:**
 
@@ -85,7 +72,7 @@ This document provides an overview of all implemented charts in the application.
 ## CorrelationChordDiagram
 
 **Locations in UI:** Main View (Dashboard)
-**Locations in code file:** `src/layout/CorrelationChordDiagram.tsx`
+**Locations in code file:** `src/features/correlation/CorrelationChordDiagram.tsx`
 **Purpose:** A circular layout graph (chord-style diagram) displaying global correlations across all tracked biomarkers simultaneously. Allows users to see the entire network of relationships, with edge thickness denoting correlation strength.
 **Technical info:**
 
@@ -97,7 +84,7 @@ This document provides an overview of all implemented charts in the application.
 ## FocusedCorrelationChart
 
 **Locations in UI:** Correlation Modal (`Correlation.tsx`)
-**Locations in code file:** `src/layout/FocusedCorrelationChart.tsx`
+**Locations in code file:** `src/features/correlation/FocusedCorrelationChart.tsx`
 **Purpose:** A horizontal bar chart displaying the strongest positive and negative correlations for a given context. It dynamically scales the opacity of bars based on statistical significance (p-value compared to an alpha threshold).
 **Technical info:**
 
@@ -109,7 +96,7 @@ This document provides an overview of all implemented charts in the application.
 ## HistogramChart
 
 **Locations in UI:** Table Row Expansion (Data Grid)
-**Locations in code file:** `src/layout/HistogramChart.tsx`
+**Locations in code file:** `src/components/charts/HistogramChart.tsx`
 **Purpose:** A histogram visualization that uses `echarts-stat` transform to bucket continuous data into frequency bins. Helps understand the frequency distribution and density of a biomarker's values.
 **Technical info:**
 
@@ -121,7 +108,7 @@ This document provides an overview of all implemented charts in the application.
 ## LineChart
 
 **Locations in UI:** Table Row Expansion (Data Grid)
-**Locations in code file:** `src/layout/LineChart.tsx`
+**Locations in code file:** `src/components/charts/LineChart.tsx`
 **Purpose:** A single-series line chart with optional background mark areas to highlight specific target ranges or safe zones. Shows the trend of a single biomarker over time, overlaying a visual "optimal range" band.
 **Technical info:**
 
@@ -133,7 +120,7 @@ This document provides an overview of all implemented charts in the application.
 ## RadarChart
 
 **Locations in UI:** Main View (Dashboard)
-**Locations in code file:** `src/layout/RadarChart.tsx`
+**Locations in code file:** `src/components/charts/RadarChart.tsx`
 **Purpose:** A radar (spider) chart displaying multiple variables on a radial grid. Used for comparing a snapshot of multiple related biomarkers or system health scores against each other at a specific point in time.
 **Technical info:**
 
@@ -145,7 +132,7 @@ This document provides an overview of all implemented charts in the application.
 ## ScatterChart
 
 **Locations in UI:** Main View (Dashboard)
-**Locations in code file:** `src/layout/ScatterChart.tsx`
+**Locations in code file:** `src/components/charts/ScatterChart.tsx`
 **Purpose:** A multi-series scatter plot that plots distinct data points over time. Useful for visualizing sparse data, specific measurement events, or comparing exact measurement timing without interpolating lines between points.
 **Technical info:**
 
@@ -157,7 +144,7 @@ This document provides an overview of all implemented charts in the application.
 ## SupplementCorrelationGraph
 
 **Locations in UI:** Supplement Correlation Modal (`SupplementCorrelation.tsx`)
-**Locations in code file:** `src/layout/SupplementCorrelationGraph.tsx`
+**Locations in code file:** `src/features/correlation/SupplementCorrelationGraph.tsx`
 **Purpose:** A force-directed network graph visualizing the strongest correlations between a specific supplement and various biomarkers. Node size and line width scale with correlation strength, highlighting key relationships.
 **Technical info:**
 
@@ -169,7 +156,7 @@ This document provides an overview of all implemented charts in the application.
 ## SystemClustering
 
 **Locations in UI:** Sidebar / Overlay (Triggered from App header)
-**Locations in code file:** `src/layout/SystemClustering.tsx`
+**Locations in code file:** `src/features/analysis/SystemClustering.tsx`
 **Purpose:** A treemap chart intended to visually cluster and group related systems, biomarkers, and metrics hierarchically. Allows users to drill down into specific physiological systems or categories.
 **Technical info:**
 
@@ -185,7 +172,7 @@ This document provides an overview of all implemented charts in the application.
 ## KeystoneCentralityScatter
 
 **Locations in UI:** Correlation Modal (`Correlation.tsx`) via "Prioritization View" toggle
-**Locations in code file:** `src/layout/KeystoneCentralityScatter.tsx`
+**Locations in code file:** `src/features/correlation/KeystoneCentralityScatter.tsx`
 **Purpose:** A scatter plot designed to identify "keystone" vulnerabilities—biomarkers that are both highly volatile/abnormal and strongly coupled to the rest of the systemic network. The X-axis represents the biomarker's average absolute correlation (centrality) with all other biomarkers, and the Y-axis is its historical out-of-range frequency. Prioritizing interventions on biomarkers in the top-right quadrant could yield cascading health benefits.
 **Technical info:**
 
@@ -196,7 +183,7 @@ This document provides an overview of all implemented charts in the application.
 
 **ECharts Type:** `scatter` (Profile Scatter Matrix Subset)
 
-**File:** `src/layout/DirectionalCorrelationScatter.tsx`
+**File:** `src/features/correlation/DirectionalCorrelationScatter.tsx`
 
 **Purpose:** Visualizes asymmetric, directional limits and boundary-conditional relationships between a target biomarker and its correlates. It plots raw values of the Target Biomarker (X-axis) against a Selected Correlated Biomarker (Y-axis), allowing users to uncover physiological feedback loops (e.g., "Biomarker A only drags Biomarker B down when it crosses a certain threshold").
 
@@ -212,7 +199,7 @@ This document provides an overview of all implemented charts in the application.
 
 **ECharts Type:** `scatter` (Polar Coordinate System)
 
-**File:** `src/layout/CorrelationPolarScatter.tsx`
+**File:** `src/features/correlation/CorrelationPolarScatter.tsx`
 
 **Purpose:** Visualizes correlation directionality and significance by mapping pairwise correlations in a polar space. Separates biomarkers that move together from those that move inversely, providing a comprehensive clustering overview of physiological interactions.
 
@@ -227,7 +214,7 @@ This document provides an overview of all implemented charts in the application.
 ## LongitudinalRankParallel (Evolution Matrix)
 
 **Locations in UI:** Main View (Dashboard) via "Evolution Matrix" toggle in Analyze menu
-**Locations in code file:** `src/layout/LongitudinalRankParallel.tsx`
+**Locations in code file:** `src/components/charts/LongitudinalRankParallel.tsx`
 **Purpose:** An ECharts Parallel Coordinates visualization tracking the longitudinal evolution of Spearman rank percentiles over time for the top 10 most volatile biomarkers (ranked by Coefficient of Variation, CV = SD / Mean). It reveals rank inversions and shifting physiological dynamics across historical measurement dates.
 
 **Key Features:**
@@ -241,7 +228,7 @@ This document provides an overview of all implemented charts in the application.
 ## LocalCorrelationBrushLine (Longitudinal Statistical Significance Brush)
 
 **Locations in UI:** Correlation Modal (`Correlation.tsx`) via "Time-Window Analysis" tab
-**Locations in code file:** `src/layout/LocalCorrelationBrushLine.tsx`
+**Locations in code file:** `src/features/correlation/LocalCorrelationBrushLine.tsx`
 **Purpose:** A dual time-series line chart equipped with an ECharts interactive brush tool (`lineX`) allowing users to drag and isolate arbitrary historical time windows. Unlike all-time static correlation averages, it computes local Spearman/Pearson correlation strictly over the brushed window, highlighting statistically significant windows ($p \le \alpha$) with an ECharts `markArea` highlight and displaying a live summary badge (local $\rho$, $p$-value, sample size $N$, and significance status).
 
 **Key Features:**
