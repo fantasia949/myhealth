@@ -28,22 +28,6 @@ body {
   z-index: 1;
 }
 
-.indicator {
-  width: 2px;
-  height: 100%;
-  border-right: 2px solid transparent;
-  position: absolute;
-  left: 0;
-}
-
-.indicator.--up {
-  border-color: var(--color-green-500);
-}
-
-.indicator.--down {
-  border-color: var(--color-red-500);
-}
-
 .v-bad {
   background-color: color-mix(in srgb, var(--color-red-500) 40%, transparent);
 }

@@ -31,9 +31,33 @@ import {
   InboxIcon,
   MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline'
-import { averageCountAtom } from '../atom/averageValueAtom'
+import { averageCountAtom } from '../atom/dataAtom'
 import BiomarkerCorrelation from '../features/correlation/BiomarkerCorrelation'
-import { TableProps, DisplayedEntry } from './Table.types'
+import { BioMarker } from '../types/biomarker'
+
+export interface TableProps {
+  onOriginValueToggle: (checked: boolean) => void
+  onCorrelation: (name: string) => void
+  showOrigColumns: boolean
+  selected: string[]
+  onSelect: (name: string) => void
+  showRecords: number
+  onClearFilters?: () => void
+  setCorrelationSupplement?: (name: string | null) => void
+}
+
+export type DisplayedEntry = {
+  name: string
+  values: number[]
+  visibleValues: number[]
+  visibleOptimality: boolean[] | null
+  visibleOriginValues: (number | string | null)[] | null | undefined
+  unit: string
+  extra: BioMarker[3]
+  tag: string
+  displayTag: string
+  sortKey: string
+}
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
 import { Spinner } from '../components/ui/Spinner'
 

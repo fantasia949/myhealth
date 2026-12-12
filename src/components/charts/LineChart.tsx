@@ -2,7 +2,11 @@ import React, { memo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-import type { LineChartProps } from './LineChart.types'
+export interface LineChartProps {
+  name: string
+  values: number[]
+  rangeStr?: string
+}
 import type { MarkAreaComponentOption } from 'echarts'
 
 const echartsOptions = {

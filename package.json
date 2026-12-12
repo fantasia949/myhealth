@@ -9,8 +9,8 @@
     "preview": "vite preview",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "lint": "oxlint --ignore-pattern archived/**",
-    "lint:fix": "oxlint --fix  --ignore-pattern archived/**"
+    "lint": "oxlint --ignore-pattern archive/**",
+    "lint:fix": "oxlint --fix --ignore-pattern archive/**"
   },
   "packageManager": "pnpm@11.28.13",
   "dependencies": {
@@ -35,12 +35,10 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "baseline-browser-mapping": "^2.11.38",
     "eslint-plugin-react-you-might-not-need-an-effect": "^1.2.0",
     "oxc-transform-react": "^0.158.0",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
-    "pwa-asset-generator": "^8.1.7",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

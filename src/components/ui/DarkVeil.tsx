@@ -1,6 +1,14 @@
 import { useRef, useEffect } from 'react'
 import { Renderer, Program, Mesh, Triangle, Vec2 } from 'ogl'
-import { DarkVeilProps } from './DarkVeil.types'
+export type DarkVeilProps = {
+  hueShift?: number
+  noiseIntensity?: number
+  scanlineIntensity?: number
+  speed?: number
+  scanlineFrequency?: number
+  warpAmount?: number
+  resolutionScale?: number
+}
 
 const vertex = `
 attribute vec2 position;

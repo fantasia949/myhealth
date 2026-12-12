@@ -10,7 +10,9 @@ import {
 import { calculateSpearmanRanked, calculatePearson } from '../../processors/stats'
 import { formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-import { LocalCorrelationBrushLineProps } from './LocalCorrelationBrushLine.types'
+export interface LocalCorrelationBrushLineProps {
+  target: string
+}
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../config/correlations'
 
 export default memo(({ target }: LocalCorrelationBrushLineProps) => {

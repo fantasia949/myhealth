@@ -5,7 +5,13 @@ import { rankedDataMapAtom } from '../../atom/dataAtom'
 import { correlationMethodAtom } from '../../atom/correlationAtom'
 import { CHART_PALETTE } from '../../config/chartPalette'
 import { formattedLabels } from '../../data'
-import { BumpChartProps } from './BiomarkerCorrelationBumpChart.types'
+import { CorrelationResult } from './BiomarkerCorrelation.types'
+
+export interface BumpChartProps {
+  targetBiomarker: string
+  correlations: CorrelationResult[]
+  noteValues: NoteItem[]
+}
 import { calculatePearson } from '../../processors/stats'
 
 export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartProps) => {

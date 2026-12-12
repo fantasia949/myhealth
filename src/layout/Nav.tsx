@@ -30,12 +30,35 @@ import {
   rankedDataMapAtom,
   nonInferredDataAtom,
   noteValuesAtom,
+  averageCountAtom,
 } from '../atom/dataAtom'
 import { calculateSpearmanRanked } from '../processors/stats'
-import { averageCountAtom } from '../atom/averageValueAtom'
 import Markdown from 'react-markdown'
 import { Spinner } from '../components/ui/Spinner'
-import { NavProps } from './Nav.types'
+
+export type NavProps = {
+  selected: string[]
+  onSelect: (name: string) => void
+  chartType: string
+  onChartTypeChange: (type: string) => void
+  onClearSelection: () => void
+  filterText: string
+  filterTag: string | null
+  showRecords: number
+  onShowRecordsChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
+  onTextChange: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onFilterByTag: (e: React.MouseEvent<HTMLElement>) => void
+  onVisualize: () => void
+  onPValue: () => void
+  onSupplementCorrelation: (name: string) => void
+  onOpenClustering?: () => void
+  isMatrixViewOpen: boolean
+  onToggleMatrixView: () => void
+  isNetworkViewOpen: boolean
+  onToggleNetworkView: () => void
+  isEvolutionViewOpen?: boolean
+  onToggleEvolutionView?: () => void
+}
 
 interface NoteValue {
   date: string

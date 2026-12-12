@@ -163,5 +163,3 @@ export const tagDescription: Record<string, string> = {
   '9-Mineral': 'mineral info',
   'a-PhenoAge': 'phenoage info',
 }
-
-export const unsortedTags = ['a-PhenoAge', 'b-Others']

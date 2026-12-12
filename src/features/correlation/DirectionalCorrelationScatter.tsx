@@ -3,7 +3,11 @@ import { InformationCircleIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
 import ReactECharts from 'echarts-for-react'
 import { dataMapAtom } from '../../atom/dataAtom'
-import { DirectionalCorrelationScatterProps } from './DirectionalCorrelationScatter.types'
+export interface DirectionalCorrelationScatterProps {
+  target: string
+  correlations: [string, number, number][] // [biomarker, pValue, coeff]
+  alternative: 'less' | 'greater' | 'two-sided'
+}
 import { CHART_PALETTE } from '../../config/chartPalette'
 
 export default React.memo(

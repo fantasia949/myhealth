@@ -12,7 +12,9 @@ import type {
 import type { CallbackDataParams } from 'echarts/types/dist/shared'
 import { CHART_PALETTE } from '../../config/chartPalette'
 import { formattedLabels } from '../../data'
-import { RankScatterMatrixProps } from './RankScatterMatrix.types'
+export interface RankScatterMatrixProps {
+  keys: string[]
+}
 
 export default memo(({ keys }: RankScatterMatrixProps) => {
   const rankedDataMap = useAtomValue(rankedDataMapAtom)

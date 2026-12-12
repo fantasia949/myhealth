@@ -309,16 +309,6 @@ export function calculateSpearmanRanked(
   )
 }
 
-export function calculateSpearman(
-  x: number[],
-  y: number[],
-  options: { alpha: number; alternative: 'two-sided' | 'less' | 'greater' },
-) {
-  const rankedX = rankData(x)
-  const rankedY = rankData(y)
-  return calculateSpearmanRanked(rankedX, rankedY, options)
-}
-
 export function calculatePearson(
   x: number[] | Float64Array | Int8Array,
   y: number[] | Float64Array | Int8Array,

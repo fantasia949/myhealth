@@ -2,7 +2,12 @@ import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import type { EChartsReactProps } from 'echarts-for-react'
 import type { EChartsOption } from 'echarts'
-import { RadarChartProps } from './RadarChart.types'
+import { BioMarker } from '../../types/biomarker'
+
+export interface RadarChartProps {
+  data: BioMarker[]
+  tag: string
+}
 
 export default memo(({ data, tag }: RadarChartProps) => {
   const options: EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'> = useMemo(() => {

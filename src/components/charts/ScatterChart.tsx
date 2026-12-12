@@ -5,7 +5,9 @@ import ReactECharts from 'echarts-for-react'
 import type { YAXisComponentOption, ScatterSeriesOption } from 'echarts'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-import type { ScatterChartProps } from './ScatterChart.types'
+export interface ScatterChartProps {
+  keys: string[]
+}
 
 const echartsOptions = {
   style: { height: 400 },

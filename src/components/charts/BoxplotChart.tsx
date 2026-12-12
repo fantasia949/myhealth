@@ -1,7 +1,10 @@
 import React, { memo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { labels } from '../../data'
-import { BoxplotChartProps } from './BoxplotChart.types'
+export interface BoxplotChartProps {
+  name: string
+  values: number[]
+}
 
 const echartsOptions = {
   style: { height: 300, width: '100%' },

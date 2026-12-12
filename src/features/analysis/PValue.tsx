@@ -9,7 +9,12 @@ import {
   correlationMethodAtom,
 } from '../../atom/correlationAtom'
 import { calculateSpearmanRanked, calculatePearson } from '../../processors/stats'
-import { PValueProps } from './PValue.types'
+import { BioMarker } from '../../types/biomarker'
+
+export interface PValueProps {
+  comparedSourceTarget: BioMarker[] | null
+  onClose: () => void
+}
 
 export default React.memo(({ comparedSourceTarget, onClose }: PValueProps) => {
   const [isCopied, setIsCopied] = React.useState(false)

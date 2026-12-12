@@ -19,11 +19,11 @@ MyHealth is a **client-side personal health tracking and biomarker analysis dash
 | Styling          | Tailwind CSS 4                                                    |
 | State management | Jotai 3 (atomic, async atoms)                                     |
 | Data tables      | TanStack React Table 9                                            |
-| Charts           | ECharts 6 + echarts-for-react, @echarts-readymade, OGL (3D WebGL) |
+| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)                     |
 | Statistics       | @stdlib/stats-pcorrtest, echarts-stat                             |
 | UI components    | @headlessui/react, @heroicons/react                               |
 | Utilities        | classnames, react-markdown                                        |
-| Testing          | Playwright 1 (E2E only)                                           |
+| Testing          | Playwright 1 (E2E + benchmarks)                                   |
 | Package manager  | **pnpm** (use pnpm for all install/run commands)                  |
 
 ---
@@ -38,14 +38,13 @@ src/
   vite-env.d.ts            # Vite environment type declarations
   atom/                    # Jotai atoms (global state)
     dataAtom.ts            # Core biomarker data atoms and derived atoms
-    averageValueAtom.ts    # Computed average values
     correlationAtom.ts     # Correlation computation atoms
   config/                  # Shared configuration and constants
     chartPalette.ts        # Shared ECharts color palette
     correlations.ts        # Correlation config constants
   layout/                  # Top-level page chrome
-    Nav.tsx / Nav.types.ts
-    Table.tsx / Table.types.ts            # Filterable biomarker table
+    Nav.tsx
+    Table.tsx              # Filterable biomarker table
   components/              # Reusable UI and chart components
     ui/                    # PasswordInput, Spinner, DarkVeil, SupplementsPopover
     charts/                # LineChart, ScatterChart, BoxplotChart, HistogramChart,
@@ -60,7 +59,6 @@ src/
     index.ts               # Data loader entry point (re-exports loadData, labels)
     loader.ts              # Dynamic import logic for time-stamped data files
     20251015.ts, ...       # Time-stamped data files (one per blood draw)
-    archived/              # Older data snapshots no longer in the active window
   processors/              # Data transformation pipeline (pre → enrich → post)
     index.ts               # Exports processBiomarkers and processTime entry points
     pre/                   # convertUnit, convertName, excludes
@@ -74,6 +72,7 @@ src/
   types/
     biomarker.ts           # BioMarker tuple type definition
     notes.ts               # Notes / annotation types
+archive/data/              # Older JS data snapshots no longer in the active window
 docs/                      # Architecture, design, and chart documentation
 tests/
   e2e/                     # Playwright E2E UI specs
@@ -210,20 +209,20 @@ When adding or modifying features:
 
 ## Key Files for Common Tasks
 
-| Task                             | Files to read / modify                                                    |
-| -------------------------------- | ------------------------------------------------------------------------- |
-| Add a new chart                  | `src/layout/`, `src/atom/dataAtom.ts`                                     |
-| Add a new data processor         | `src/processors/{pre,enrich,post}/`                                       |
-| Add a new biomarker field        | `src/data/`, `src/processors/`, `src/types/biomarker.ts`                  |
-| Change state / derived data      | `src/atom/`                                                               |
-| Integrate a new external service | `src/service/`                                                            |
-| Update the data table            | `src/layout/Table.tsx`, `src/layout/Table.types.ts`                       |
-| Adjust correlation logic         | `src/processors/stats.ts`, `src/atom/correlationAtom.ts`                  |
-| Update PhenoAge algorithm        | `src/processors/enrich/phenoAge.ts`                                       |
-| Add a new data snapshot          | `src/data/` (new `YYYYMMDD.ts`), `src/data/loader.ts`                     |
-| Update supplement tracking       | `src/processors/enrich/suppStack.ts`, `src/layout/SupplementsPopover.tsx` |
-| Work with notes / annotations    | `src/types/notes.ts`, `src/atom/dataAtom.ts` (`notesAtom`)                |
-| Add or adjust UI components      | `src/layout/`, `src/layout/*.types.ts`                                    |
+| Task                             | Files to read / modify                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| Add a new chart                  | `src/components/charts/`, `src/features/correlation/`, `src/atom/dataAtom.ts`  |
+| Add a new data processor         | `src/processors/{pre,enrich,post}/`                                            |
+| Add a new biomarker field        | `src/data/`, `src/processors/`, `src/types/biomarker.ts`                       |
+| Change state / derived data      | `src/atom/`                                                                    |
+| Integrate a new external service | `src/service/`                                                                 |
+| Update the data table            | `src/layout/Table.tsx`                                                         |
+| Adjust correlation logic         | `src/processors/stats.ts`, `src/atom/correlationAtom.ts`                       |
+| Update PhenoAge algorithm        | `src/processors/enrich/phenoAge.ts`                                            |
+| Add a new data snapshot          | `src/data/` (new `YYYYMMDD.ts`), `src/data/loader.ts`                          |
+| Update supplement tracking       | `src/processors/enrich/suppStack.ts`, `src/components/ui/SupplementsPopover.tsx` |
+| Work with notes / annotations    | `src/types/notes.ts`, `src/features/notes/`, `src/atom/dataAtom.ts`            |
+| Add or adjust UI components      | `src/components/ui/`, `src/layout/`                                            |
 
 ---
 

@@ -3,7 +3,11 @@ import { InformationCircleIcon } from '@heroicons/react/24/outline'
 import ReactECharts from 'echarts-for-react'
 import { EChartsOption } from 'echarts'
 import { CallbackDataParams } from 'echarts/types/dist/shared'
-import { CorrelationPolarScatterProps } from './CorrelationPolarScatter.types'
+export interface CorrelationPolarScatterProps {
+  target: string
+  correlations: [string, number, number][] // [name, pValue, coeff]
+  alpha: number
+}
 import { CHART_PALETTE } from '../../config/chartPalette'
 
 export default React.memo(({ target, correlations, alpha }: CorrelationPolarScatterProps) => {

@@ -10,7 +10,10 @@ import { useAtomValue } from 'jotai'
 import { gistTokenAtom } from '../../atom/dataAtom'
 import { fetchQuickNote, saveQuickNote } from '../../service/gist'
 import { Spinner } from '../../components/ui/Spinner'
-import { NoteEditorProps } from './NoteEditor.types'
+export interface NoteEditorProps {
+  isOpen: boolean
+  onClose: () => void
+}
 
 const GIST_NOTE_URL =
   'https://gist.github.com/fantasia949/7853cbe1c3e9bd514e89ac06bf74b54b#file-notes-txt'

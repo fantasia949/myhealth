@@ -1,6 +1,9 @@
 import React from 'react'
 import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline'
-import { PasswordInputProps } from './PasswordInput.types'
+export interface PasswordInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  show: boolean
+  setShow: (show: boolean) => void
+}
 
 export const PasswordInput = React.memo(({ show, setShow, ...props }: PasswordInputProps) => (
   <div className="relative w-full">

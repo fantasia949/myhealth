@@ -121,6 +121,7 @@ export const visibleDataAtom = atom((get) => {
 export const aiKeyAtom = atomWithStorage<string | null>('key', null)
 export const aiModelAtom = atomWithStorage<string>('model', 'gemini-3-flash-preview')
 export const gistTokenAtom = atomWithStorage<string | null>('gistToken', null)
+export const averageCountAtom = atom('')
 
 export const nonInferredDataAtom = atom((get) => {
   const data = get(dataAtom)

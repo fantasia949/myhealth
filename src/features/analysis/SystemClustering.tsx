@@ -9,7 +9,10 @@ import * as ecStat from 'echarts-stat'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom, nonInferredDataAtom } from '../../atom/dataAtom'
 import { Fragment } from 'react'
-import { SystemClusteringProps } from './SystemClustering.types'
+export interface SystemClusteringProps {
+  isOpen: boolean
+  onClose: () => void
+}
 
 echarts.registerTransform(
   (ecStat as any).transform?.clustering ||

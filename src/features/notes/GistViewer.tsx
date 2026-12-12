@@ -10,7 +10,10 @@ import Markdown from 'react-markdown'
 import { getGistFiles } from '../../service/gist'
 import { GistFile } from '../../service/gist.types'
 import { Spinner } from '../../components/ui/Spinner'
-import { GistViewerProps } from './GistViewer.types'
+export interface GistViewerProps {
+  isOpen: boolean
+  onClose: () => void
+}
 
 export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
   const [files, setFiles] = useState<GistFile[]>([])
