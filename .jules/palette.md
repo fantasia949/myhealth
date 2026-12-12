@@ -13,12 +13,10 @@
 **Learning:** When styling native interactive elements like `<select>` dropdowns (e.g., in `DirectionalCorrelationScatter`), they often receive basic focus outline overrides (`focus:outline-none focus:border-blue-500`) but miss the standard ring indicator classes (`focus-visible:ring-2 focus-visible:ring-blue-500`) used across buttons and inputs, degrading the experience for keyboard-only users who expect a uniform visual focus state.
 **Action:** Audit native HTML input and select elements to verify they all implement the `focus-visible:ring-2` class standard for the application, not just `focus:border-color`.
 
-## 2024-11-20 - Select Dropdown Focus Visibility
+## 2026-07-27 - Clear Selection Button Accessibility
 
-**Learning:** When styling native interactive elements like `<select>` dropdowns (e.g., in `DirectionalCorrelationScatter`), they often receive basic focus outline overrides (`focus:outline-none focus:border-blue-500`) but miss the standard ring indicator classes (`focus-visible:ring-2 focus-visible:ring-blue-500`) used across buttons and inputs, degrading the experience for keyboard-only users who expect a uniform visual focus state.
-**Action:** Audit native HTML input and select elements to verify they all implement the `focus-visible:ring-2` class standard for the application, not just `focus:border-color`.
-
-## 2026-07-27 - Clear Selection Button Accessibility\n**Learning:** Found that the 'Clear Selection' icon-only button in the top navigation bar lacked a semantic `aria-label`, meaning screen readers would only announce its native `title` or guess its purpose. Additionally, it missed standard keyboard focus states (`focus-visible:ring-2`), making keyboard navigation difficult.\n**Action:** Always verify that icon-only buttons receive both a descriptive `aria-label` and consistent application-wide keyboard focus utility classes (`focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded`).
+**Learning:** Found that the 'Clear Selection' icon-only button in the top navigation bar lacked a semantic `aria-label`, meaning screen readers would only announce its native `title` or guess its purpose. Additionally, it missed standard keyboard focus states (`focus-visible:ring-2`), making keyboard navigation difficult.
+**Action:** Always verify that icon-only buttons receive both a descriptive `aria-label` and consistent application-wide keyboard focus utility classes (`focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded`).
 
 ## 2026-08-10 - Mobile Menu Button Accessibility
 

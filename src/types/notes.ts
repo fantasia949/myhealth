@@ -1,6 +1,6 @@
 // This file is auto-generated. Do not edit manually.
 
-export type Note =
+type Note =
   | '400ml-water'
   | 'DHEA'
   | 'HMB'
@@ -77,3 +77,11 @@ export type Note =
   | 'delphidin'
 
 export type UpdateNote = `${string}${Note}`
+
+export type NoteRecord = {
+  date: string
+  items: string[]
+  supps: string[]
+}
+
+export type Notes = Record<string, NoteRecord>

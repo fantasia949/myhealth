@@ -1,11 +1,12 @@
+import type { Notes } from '../../types/notes'
+
 export default (notes: Notes) => {
   const supps = new Set<string>()
-  const dates: Record<string, string[]> = {}
 
   // Optimization: Replaced chained .filter().forEach() with standard for-loops to eliminate closure creation and garbage collection overhead in hot path.
   const entries = Object.entries(notes)
   for (let i = 0; i < entries.length; i++) {
-    const [date, note] = entries[i]
+    const [, note] = entries[i]
     if (!note.items) continue
 
     const noteItems = note.items
@@ -30,7 +31,7 @@ export default (notes: Notes) => {
       }
     }
 
-    dates[date] = note.supps = [...supps.values()]
+    note.supps = [...supps.values()]
 
     for (let k = 0; k < transients.length; k++) {
       supps.delete(transients[k])

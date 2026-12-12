@@ -1,5 +1,7 @@
 import mergeEntries from '../processors/merge'
 import data from './aggregated'
+import type { RawEntry } from '../types/biomarker'
+import type { Notes } from '../types/notes'
 
 const addLabels = [
   '251015',

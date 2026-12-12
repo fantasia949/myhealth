@@ -12,7 +12,7 @@ import type {
 import type { CallbackDataParams } from 'echarts/types/dist/shared'
 import { CHART_PALETTE } from '../../config/chartPalette'
 import { formattedLabels } from '../../data'
-export interface RankScatterMatrixProps {
+interface RankScatterMatrixProps {
   keys: string[]
 }
 

@@ -5,18 +5,22 @@ import Table from './layout/Table'
 
 const DarkVeil = React.lazy(() => import('./components/ui/DarkVeil'))
 const PValue = React.lazy(() => import('./features/analysis/PValue'))
-const Correlation = React.lazy(() => import('./features/correlation/Correlation'))
+const Correlation = React.lazy(
+  () => import('./features/correlation/biomarker-to-biomarker/Correlation'),
+)
 const SupplementCorrelation = React.lazy(
-  () => import('./features/correlation/SupplementCorrelation'),
+  () => import('./features/correlation/supplement-biomarkers/SupplementCorrelation'),
 )
 const SystemClustering = React.lazy(() => import('./features/analysis/SystemClustering'))
 import { useAtomValue, useAtom } from 'jotai'
 
 const ScatterChart = React.lazy(() => import('./components/charts/ScatterChart'))
-const CorrelationHeatmap = React.lazy(() => import('./features/correlation/CorrelationHeatmap'))
+const CorrelationHeatmap = React.lazy(
+  () => import('./features/correlation/views/CorrelationHeatmap'),
+)
 const RadarChart = React.lazy(() => import('./components/charts/RadarChart'))
 const CorrelationChordDiagram = React.lazy(
-  () => import('./features/correlation/CorrelationChordDiagram'),
+  () => import('./features/correlation/views/CorrelationChordDiagram'),
 )
 const RankScatterMatrix = React.lazy(() => import('./components/charts/RankScatterMatrix'))
 const LongitudinalRankParallel = React.lazy(

@@ -1,4 +1,6 @@
-***
+> **Note:** Historical chart proposals below may reference pre-refactor paths (e.g. `src/layout/Chart.tsx`, `src/layout/Chart2.tsx`, `src/layout/*.tsx`). Active chart components now live under `src/components/charts/` and `src/features/correlation/`.
+
+---
 
 **Proposal: Biomarker Optimality Cascade Graph**
 
@@ -555,33 +557,6 @@ New `src/layout/SystemicAnomalyScatterMatrix.tsx`.
 
 **Trigger / entry point:**
 A new "Systemic Health Map" button within the main control nav header.
-
----
-
-**Proposal: Rank-Based Biomarker Cross-Correlation Heatmap**
-
-**ECharts type:** `heatmap`
-
-**Codebase citation:**
-Uses `rankedDataMapAtom` from `src/atom/dataAtom.ts` (which caches Spearman rank calculations for each biomarker name) and `correlationMethodAtom` from `src/atom/correlationAtom.ts`.
-
-**Which existing data it uses:**
-It utilizes the pre-computed arrays within `rankedDataMapAtom` to generate a correlation matrix between all biomarkers within a selected tag group (via `tagAtom`). When `correlationMethodAtom` is set to 'spearman', it instantly computes pairwise correlation coefficients using the already-ranked arrays, avoiding costly recalculations on every matrix cell.
-
-**Axes:**
-
-- X-axis: Biomarker Names (from `tagAtom` members)
-- Y-axis: Biomarker Names (from `tagAtom` members)
-- Color/Value: Correlation Coefficient (-1.0 to 1.0)
-
-**What it reveals that current charts don't:**
-While the existing Chord Diagram shows relationships, it only displays links that pass the significance threshold, making it a sparse representation. A correlation heatmap provides a dense, continuous overview of how every biomarker in a system (e.g., all lipids in `4-Lipid`) relates to one another, instantly revealing blocks of highly co-regulated markers versus independent outliers within the same biological category.
-
-**Where it would live:**
-New `src/layout/SystemCorrelationHeatmap.tsx`.
-
-**Trigger / entry point:**
-A "View System Correlation Matrix" button in the System Overview pane when a specific `tagAtom` is active.
 
 ---
 

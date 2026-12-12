@@ -1,3 +1,5 @@
+import type { Entry } from '../../types/biomarker'
+
 export const converter: Record<string, (value: number) => number> = {
   Glucose: (value) => value * 18,
   Triglyceride: (value) => Math.round(value / 0.0113),

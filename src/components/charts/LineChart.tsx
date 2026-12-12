@@ -1,8 +1,8 @@
-import React, { memo } from 'react'
+import { memo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-export interface LineChartProps {
+interface LineChartProps {
   name: string
   values: number[]
   rangeStr?: string

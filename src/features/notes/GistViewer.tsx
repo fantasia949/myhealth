@@ -1,4 +1,4 @@
-import React, { Fragment, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import {
   XMarkIcon,
@@ -10,7 +10,7 @@ import Markdown from 'react-markdown'
 import { getGistFiles } from '../../service/gist'
 import { GistFile } from '../../service/gist.types'
 import { Spinner } from '../../components/ui/Spinner'
-export interface GistViewerProps {
+interface GistViewerProps {
   isOpen: boolean
   onClose: () => void
 }

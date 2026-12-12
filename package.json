@@ -10,10 +10,13 @@
     "preview": "vite preview",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "lint": "oxlint --ignore-pattern archive/**",
-    "lint:fix": "oxlint --fix --ignore-pattern archive/**",
-    "typecheck": "tsc --noEmit",
-    "test": "playwright test"
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "test": "playwright test",
+    "test:e2e": "playwright test --project=e2e",
+    "test:unit": "playwright test --config=playwright.unit.config.ts",
+    "test:bench": "playwright test --config=playwright.bench.config.ts"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.10",

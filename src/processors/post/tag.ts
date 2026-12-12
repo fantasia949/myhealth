@@ -1,3 +1,5 @@
+import type { Entry } from '../../types/biomarker'
+
 const tag: Record<string, string[]> = {
   '1-RBC': ['RBC', 'MCV', 'MCH', 'Hb', 'MCHC', 'HCT', 'RDW-CV', 'RDW-SD'],
   '2-Metabolic': [
@@ -152,14 +154,15 @@ export default ([name, values, unit, extra]: Entry): Entry => {
 export const tagKeys = [...Object.keys(tag), 'b-Others']
 
 export const tagDescription: Record<string, string> = {
-  '1-Metabolic': 'metabolic info',
-  '2-Lipid': 'lipid info',
-  '3-Hormone': 'hormone info',
-  '4-Liver': 'liver info',
-  '5-Kidney': 'kidney info',
-  '6-RBC': 'red blood cell info',
+  '1-RBC': 'red blood cell info',
+  '2-Metabolic': 'metabolic info',
+  '3-Liver': 'liver info',
+  '4-Lipid': 'lipid info',
+  '5-Hormone': 'hormone info',
+  '6-Kidney': 'kidney info',
   '7-Platelet': 'platelet info',
   '8-WBC': 'white blood cell info',
   '9-Mineral': 'mineral info',
   'a-PhenoAge': 'phenoage info',
+  'b-Others': 'other biomarker info',
 }

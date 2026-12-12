@@ -3,7 +3,7 @@ import { BeakerIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom } from '../../atom/dataAtom'
 import { useMemo } from 'react'
-export interface SupplementsPopoverProps {
+interface SupplementsPopoverProps {
   supps: string[]
   onSupplementClick?: (suppName: string) => void
 }

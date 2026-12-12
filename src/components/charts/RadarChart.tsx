@@ -4,7 +4,7 @@ import type { EChartsReactProps } from 'echarts-for-react'
 import type { EChartsOption } from 'echarts'
 import { BioMarker } from '../../types/biomarker'
 
-export interface RadarChartProps {
+interface RadarChartProps {
   data: BioMarker[]
   tag: string
 }

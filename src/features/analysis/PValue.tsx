@@ -11,7 +11,7 @@ import {
 import { calculateSpearmanRanked, calculatePearson } from '../../processors/stats'
 import { BioMarker } from '../../types/biomarker'
 
-export interface PValueProps {
+interface PValueProps {
   comparedSourceTarget: BioMarker[] | null
   onClose: () => void
 }

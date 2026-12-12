@@ -1,6 +1,6 @@
 import React from 'react'
 import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline'
-export interface PasswordInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface PasswordInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   show: boolean
   setShow: (show: boolean) => void
 }

@@ -5,7 +5,7 @@ import ReactECharts from 'echarts-for-react'
 import type { YAXisComponentOption, ScatterSeriesOption } from 'echarts'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-export interface ScatterChartProps {
+interface ScatterChartProps {
   keys: string[]
 }
 

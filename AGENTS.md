@@ -42,16 +42,24 @@ src/
   config/                  # Shared configuration and constants
     chartPalette.ts        # Shared ECharts color palette
     correlations.ts        # Correlation config constants
+    gist.ts                # GitHub Gist IDs and note filename constants
   layout/                  # Top-level page chrome
     Nav.tsx
+    MobileMenuDrawer.tsx   # Mobile navigation slide-over drawer
     Table.tsx              # Filterable biomarker table
+    table/                 # Table types, columns, and row/cell components
   components/              # Reusable UI and chart components
     ui/                    # PasswordInput, Spinner, DarkVeil, SupplementsPopover
     charts/                # LineChart, ScatterChart, BoxplotChart, HistogramChart,
                            # RadarChart, RankScatterMatrix, LongitudinalRankParallel
   features/                # Domain-specific feature views and modals
-    correlation/           # Correlation, BiomarkerCorrelation, SupplementCorrelation,
-                           # heatmaps, chord, volcano, polar, bump, graph views
+    ai/                    # AskAIDrawer and biomarker AI context builder
+    correlation/
+      types.ts             # Shared correlation modal and result types
+      views/               # CorrelationHeatmap, CorrelationChordDiagram
+      biomarker-to-biomarker/   # Correlation modal and sub-charts (volcano, polar, keystone, brush, etc.)
+      biomarker-supplements/    # BiomarkerCorrelation modal, graph, bump chart
+      supplement-biomarkers/    # SupplementCorrelation modal and graph
     analysis/              # PValue, SystemClustering
     notes/                 # NoteEditor, GistViewer
   data/                    # Raw health data snapshots
@@ -64,18 +72,20 @@ src/
     pre/                   # convertUnit, convertName, excludes
     enrich/                # inferData, sampling, phenoAge, suppStack
     post/                  # tag, range, description
+    llmsTxt.ts             # Static llms.txt / llms-full.txt generator
     stats.ts               # Statistical utilities (correlation, ranking)
     merge.ts               # Data merging helpers
   service/
     askAI.ts               # Gemini API integration
     gist.ts                # GitHub Gist export
   types/
-    biomarker.ts           # BioMarker tuple type definition
-    notes.ts               # Notes / annotation types
-archive/data/              # Older JS data snapshots no longer in the active window
+    biomarker.ts           # RawEntry, Entry, and BioMarker tuple types
+    notes.ts               # Notes / supplement / annotation types
 docs/                      # Architecture, design, and chart documentation
+scripts/                   # Vite plugins and build helpers
 tests/
   e2e/                     # Playwright E2E UI specs
+  unit/                    # Playwright unit specs
   benchmarks/              # Performance micro-benchmark specs
 public/                    # Static assets, PWA icons, splash screens
 ```
@@ -135,7 +145,8 @@ Global state is managed with **Jotai** atoms in `src/atom/`:
 - `tagAtom` — currently selected tag filter (`string | null`)
 - `rankedDataMapAtom` — Spearman rank cache (used by correlation engine)
 - `nonInferredDataAtom` — subset of `dataAtom` excluding inferred biomarkers
-- `correlationAtom` — pairwise correlation results (Pearson / Spearman / point-biserial)
+- `averageCountAtom` — selected moving-average window count
+- `correlationAlphaAtom` / `correlationAlternativeAtom` / `correlationMethodAtom` — persisted correlation settings (`localStorage`)
 - `aiKeyAtom` / `aiModelAtom` — Gemini API key and model name (stored in `localStorage`)
 - `gistTokenAtom` — GitHub personal access token (stored in `localStorage`)
 
@@ -171,11 +182,17 @@ pnpm lint
 # Quick fix lint issues.
 pnpm lint:fix
 
-# Run all E2E tests (headless)
+# Run E2E + unit tests (headless)
 npx playwright test
 
+# Run only unit tests (without dev server)
+pnpm test:unit
+
+# Run performance micro-benchmarks (without dev server)
+pnpm test:bench
+
 # Run a single test file
-npx playwright test tests/example.spec.ts
+npx playwright test tests/e2e/table_verification.spec.ts
 
 # Run tests with interactive UI
 npx playwright test --ui
@@ -185,11 +202,11 @@ npx playwright test --ui
 
 ## Testing
 
-All tests live in `tests/` and use **Playwright** for end-to-end browser automation. There are no unit or integration test frameworks (e.g. Vitest, Jest) in this project.
+All tests live in `tests/` and use **Playwright** (`e2e/`, `unit/`, and `benchmarks/`). There are no separate test runners (e.g. Vitest, Jest) in this project.
 
 When adding or modifying features:
 
-- Add or update the relevant `tests/*.spec.ts` file.
+- Add or update the relevant `tests/e2e/*.spec.ts` or `tests/unit/*.spec.ts` file.
 - Keep tests self-contained and deterministic — avoid relying on network calls.
 - Run `npx playwright test` before submitting changes to ensure no regressions.
 
@@ -201,7 +218,7 @@ When adding or modifying features:
 - **Imports:** Use relative imports within `src/`. No path aliases are configured.
 - **Styling:** Tailwind CSS utility classes only — no custom CSS files except `src/index.css` for global resets and CSS custom properties.
 - **State:** All shared state must be expressed as Jotai atoms. Avoid React context or prop-drilling for global data.
-- **Performance:** Hot paths (correlation calculation, ranking) use `Float64Array` / `Int8Array` and instruction-level parallelism patterns. Document any performance-sensitive code with comments and refer to `.jules/bolt.md` for established patterns.
+- **Performance:** Hot paths (correlation calculation, ranking) use `Float64Array` / `Int8Array` and instruction-level parallelism patterns. Document any performance-sensitive code with inline comments.
 - **Accessibility:** Follow the patterns documented in `.jules/palette.md` — semantic HTML elements, ARIA labels, keyboard navigation, sufficient colour contrast.
 - **No server-side code:** This is a pure client-side application. Do not introduce Node.js server code, API routes, or server-side rendering.
 
@@ -228,7 +245,7 @@ When adding or modifying features:
 
 ## Performance Notes
 
-Correlation computation across many biomarkers is the main hot path. Key patterns in use (see `.jules/bolt.md` for details):
+Correlation computation across many biomarkers is the main hot path. Key patterns in use:
 
 - Pre-compute Spearman ranks once and cache in `rankedDataMapAtom`.
 - Use `Float64Array` for numerical arrays and `Int8Array` for boolean/flag arrays.

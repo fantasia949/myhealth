@@ -1,4 +1,5 @@
 import { converter } from '../pre/convertUnit'
+import type { Entry } from '../../types/biomarker'
 
 const MAX_VALUE = 9999
 

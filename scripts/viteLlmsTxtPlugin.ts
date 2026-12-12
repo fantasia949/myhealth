@@ -34,7 +34,7 @@ async function generateOutputsWithServer(server: ViteDevServer): Promise<LlmsOut
  */
 export function llmsTxtPlugin(): Plugin {
   let cachedOutputs: LlmsOutputs | null = null
-  let rootDir = process.cwd()
+  let rootDir = ''
 
   return {
     name: 'vite-plugin-myhealth-llms-txt',
@@ -45,7 +45,7 @@ export function llmsTxtPlugin(): Plugin {
 
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const rawUrl = req.url ?? ''
+        const rawUrl = (req as { url?: string }).url ?? ''
         const pathname = rawUrl.split('?')[0]
         if (pathname !== '/llms.txt' && pathname !== '/llms-full.txt') {
           return next()

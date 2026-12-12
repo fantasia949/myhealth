@@ -1,3 +1,5 @@
+import type { Entry, RawEntry } from '../types/biomarker'
+
 export default (inputs: Array<RawEntry>): Entry[] => {
   // Optimization: Pre-compute a lookup Map of entries to avoid O(N) Array.find()
   // calls inside the nested entries loop. This reduces complexity from O(T*U) to O(T),
@@ -10,17 +12,18 @@ export default (inputs: Array<RawEntry>): Entry[] => {
     const entries = info.entries
     for (let i = 0; i < entries.length; i++) {
       const [name, value, unit, extra] = entries[i]
+      const strValue = typeof value === 'number' ? String(value) : value
       let matchedEntry = map.get(name)
 
       if (matchedEntry) {
-        matchedEntry[1][index] = value
+        matchedEntry[1][index] = strValue
       } else {
         // ⚡ Bolt Optimization: Replaced `Array.from<string>({ length: len })` with
         // `new Array<string>(len).fill(undefined as any)` to avoid closure allocation
         // and iteration overhead during pre-allocation in this hot loop.
         const values = new Array<string>(len).fill(undefined as any)
-        values[index] = value
-        matchedEntry = [name, values, unit as string, extra]
+        values[index] = strValue
+        matchedEntry = [name, values, (unit ?? '') as string, extra]
         map.set(name, matchedEntry)
       }
     }

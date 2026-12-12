@@ -1,3 +1,5 @@
+import type { Entry } from '../../types/biomarker'
+
 const description: Record<string, string> = {
   Glucose: 'Glucose blood',
   'Uric acid': 'Uric acid blood',

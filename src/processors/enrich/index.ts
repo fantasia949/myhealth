@@ -2,6 +2,7 @@ import inferData from './inferData'
 import sampling from './sampling'
 import trackSuppStack from './suppStack'
 import { BioMarker } from '../../types/biomarker'
+import type { Notes } from '../../types/notes'
 
 export function enrichBiomarkers(entries: BioMarker[]): BioMarker[] {
   entries = inferData(entries)

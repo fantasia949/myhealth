@@ -1,4 +1,4 @@
-import React, { Fragment, useState, useCallback } from 'react'
+import { Fragment, useState, useCallback } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import {
   XMarkIcon,
@@ -10,13 +10,12 @@ import { useAtomValue } from 'jotai'
 import { gistTokenAtom } from '../../atom/dataAtom'
 import { fetchQuickNote, saveQuickNote } from '../../service/gist'
 import { Spinner } from '../../components/ui/Spinner'
-export interface NoteEditorProps {
+import { QUICK_NOTE_GIST_URL } from '../../config/gist'
+
+interface NoteEditorProps {
   isOpen: boolean
   onClose: () => void
 }
-
-const GIST_NOTE_URL =
-  'https://gist.github.com/fantasia949/7853cbe1c3e9bd514e89ac06bf74b54b#file-notes-txt'
 
 export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const gistToken = useAtomValue(gistTokenAtom)
@@ -115,7 +114,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                     </div>
                     <div className="flex items-center gap-2">
                       <a
-                        href={GIST_NOTE_URL}
+                        href={QUICK_NOTE_GIST_URL}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="p-1 text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors"

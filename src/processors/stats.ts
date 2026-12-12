@@ -1,7 +1,7 @@
 // ⚡ Bolt Optimization: Replacing inline object literals with ES6 classes to avoid closure allocations.
 // This allows the `print` method to be shared on the prototype rather than recreated per instance,
 // reducing garbage collection overhead and yielding a ~2x speedup in hot correlation loops.
-export class CorrelationResult {
+class CorrelationResult {
   constructor(
     public pcorr: number,
     public statistic: number,
@@ -27,7 +27,7 @@ export class CorrelationResult {
   }
 }
 
-export class SpearmanResult extends CorrelationResult {
+class SpearmanResult extends CorrelationResult {
   print(): string {
     let statStr: string
     if (this.statistic === Infinity || this.statistic === -Infinity) {
@@ -191,29 +191,6 @@ function pcorrtest_manual(
   }
 
   return new CorrelationResult(r, t, pValue, pValue <= alpha, alpha, alternative)
-}
-
-/**
- * Calculates the ranks for an array containing only 0s and 1s.
- * This avoids O(N log N) sorting by exploiting the binary nature of the data,
- * providing an O(N) ranking process.
- */
-export function rankBinaryData(arr: number[] | Int8Array): Float64Array {
-  const n = arr.length
-  let count0 = 0
-  for (let i = 0; i < n; i++) {
-    if (arr[i] === 0) count0++
-  }
-  const count1 = n - count0
-
-  const rank0 = (count0 + 1) / 2
-  const rank1 = count0 + (count1 + 1) / 2
-
-  const ranks = new Float64Array(n)
-  for (let i = 0; i < n; i++) {
-    ranks[i] = arr[i] === 0 ? rank0 : rank1
-  }
-  return ranks
 }
 
 /**

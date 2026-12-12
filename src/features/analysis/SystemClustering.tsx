@@ -8,8 +8,10 @@ import type { EChartsReactProps } from 'echarts-for-react'
 import * as ecStat from 'echarts-stat'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom, nonInferredDataAtom } from '../../atom/dataAtom'
+import { CHART_PALETTE } from '../../config/chartPalette'
+import type { NoteRecord } from '../../types/notes'
 import { Fragment } from 'react'
-export interface SystemClusteringProps {
+interface SystemClusteringProps {
   isOpen: boolean
   onClose: () => void
 }
@@ -19,21 +21,6 @@ echarts.registerTransform(
     (ecStat as any).default?.transform?.clustering ||
     (ecStat as any).clustering,
 )
-
-export const CHART_PALETTE = [
-  '#c23531',
-  '#ADD4EF',
-  '#BFDAA7',
-  '#FCAC65',
-  '#C6C1D2',
-  '#7598E4',
-  '#CF6D6C',
-  '#4979CF',
-  '#E1934B',
-  '#829649',
-  '#7D70AC',
-  '#2559B7',
-]
 
 const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'> = {
   style: { height: 600, width: '100%' },
@@ -227,7 +214,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
         const m2Score = (m2Optimal / m2Valid) * 100
 
         // Ensure we properly map notes depending on the type
-        const rawNote: NoteItem | undefined = noteValues[t]
+        const rawNote: NoteRecord | undefined = noteValues[t]
 
         let supps = 'None'
         if (rawNote?.supps?.length) {

@@ -1,7 +1,7 @@
-import React, { memo } from 'react'
+import { memo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { labels } from '../../data'
-export interface BoxplotChartProps {
+interface BoxplotChartProps {
   name: string
   values: number[]
 }

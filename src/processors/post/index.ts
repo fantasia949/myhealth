@@ -1,6 +1,7 @@
 import applyTag from './tag'
 import applyRange from './range'
 import applyDescription from './description'
+import type { Entry } from '../../types/biomarker'
 
 const postProcessEntry = (entry: Entry): Entry => {
   // Optimization: Unroll reduce loop and array allocation for better performance

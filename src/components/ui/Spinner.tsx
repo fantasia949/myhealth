@@ -1,5 +1,3 @@
-import React from 'react'
-
 export const Spinner = () => (
   <svg
     className="animate-spin h-4 w-4 text-white"

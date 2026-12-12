@@ -1,0 +1,145 @@
+import {
+  createFilteredRowModel,
+  createColumnHelper,
+  createGroupedRowModel,
+  createExpandedRowModel,
+  tableFeatures,
+  filterFns,
+  columnFilteringFeature,
+  rowExpandingFeature,
+  columnGroupingFeature,
+  rowSelectionFeature,
+  columnVisibilityFeature,
+} from '@tanstack/react-table'
+import { labels } from '../../data'
+import type { DisplayedEntry } from './types'
+
+export const tableSetupFeatures = tableFeatures({
+  columnFilteringFeature,
+  rowExpandingFeature,
+  columnGroupingFeature,
+  rowSelectionFeature,
+  columnVisibilityFeature,
+  filteredRowModel: createFilteredRowModel(),
+  groupedRowModel: createGroupedRowModel(),
+  expandedRowModel: createExpandedRowModel(),
+  filterFns,
+})
+
+type TableFeaturesType = typeof tableSetupFeatures
+const columnHelper = createColumnHelper<TableFeaturesType, DisplayedEntry>()
+
+function getKeyFromTime(label: string) {
+  return label.slice(0, 2) + '/' + label.slice(2, 4)
+}
+
+export const columns: any[] = [
+  columnHelper.display({
+    id: 'selection',
+    header: ({ table }) => (
+      <input
+        type="checkbox"
+        className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+        checked={table.getIsAllRowsSelected()}
+        onChange={table.getToggleAllRowsSelectedHandler()}
+        aria-label="Select all rows"
+        title="Select all rows"
+      />
+    ),
+  }),
+  columnHelper.display({
+    id: 'expand',
+    header: '',
+  }),
+  columnHelper.accessor('tag', {
+    header: 'Tag',
+    getGroupingValue: (row) => row.tag,
+  }),
+  columnHelper.accessor('name', {
+    header: 'Name',
+    footer: 'Supp',
+  }),
+  ...(() => {
+    // Optimization: Replace labels.map() with a classic for-loop and dense array.
+    // This avoids closure allocation overhead and V8 'holey' array de-optimization.
+    const numLabels = labels.length
+    const result: any[] = []
+    for (let index = 0; index < numLabels; index++) {
+      const label = labels[index]
+      const dist = numLabels - 1 - index
+      let className = ''
+      if (dist === 2) className = 'hidden sm:table-cell'
+      else if (dist > 2 && dist <= 4) className = 'hidden md:table-cell'
+      else if (dist > 4) className = 'hidden lg:table-cell'
+
+      result.push(
+        columnHelper.accessor((row) => row[label as keyof typeof row] ?? row.values[index], {
+          id: label,
+          header: getKeyFromTime(label),
+          meta: {
+            isRecord: true,
+            isLatest: index === numLabels - 1,
+            title: label,
+            className,
+          },
+        }),
+      )
+    }
+    return result
+  })(),
+  columnHelper.display({
+    id: 'placeholder',
+    header: '',
+    meta: {
+      placeholder: true,
+      className: 'hidden lg:table-cell',
+    },
+  }),
+  columnHelper.accessor((row) => row.extra.range, {
+    id: 'range',
+    header: 'Range',
+    meta: {
+      ref: true,
+      align: 'center',
+      className: 'hidden md:table-cell',
+    },
+  }),
+  columnHelper.accessor('unit', {
+    header: ({ table }) => (
+      <label
+        htmlFor="toggle-origin"
+        className="flex items-center gap-2 cursor-pointer"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span>Unit</span>
+        <div className="flex items-center gap-1.5 ml-1">
+          <input
+            id="toggle-origin"
+            type="checkbox"
+            className="w-3 h-3 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+            aria-label="Toggle origin values"
+            title="Toggle origin values"
+            onChange={(e) => {
+              const meta = table.options.meta as {
+                onOriginValueToggle?: (checked: boolean) => void
+              }
+              meta?.onOriginValueToggle?.(e.target.checked)
+            }}
+          />
+        </div>
+      </label>
+    ),
+    meta: {
+      ref: true,
+      className: 'hidden sm:table-cell',
+    },
+  }),
+  columnHelper.accessor((row) => row.extra.originUnit, {
+    id: 'origUnit',
+    header: 'Orig Unit',
+    meta: {
+      ref: true,
+      className: 'hidden lg:table-cell',
+    },
+  }),
+]

@@ -1,6 +1,6 @@
 import { useRef, useEffect } from 'react'
 import { Renderer, Program, Mesh, Triangle, Vec2 } from 'ogl'
-export type DarkVeilProps = {
+type DarkVeilProps = {
   hueShift?: number
   noiseIntensity?: number
   scanlineIntensity?: number

@@ -2,7 +2,8 @@ import preProcess from './pre'
 import { enrichBiomarkers, enrichTime } from './enrich'
 import postProcess from './post'
 import { tagKeys } from './post/tag'
-import { BioMarker } from '../types/biomarker'
+import { BioMarker, Entry } from '../types/biomarker'
+import type { Notes } from '../types/notes'
 
 export const tags = tagKeys
 

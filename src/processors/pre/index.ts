@@ -1,6 +1,7 @@
 import convertName from './convertName'
 import convertUnit from './convertUnit'
 import excludes from './excludes'
+import type { Entry } from '../../types/biomarker'
 
 const setup = (entry: Entry): Entry => {
   entry[3] = {}

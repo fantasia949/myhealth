@@ -1,3 +1,5 @@
+import type { Entry } from '../../types/biomarker'
+
 const nameMapper: Record<string, string> = {
   'Số lượng hồng cầu (RBC)': 'RBC',
   'Gamma GT': 'GGT',

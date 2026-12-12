@@ -1,13 +1,11 @@
 import React, { Fragment } from 'react'
 import cn from 'classnames'
-import { Dialog, Transition, Popover } from '@headlessui/react'
+import { Popover, Transition } from '@headlessui/react'
 import {
   Bars3Icon,
   XMarkIcon,
   MagnifyingGlassIcon,
   TrashIcon,
-  ClipboardDocumentIcon,
-  CheckIcon,
   CalendarIcon,
   ChartBarIcon,
   ClockIcon,
@@ -18,8 +16,7 @@ import {
   DocumentTextIcon,
 } from '@heroicons/react/24/outline'
 import { tags } from '../processors'
-import { askBioMarkers } from '../service/askAI'
-import { createGist } from '../service/gist'
+import { askBiomarkerAnalysis } from '../features/ai/askBiomarkerAnalysis'
 import { useAtom, useAtomValue } from 'jotai'
 import {
   visibleDataAtom,
@@ -32,12 +29,12 @@ import {
   noteValuesAtom,
   averageCountAtom,
 } from '../atom/dataAtom'
-import { calculateSpearmanRanked } from '../processors/stats'
 import { Spinner } from '../components/ui/Spinner'
+import AskAIDrawer from '../features/ai/AskAIDrawer'
+import MobileMenuDrawer from './MobileMenuDrawer'
+import type { NoteRecord } from '../types/notes'
 
-const Markdown = React.lazy(() => import('react-markdown'))
-
-export type NavProps = {
+type NavProps = {
   selected: string[]
   onSelect: (name: string) => void
   onClearSelection: () => void
@@ -57,12 +54,6 @@ export type NavProps = {
   onToggleNetworkView: () => void
   isEvolutionViewOpen?: boolean
   onToggleEvolutionView?: () => void
-}
-
-interface NoteValue {
-  date: string
-  supps: string[]
-  items: string[]
 }
 
 // Optimization: Lazy load the GistViewer modal and NoteEditor to reduce initial JavaScript bundle size.
@@ -98,21 +89,21 @@ export default React.memo<NavProps>(
     const data = useAtomValue(visibleDataAtom)
     const fullData = useAtomValue(dataAtom)
     const nonInferredData = useAtomValue(nonInferredDataAtom)
-    const noteValues = useAtomValue(noteValuesAtom) as any[]
+    const noteValues = useAtomValue(noteValuesAtom) as NoteRecord[]
     const rankedDataMap = useAtomValue(rankedDataMapAtom)
 
     // Optimization: Pre-calculate unique supplements for the dropdown
     const uniqueSupplements = React.useMemo(() => {
       const supps = new Set<string>()
       for (let i = 0; i < noteValues.length; i++) {
-        const note = noteValues[i] as NoteValue
+        const note = noteValues[i]
         if (note && note.supps) {
           for (let j = 0; j < note.supps.length; j++) {
             supps.add(note.supps[j])
           }
         }
       }
-      const arr = new Array(supps.size)
+      const arr = new Array<string>(supps.size)
       let idx = 0
       for (const s of supps) {
         arr[idx++] = s
@@ -123,7 +114,6 @@ export default React.memo<NavProps>(
     const [show, setShow] = React.useState(false)
     const [isAsking, setIsAsking] = React.useState(false)
     const [isScrolled, setIsScrolled] = React.useState(false)
-    const [isCopied, setIsCopied] = React.useState(false)
     const searchInputRef = React.useRef<HTMLInputElement>(null)
 
     // Optimization: Memoize tag buttons to prevent re-rendering on every keystroke
@@ -181,7 +171,7 @@ export default React.memo<NavProps>(
         )
       }
       return elements
-    }, [filterTag, onFilterByTag, setShow])
+    }, [filterTag, onFilterByTag])
 
     // Pre-calculate filterTag checks outside JSX
     const isFilterTagNull = filterTag === null
@@ -231,71 +221,16 @@ export default React.memo<NavProps>(
       setIsAsking(true)
 
       try {
-        const selectedSet = new Set(selected)
-        const pairs: string[] = []
-        const prevPairs: string[] = []
-        for (let i = 0; i < data.length; i++) {
-          const entry = data[i]
-          const key = entry[0]
-          if (selectedSet.has(key)) {
-            const values = entry[1]
-            const unit = entry[2] || ''
-            pairs.push(`${key} ${values[values.length - 1]} ${unit}`)
-            if (values.length > 1) {
-              prevPairs.push(`${key} ${values[values.length - 2]} ${unit}`)
-            }
-          }
-        }
-        const relatedContext = (() => {
-          if (!fullData || fullData.length === 0) return undefined
-          const selectedEntries: typeof fullData = []
-          for (let i = 0; i < fullData.length; i++) {
-            if (selectedSet.has(fullData[i][0])) {
-              selectedEntries.push(fullData[i])
-            }
-          }
-          const candidates: typeof nonInferredData = []
-          for (let i = 0; i < nonInferredData.length; i++) {
-            const d = nonInferredData[i]
-            if (
-              !selectedSet.has(d[0]) &&
-              !d[0].startsWith('HOMA') &&
-              !d[0].startsWith('eGFR') &&
-              !d[0].startsWith('SL ')
-            ) {
-              candidates.push(d)
-            }
-          }
-          const related = new Map<string, string>()
-          const options = { alpha: 0.05, alternative: 'two-sided' } as const
-
-          for (const source of selectedEntries) {
-            const sourceRanks = rankedDataMap.get(source[0])
-            if (!sourceRanks) continue
-            for (const target of candidates) {
-              if (related.has(target[0])) continue
-              const targetRanks = rankedDataMap.get(target[0])
-              if (!targetRanks) continue
-              const res = calculateSpearmanRanked(sourceRanks, targetRanks, options)
-              if (res.pValue <= 0.05 && Math.abs(res.statistic) >= 0.4) {
-                const val = target[1][target[1].length - 1]
-                if (!val) continue
-                const unit = target[2] || ''
-                related.set(
-                  target[0],
-                  `- ${target[0]}: ${val} ${unit} (Correlation: ${res.statistic.toFixed(2)}, P-Value: ${res.pValue.toFixed(4)})`,
-                )
-              }
-            }
-          }
-          if (related.size === 0) return undefined
-          return (
-            'Related Biomarkers (Significant Correlations):\n' +
-            Array.from(related.values()).join('\n')
-          )
-        })()
-
-        const text = await askBioMarkers(pairs, key, model, filterTag, prevPairs, relatedContext)
+        const text = await askBiomarkerAnalysis({
+          selected,
+          visibleData: data,
+          fullData,
+          nonInferredData,
+          rankedDataMap,
+          apiKey: key,
+          model,
+          filterTag,
+        })
         setCanvasText(text)
       } catch (err) {
         console.error(err)
@@ -303,33 +238,27 @@ export default React.memo<NavProps>(
       } finally {
         setIsAsking(false)
       }
-    }, [
-      selected,
-      data,
-      filterTag,
-      key,
-      model,
-      fullData,
-      nonInferredData,
-      rankedDataMap,
-      setCanvasText,
-    ])
+    }, [selected, data, filterTag, key, model, fullData, nonInferredData, rankedDataMap])
 
-    const [gistUrl, setGistUrl] = React.useState<string | null>(null)
-    const [gistError, setGistError] = React.useState<string | null>(null)
-    const [isGistLoading, setIsGistLoading] = React.useState(false)
     const [isGistViewerOpen, setIsGistViewerOpen] = React.useState(false)
     const [hasGistViewerMounted, setHasGistViewerMounted] = React.useState(false)
 
     const [isNoteEditorOpen, setIsNoteEditorOpen] = React.useState(false)
     const [hasNoteEditorMounted, setHasNoteEditorMounted] = React.useState(false)
 
-    const handleClose = React.useCallback(() => {
+    const handleCloseAIDrawer = React.useCallback(() => {
       setCanvasText(null)
-      setGistUrl(null)
-      setGistError(null)
-      setIsGistLoading(false)
-    }, [setCanvasText])
+    }, [])
+
+    const handleOpenNoteEditor = React.useCallback(() => {
+      setIsNoteEditorOpen(true)
+      setHasNoteEditorMounted(true)
+    }, [])
+
+    const handleOpenHistory = React.useCallback(() => {
+      setIsGistViewerOpen(true)
+      setHasGistViewerMounted(true)
+    }, [])
 
     const onAverageCount = React.useCallback(
       (e: React.ChangeEvent<HTMLSelectElement>) => setAverageCount(e.target.value),
@@ -461,10 +390,7 @@ export default React.memo<NavProps>(
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsGistViewerOpen(true)
-                    setHasGistViewerMounted(true)
-                  }}
+                  onClick={handleOpenHistory}
                   className="flex items-center gap-2 text-gray-400 hover:text-white text-xs font-medium border-l border-gray-700 pl-4 transition-colors"
                 >
                   <ClockIcon className="h-4 w-4" />
@@ -552,225 +478,219 @@ export default React.memo<NavProps>(
 
               {/* Analyze Popover with 2-Step Submenu Flow */}
               <Popover className="relative">
-                {({ open, close }) => {
-                  if (!open && activeSubMenu !== 'main') {
-                    setTimeout(() => setActiveSubMenu('main'), 100)
-                  }
-                  return (
-                    <>
-                      <Popover.Button
-                        className={cn(
-                          'flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
-                          'bg-accent text-white hover:bg-accent/90 shadow-sm shadow-accent/20',
-                          'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
-                        )}
-                      >
-                        Analyze
-                        <ChevronDownIcon
-                          className={cn(
-                            'h-3.5 w-3.5 transition-transform',
-                            open ? 'rotate-180' : '',
-                          )}
-                        />
-                      </Popover.Button>
+                {({ open, close }) => (
+                  <>
+                    <Popover.Button
+                      onClick={() => setActiveSubMenu('main')}
+                      className={cn(
+                        'flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                        'bg-accent text-white hover:bg-accent/90 shadow-sm shadow-accent/20',
+                        'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
+                      )}
+                    >
+                      Analyze
+                      <ChevronDownIcon
+                        className={cn('h-3.5 w-3.5 transition-transform', open ? 'rotate-180' : '')}
+                      />
+                    </Popover.Button>
 
-                      <Transition
-                        as={Fragment}
-                        enter="transition ease-out duration-100"
-                        enterFrom="transform opacity-0 scale-95"
-                        enterTo="transform opacity-100 scale-100"
-                        leave="transition ease-in duration-75"
-                        leaveFrom="transform opacity-100 scale-100"
-                        leaveTo="transform opacity-0 scale-95"
-                      >
-                        <Popover.Panel className="absolute right-0 mt-2 w-64 origin-top-right bg-gray-900 border border-gray-800 rounded-xl shadow-2xl focus:outline-none z-30 p-1.5">
-                          {(() => {
-                            if (activeSubMenu === 'main') {
-                              return (
-                                <div className="space-y-1">
-                                  <div className="px-3 py-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
-                                    Selected Markers ({selected.length})
-                                  </div>
-
-                                  <button
-                                    onClick={() => {
-                                      onVisualize()
-                                      close()
-                                    }}
-                                    disabled={selected.length === 0}
-                                    className={cn(
-                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                      'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
-                                    )}
-                                  >
-                                    <ChartBarIcon className="h-4 w-4 text-accent" />
-                                    Visualize Selection
-                                  </button>
-
-                                  <button
-                                    onClick={() => {
-                                      onPValue()
-                                      close()
-                                    }}
-                                    disabled={selected.length !== 2}
-                                    className={cn(
-                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                      'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
-                                    )}
-                                  >
-                                    <BeakerIcon className="h-4 w-4 text-accent" />
-                                    Calculate P-Value
-                                  </button>
-
-                                  <div className="px-3 py-2 mt-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-t border-b border-gray-800/30">
-                                    Global Analysis
-                                  </div>
-
-                                  <button
-                                    onClick={() => {
-                                      onToggleMatrixView()
-                                      close()
-                                    }}
-                                    disabled={filterTag == null}
-                                    aria-pressed={isMatrixViewOpen}
-                                    className={cn(
-                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                      isMatrixViewOpen ? 'text-accent font-semibold' : '',
-                                      'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
-                                    )}
-                                  >
-                                    <div
-                                      className={cn(
-                                        'h-1.5 w-1.5 rounded-full bg-accent transition-all',
-                                        isMatrixViewOpen
-                                          ? 'scale-100 opacity-100'
-                                          : 'scale-0 opacity-0',
-                                      )}
-                                    />
-                                    Correlation Matrix
-                                  </button>
-
-                                  <button
-                                    onClick={() => {
-                                      onToggleNetworkView()
-                                      close()
-                                    }}
-                                    aria-pressed={isNetworkViewOpen}
-                                    className={cn(
-                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                      isNetworkViewOpen ? 'text-accent font-semibold' : '',
-                                    )}
-                                  >
-                                    <div
-                                      className={cn(
-                                        'h-1.5 w-1.5 rounded-full bg-accent transition-all',
-                                        isNetworkViewOpen
-                                          ? 'scale-100 opacity-100'
-                                          : 'scale-0 opacity-0',
-                                      )}
-                                    />
-                                    Chord Diagram
-                                  </button>
-
-                                  {onToggleEvolutionView && (
-                                    <button
-                                      onClick={() => {
-                                        onToggleEvolutionView()
-                                        close()
-                                      }}
-                                      className={cn(
-                                        'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                        'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                        isEvolutionViewOpen ? 'text-accent font-semibold' : '',
-                                      )}
-                                    >
-                                      <div
-                                        className={cn(
-                                          'h-1.5 w-1.5 rounded-full bg-accent transition-all',
-                                          isEvolutionViewOpen
-                                            ? 'scale-100 opacity-100'
-                                            : 'scale-0 opacity-0',
-                                        )}
-                                      />
-                                      Evolution Matrix
-                                    </button>
-                                  )}
-
-                                  {onOpenClustering && (
-                                    <button
-                                      onClick={() => {
-                                        onOpenClustering()
-                                        close()
-                                      }}
-                                      className={cn(
-                                        'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                        'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                      )}
-                                    >
-                                      <SparklesIcon className="h-4 w-4 text-purple-400" />
-                                      Detect Phases
-                                    </button>
-                                  )}
-
-                                  <div className="h-px bg-gray-800/40 my-1 mx-2" />
-
-                                  <button
-                                    onClick={() => setActiveSubMenu('supplements')}
-                                    className={cn(
-                                      'flex w-full items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                    )}
-                                  >
-                                    <div className="flex items-center gap-2.5">
-                                      <SparklesIcon className="h-4 w-4 text-purple-400" />
-                                      Correlate supplement...
-                                    </div>
-                                    <ChevronDownIcon className="h-3 w-3 -rotate-90" />
-                                  </button>
-                                </div>
-                              )
-                            }
-
+                    <Transition
+                      as={Fragment}
+                      enter="transition ease-out duration-100"
+                      enterFrom="transform opacity-0 scale-95"
+                      enterTo="transform opacity-100 scale-100"
+                      leave="transition ease-in duration-75"
+                      leaveFrom="transform opacity-100 scale-100"
+                      leaveTo="transform opacity-0 scale-95"
+                    >
+                      <Popover.Panel className="absolute right-0 mt-2 w-64 origin-top-right bg-gray-900 border border-gray-800 rounded-xl shadow-2xl focus:outline-none z-30 p-1.5">
+                        {(() => {
+                          if (activeSubMenu === 'main') {
                             return (
                               <div className="space-y-1">
+                                <div className="px-3 py-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
+                                  Selected Markers ({selected.length})
+                                </div>
+
                                 <button
-                                  onClick={() => setActiveSubMenu('main')}
-                                  className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-400 hover:text-white transition-colors"
+                                  onClick={() => {
+                                    onVisualize()
+                                    close()
+                                  }}
+                                  disabled={selected.length === 0}
+                                  className={cn(
+                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                    'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
+                                  )}
                                 >
-                                  <ArrowLeftIcon className="h-3 w-3" />
-                                  Back
+                                  <ChartBarIcon className="h-4 w-4 text-accent" />
+                                  Visualize Selection
                                 </button>
 
-                                <div className="px-3 py-1 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
-                                  Select Supplement
+                                <button
+                                  onClick={() => {
+                                    onPValue()
+                                    close()
+                                  }}
+                                  disabled={selected.length !== 2}
+                                  className={cn(
+                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                    'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
+                                  )}
+                                >
+                                  <BeakerIcon className="h-4 w-4 text-accent" />
+                                  Calculate P-Value
+                                </button>
+
+                                <div className="px-3 py-2 mt-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-t border-b border-gray-800/30">
+                                  Global Analysis
                                 </div>
 
-                                <div className="max-h-56 overflow-y-auto no-scrollbar space-y-0.5">
-                                  {uniqueSupplements.map((supp) => (
-                                    <button
-                                      key={supp}
-                                      onClick={() => {
-                                        onSupplementCorrelation(supp)
-                                        close()
-                                      }}
-                                      className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
-                                    >
-                                      {supp}
-                                    </button>
-                                  ))}
-                                </div>
+                                <button
+                                  onClick={() => {
+                                    onToggleMatrixView()
+                                    close()
+                                  }}
+                                  disabled={filterTag == null}
+                                  aria-pressed={isMatrixViewOpen}
+                                  className={cn(
+                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                    isMatrixViewOpen ? 'text-accent font-semibold' : '',
+                                    'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
+                                  )}
+                                >
+                                  <div
+                                    className={cn(
+                                      'h-1.5 w-1.5 rounded-full bg-accent transition-all',
+                                      isMatrixViewOpen
+                                        ? 'scale-100 opacity-100'
+                                        : 'scale-0 opacity-0',
+                                    )}
+                                  />
+                                  Correlation Matrix
+                                </button>
+
+                                <button
+                                  onClick={() => {
+                                    onToggleNetworkView()
+                                    close()
+                                  }}
+                                  aria-pressed={isNetworkViewOpen}
+                                  className={cn(
+                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                    isNetworkViewOpen ? 'text-accent font-semibold' : '',
+                                  )}
+                                >
+                                  <div
+                                    className={cn(
+                                      'h-1.5 w-1.5 rounded-full bg-accent transition-all',
+                                      isNetworkViewOpen
+                                        ? 'scale-100 opacity-100'
+                                        : 'scale-0 opacity-0',
+                                    )}
+                                  />
+                                  Chord Diagram
+                                </button>
+
+                                {onToggleEvolutionView && (
+                                  <button
+                                    onClick={() => {
+                                      onToggleEvolutionView()
+                                      close()
+                                    }}
+                                    aria-pressed={!!isEvolutionViewOpen}
+                                    className={cn(
+                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                      isEvolutionViewOpen ? 'text-accent font-semibold' : '',
+                                    )}
+                                  >
+                                    <div
+                                      className={cn(
+                                        'h-1.5 w-1.5 rounded-full bg-accent transition-all',
+                                        isEvolutionViewOpen
+                                          ? 'scale-100 opacity-100'
+                                          : 'scale-0 opacity-0',
+                                      )}
+                                    />
+                                    Evolution Matrix
+                                  </button>
+                                )}
+
+                                {onOpenClustering && (
+                                  <button
+                                    onClick={() => {
+                                      onOpenClustering()
+                                      close()
+                                    }}
+                                    className={cn(
+                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                    )}
+                                  >
+                                    <SparklesIcon className="h-4 w-4 text-purple-400" />
+                                    Detect Phases
+                                  </button>
+                                )}
+
+                                <div className="h-px bg-gray-800/40 my-1 mx-2" />
+
+                                <button
+                                  onClick={() => setActiveSubMenu('supplements')}
+                                  className={cn(
+                                    'flex w-full items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <SparklesIcon className="h-4 w-4 text-purple-400" />
+                                    Correlate supplement...
+                                  </div>
+                                  <ChevronDownIcon className="h-3 w-3 -rotate-90" />
+                                </button>
                               </div>
                             )
-                          })()}
-                        </Popover.Panel>
-                      </Transition>
-                    </>
-                  )
-                }}
+                          }
+
+                          return (
+                            <div className="space-y-1">
+                              <button
+                                onClick={() => setActiveSubMenu('main')}
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-400 hover:text-white transition-colors"
+                              >
+                                <ArrowLeftIcon className="h-3 w-3" />
+                                Back
+                              </button>
+
+                              <div className="px-3 py-1 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
+                                Select Supplement
+                              </div>
+
+                              <div className="max-h-56 overflow-y-auto no-scrollbar space-y-0.5">
+                                {uniqueSupplements.map((supp) => (
+                                  <button
+                                    key={supp}
+                                    onClick={() => {
+                                      onSupplementCorrelation(supp)
+                                      close()
+                                    }}
+                                    className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
+                                  >
+                                    {supp}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </Popover.Panel>
+                    </Transition>
+                  </>
+                )}
               </Popover>
 
               {/* Ask AI - Text label hidden below md to save space */}
@@ -792,10 +712,7 @@ export default React.memo<NavProps>(
               {/* Quick Notes - Positioned immediately on the right side of Ask AI */}
               <button
                 type="button"
-                onClick={() => {
-                  setIsNoteEditorOpen(true)
-                  setHasNoteEditorMounted(true)
-                }}
+                onClick={handleOpenNoteEditor}
                 className={cn(
                   'flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
                   'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
@@ -831,434 +748,40 @@ export default React.memo<NavProps>(
           )}
         </React.Suspense>
 
-        <Transition appear show={!!canvasText} as={Fragment}>
-          <Dialog as="div" className="relative z-50" onClose={handleClose}>
-            <Transition.Child
-              as={Fragment}
-              enter="ease-out duration-300"
-              enterFrom="opacity-0"
-              enterTo="opacity-100"
-              leave="ease-in duration-200"
-              leaveFrom="opacity-100"
-              leaveTo="opacity-0"
-            >
-              <div className="fixed inset-0 bg-black/50" />
-            </Transition.Child>
+        <AskAIDrawer
+          canvasText={canvasText}
+          selected={selected}
+          gistToken={gistToken}
+          onClose={handleCloseAIDrawer}
+        />
 
-            <div className="fixed inset-0 overflow-y-auto">
-              <div className="flex min-h-full items-center justify-end p-0 text-center">
-                <Transition.Child
-                  as={Fragment}
-                  enter="transform transition ease-in-out duration-500 sm:duration-700"
-                  enterFrom="translate-x-full"
-                  enterTo="translate-x-0"
-                  leave="transform transition ease-in-out duration-500 sm:duration-700"
-                  leaveFrom="translate-x-0"
-                  leaveTo="translate-x-full"
-                >
-                  <Dialog.Panel className="flex flex-col w-full max-w-3xl transform overflow-hidden bg-[#222222] text-dark-text p-6 text-left align-middle shadow-xl transition-all h-screen ml-auto border-l border-gray-700">
-                    <Dialog.Title
-                      as="div"
-                      className="flex justify-between items-center text-lg font-medium leading-6 mb-4"
-                    >
-                      <span>Biomarker</span>
-                      <button
-                        type="button"
-                        onClick={handleClose}
-                        className="text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
-                        aria-label="Close dialog"
-                        title="Close dialog"
-                      >
-                        <XMarkIcon className="h-6 w-6" aria-hidden="true" />
-                      </button>
-                    </Dialog.Title>
-                    <div className="mt-2 prose prose-invert max-w-none overflow-y-auto">
-                      <React.Suspense
-                        fallback={
-                          <div className="flex items-center gap-2 py-4 text-gray-400">
-                            <Spinner />
-                            <span>Rendering response...</span>
-                          </div>
-                        }
-                      >
-                        <Markdown>{canvasText}</Markdown>
-                      </React.Suspense>
-                    </div>
-
-                    <div className="mt-4 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(canvasText || '')
-                          setIsCopied(true)
-                          setTimeout(() => setIsCopied(false), 2000)
-                        }}
-                        className={`px-4 py-2 border rounded flex items-center justify-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent min-w-[160px] ${
-                          isCopied
-                            ? 'border-green-600 text-green-400 bg-green-900/20'
-                            : 'border-gray-600 text-gray-300 hover:bg-gray-700 hover:text-white'
-                        }`}
-                        title="Copy analysis to clipboard"
-                        aria-live="polite"
-                      >
-                        {isCopied ? (
-                          <>
-                            <CheckIcon className="h-5 w-5" aria-hidden="true" /> Copied!
-                          </>
-                        ) : (
-                          <>
-                            <ClipboardDocumentIcon className="h-5 w-5" aria-hidden="true" /> Copy
-                            Analysis
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="px-4 py-2 bg-accent text-white rounded hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        disabled={isGistLoading}
-                        aria-busy={isGistLoading}
-                        title="Save analysis to Gist"
-                        aria-live="polite"
-                        onClick={async () => {
-                          setIsGistLoading(true)
-                          setGistError(null)
-                          setGistUrl(null)
-                          if (!gistToken) {
-                            setGistError('Please provide a Gist token.')
-                            setIsGistLoading(false)
-                            return
-                          }
-                          try {
-                            const url = await createGist(canvasText!, gistToken, selected.join('_'))
-                            setGistUrl(url)
-                          } catch (err: any) {
-                            setGistError(err.message)
-                          } finally {
-                            setIsGistLoading(false)
-                          }
-                        }}
-                      >
-                        {isGistLoading ? (
-                          <>
-                            <Spinner /> Saving...
-                          </>
-                        ) : (
-                          'Save to Gist'
-                        )}
-                      </button>
-                      {gistUrl && (
-                        <div className="mt-2">
-                          <a
-                            href={gistUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-accent hover:underline"
-                          >
-                            View Gist
-                          </a>
-                        </div>
-                      )}
-                      {gistError && <div className="mt-2 text-red-500">{gistError}</div>}
-                    </div>
-                  </Dialog.Panel>
-                </Transition.Child>
-              </div>
-            </div>
-          </Dialog>
-        </Transition>
-
-        <Transition.Root show={show} as={Fragment}>
-          <Dialog as="div" className="relative z-50 lg:hidden" onClose={setShow}>
-            <Transition.Child
-              as={Fragment}
-              enter="ease-in-out duration-500"
-              enterFrom="opacity-0"
-              enterTo="opacity-100"
-              leave="ease-in-out duration-500"
-              leaveFrom="opacity-100"
-              leaveTo="opacity-0"
-            >
-              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
-            </Transition.Child>
-
-            <div className="fixed inset-0 overflow-hidden">
-              <div className="absolute inset-0 overflow-hidden">
-                <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10">
-                  <Transition.Child
-                    as={Fragment}
-                    enter="transform transition ease-in-out duration-500 sm:duration-700"
-                    enterFrom="translate-x-full"
-                    enterTo="translate-x-0"
-                    leave="transform transition ease-in-out duration-500 sm:duration-700"
-                    leaveFrom="translate-x-0"
-                    leaveTo="translate-x-full"
-                  >
-                    <Dialog.Panel className="pointer-events-auto w-screen max-w-md">
-                      <div className="flex h-full flex-col overflow-y-scroll bg-dark-bg shadow-2xl border-l border-gray-800 no-scrollbar">
-                        <div className="px-6 py-6 border-b border-gray-800">
-                          <div className="flex items-center justify-between">
-                            <Dialog.Title className="text-lg font-bold text-white flex items-center gap-2">
-                              <BeakerIcon className="h-5 w-5 text-accent" />
-                              MyHealth
-                            </Dialog.Title>
-                            <button
-                              type="button"
-                              className="rounded-md text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                              onClick={() => setShow(false)}
-                              aria-label="Close menu"
-                              title="Close menu"
-                            >
-                              <XMarkIcon className="h-6 w-6" aria-hidden="true" />
-                            </button>
-                          </div>
-
-                          <div className="mt-6">
-                            <div className="relative">
-                              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
-                                <MagnifyingGlassIcon className="h-4 w-4" aria-hidden="true" />
-                              </div>
-                              <input
-                                type="search"
-                                value={filterText}
-                                onChange={onTextChange}
-                                placeholder="Search biomarkers..."
-                                className="block w-full bg-gray-900 border border-gray-700 rounded-lg py-2 pl-9 pr-3 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex-1 px-6 py-8 space-y-10">
-                          {/* Filters Section */}
-                          <section>
-                            <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4">
-                              Categories
-                            </h3>
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                data-tag=""
-                                onClick={(e) => {
-                                  onFilterByTag(e)
-                                  setShow(false)
-                                }}
-                                className={cn(
-                                  'px-4 py-2 rounded-lg text-sm font-medium transition-all',
-                                  isFilterTagNull
-                                    ? 'bg-accent text-white shadow-lg shadow-accent/20'
-                                    : 'bg-gray-900 text-gray-400 border border-gray-800 hover:bg-gray-800',
-                                )}
-                              >
-                                All
-                              </button>
-                              {popupTagElements}
-                            </div>
-                          </section>
-
-                          {/* Analyze Section */}
-                          <section>
-                            <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4">
-                              Analyze
-                            </h3>
-                            <div className="grid grid-cols-1 gap-3">
-                              <button
-                                onClick={() => {
-                                  onVisualize()
-                                  setShow(false)
-                                }}
-                                disabled={selected.length === 0}
-                                className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
-                              >
-                                <ChartBarIcon className="h-5 w-5 text-accent" />
-                                Visualize Selection ({selected.length})
-                              </button>
-                              <button
-                                onClick={() => {
-                                  onToggleMatrixView()
-                                  setShow(false)
-                                }}
-                                disabled={filterTag == null}
-                                aria-pressed={isMatrixViewOpen}
-                                className={cn(
-                                  'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
-                                  isMatrixViewOpen
-                                    ? 'text-accent border-accent/30 bg-accent/5'
-                                    : 'text-gray-300',
-                                )}
-                              >
-                                <div
-                                  className={cn(
-                                    'h-2 w-2 rounded-full',
-                                    isMatrixViewOpen ? 'bg-accent' : 'bg-gray-700',
-                                  )}
-                                />
-                                Correlation Matrix
-                              </button>
-                              <button
-                                onClick={() => {
-                                  onToggleNetworkView()
-                                  setShow(false)
-                                }}
-                                aria-pressed={isNetworkViewOpen}
-                                className={cn(
-                                  'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
-                                  isNetworkViewOpen
-                                    ? 'text-accent border-accent/30 bg-accent/5'
-                                    : 'text-gray-300',
-                                )}
-                              >
-                                <div
-                                  className={cn(
-                                    'h-2 w-2 rounded-full',
-                                    isNetworkViewOpen ? 'bg-accent' : 'bg-gray-700',
-                                  )}
-                                />
-                                Chord Diagram
-                              </button>
-                              {onToggleEvolutionView && (
-                                <button
-                                  onClick={() => {
-                                    onToggleEvolutionView()
-                                    setShow(false)
-                                  }}
-                                  className={cn(
-                                    'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
-                                    isEvolutionViewOpen
-                                      ? 'text-accent border-accent/30 bg-accent/5'
-                                      : 'text-gray-300',
-                                  )}
-                                >
-                                  <div
-                                    className={cn(
-                                      'h-2 w-2 rounded-full',
-                                      isEvolutionViewOpen ? 'bg-accent' : 'bg-gray-700',
-                                    )}
-                                  />
-                                  Evolution Matrix
-                                </button>
-                              )}
-                              {onOpenClustering && (
-                                <button
-                                  onClick={() => {
-                                    onOpenClustering()
-                                    setShow(false)
-                                  }}
-                                  className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300"
-                                >
-                                  <SparklesIcon className="h-5 w-5 text-purple-400" />
-                                  Detect Phases
-                                </button>
-                              )}
-                              <button
-                                onClick={() => {
-                                  onAskAI()
-                                  setShow(false)
-                                }}
-                                disabled={isAsking || selected.length === 0}
-                                className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50"
-                              >
-                                <SparklesIcon className="h-5 w-5" />
-                                {isAsking ? 'Asking AI...' : 'Ask AI'}
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setIsNoteEditorOpen(true)
-                                  setHasNoteEditorMounted(true)
-                                  setShow(false)
-                                }}
-                                className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
-                              >
-                                <DocumentTextIcon className="h-5 w-5 text-accent" />
-                                Quick Notes
-                              </button>
-                            </div>
-                          </section>
-
-                          {/* View Section */}
-                          <section>
-                            <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4">
-                              View Settings
-                            </h3>
-                            <div className="space-y-4">
-                              <div className="flex items-center justify-between p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                                <div className="flex items-center gap-3 text-gray-400">
-                                  <CalendarIcon className="h-5 w-5" />
-                                  <span className="text-sm font-medium">Record range</span>
-                                </div>
-                                <select
-                                  aria-label="Record range"
-                                  className="bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
-                                  value={showRecords.toString()}
-                                  onChange={onShowRecordsChange}
-                                >
-                                  <option value="0" className="bg-gray-900">
-                                    All
-                                  </option>
-                                  <option value="3" className="bg-gray-900">
-                                    Last 3
-                                  </option>
-                                  <option value="5" className="bg-gray-900">
-                                    Last 5
-                                  </option>
-                                  <option value="10" className="bg-gray-900">
-                                    Last 10
-                                  </option>
-                                  <option value="15" className="bg-gray-900">
-                                    Last 15
-                                  </option>
-                                </select>
-                              </div>
-                              <div className="flex items-center justify-between p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                                <div className="flex items-center gap-3 text-gray-400">
-                                  <ChartBarIcon className="h-5 w-5" />
-                                  <span className="text-sm font-medium">Average mode</span>
-                                </div>
-                                <select
-                                  aria-label="Average mode"
-                                  className="bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
-                                  value={averageCount.toString()}
-                                  onChange={onAverageCount}
-                                >
-                                  <option value="" className="bg-gray-900">
-                                    None
-                                  </option>
-                                  <option value="3" className="bg-gray-900">
-                                    Avg of 3
-                                  </option>
-                                  <option value="5" className="bg-gray-900">
-                                    Avg of 5
-                                  </option>
-                                  <option value="10" className="bg-gray-900">
-                                    Avg of 10
-                                  </option>
-                                  <option value="15" className="bg-gray-900">
-                                    Avg of 15
-                                  </option>
-                                </select>
-                              </div>
-                              <button
-                                onClick={() => {
-                                  setIsGistViewerOpen(true)
-                                  setHasGistViewerMounted(true)
-                                  setShow(false)
-                                }}
-                                className="flex items-center gap-3 w-full p-4 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-400 hover:text-white"
-                              >
-                                <ClockIcon className="h-5 w-5" />
-                                View History
-                              </button>
-                            </div>
-                          </section>
-                        </div>
-                      </div>
-                    </Dialog.Panel>
-                  </Transition.Child>
-                </div>
-              </div>
-            </div>
-          </Dialog>
-        </Transition.Root>
+        <MobileMenuDrawer
+          show={show}
+          onClose={() => setShow(false)}
+          filterText={filterText}
+          onTextChange={onTextChange}
+          isFilterTagNull={isFilterTagNull}
+          onFilterByTag={onFilterByTag}
+          popupTagElements={popupTagElements}
+          selectedCount={selected.length}
+          onVisualize={onVisualize}
+          isMatrixViewOpen={isMatrixViewOpen}
+          onToggleMatrixView={onToggleMatrixView}
+          filterTag={filterTag}
+          isNetworkViewOpen={isNetworkViewOpen}
+          onToggleNetworkView={onToggleNetworkView}
+          isEvolutionViewOpen={isEvolutionViewOpen}
+          onToggleEvolutionView={onToggleEvolutionView}
+          onOpenClustering={onOpenClustering}
+          onAskAI={onAskAI}
+          isAsking={isAsking}
+          onOpenNoteEditor={handleOpenNoteEditor}
+          showRecords={showRecords}
+          onShowRecordsChange={onShowRecordsChange}
+          averageCount={averageCount}
+          onAverageCount={onAverageCount}
+          onOpenHistory={handleOpenHistory}
+        />
       </>
     )
   },

@@ -1,20 +1,38 @@
-export type BioMarker = [
-  string,
-  number[],
-  string,
-  {
-    tag: string[]
-    inferred?: boolean
-    originValues?: (string | number | null)[]
-    hasOrigin?: boolean
-    range?: string
-    description?: string
-    isNotOptimal: (value: number) => boolean
-    getSamples: (num: number, count?: number) => string[]
-    originUnit?: string
-    normalizedTitle?: string
-    sortTag?: string
-    processedTags?: { tag: string; displayTag: string; sortKey: string }[]
-    optimality: boolean[]
-  },
+type RawSubEntry = [
+  name: string,
+  value: string | number,
+  unit?: string | null,
+  extra?: Record<string, unknown>,
 ]
+
+export type RawEntry = {
+  entries: Array<RawSubEntry>
+  notes?: Array<string>
+  review?: Array<string>
+  plan?: Array<string>
+}
+
+interface BioMarkerExtra {
+  tag: string[]
+  inferred?: boolean
+  originValues?: (string | number | null)[]
+  hasOrigin?: boolean
+  range?: string
+  description?: string
+  isNotOptimal: (value: number) => boolean
+  getSamples: (num: number, count?: number) => string[]
+  originUnit?: string
+  normalizedTitle?: string
+  sortTag?: string
+  processedTags?: { tag: string; displayTag: string; sortKey: string }[]
+  optimality: boolean[]
+}
+
+export type Entry = [
+  name: string,
+  values: Array<string>,
+  unit: string,
+  extra?: Partial<BioMarkerExtra> & Record<string, unknown>,
+]
+
+export type BioMarker = [string, number[], string, BioMarkerExtra]

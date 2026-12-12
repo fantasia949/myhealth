@@ -1,6 +1,15 @@
-import SupplementsPopover from '../components/ui/SupplementsPopover'
 import React from 'react'
 import cn from 'classnames'
+import { useAtomValue } from 'jotai'
+import { useTable, flexRender, GroupingState, ExpandedState } from '@tanstack/react-table'
+import {
+  ChevronRightIcon,
+  ChevronDownIcon,
+  InboxIcon,
+  MagnifyingGlassIcon,
+} from '@heroicons/react/24/outline'
+import SupplementsPopover from '../components/ui/SupplementsPopover'
+import { Spinner } from '../components/ui/Spinner'
 import { labels } from '../data'
 import {
   visibleDataAtom,
@@ -9,507 +18,13 @@ import {
   tagAtom,
   averageCountAtom,
 } from '../atom/dataAtom'
-import { useAtomValue } from 'jotai'
-import {
-  useTable,
-  createFilteredRowModel,
-  createColumnHelper,
-  flexRender,
-  createGroupedRowModel,
-  createExpandedRowModel,
-  GroupingState,
-  ExpandedState,
-  tableFeatures,
-  filterFns,
-  columnFilteringFeature,
-  rowExpandingFeature,
-  columnGroupingFeature,
-  rowSelectionFeature,
-  columnVisibilityFeature,
-} from '@tanstack/react-table'
-import {
-  ChevronRightIcon,
-  ChevronDownIcon,
-  ChartBarIcon,
-  MinusIcon,
-  CalculatorIcon,
-  ArrowsRightLeftIcon,
-  InboxIcon,
-  MagnifyingGlassIcon,
-} from '@heroicons/react/24/outline'
-import { BioMarker } from '../types/biomarker'
+import { tableSetupFeatures, columns } from './table/columns'
+import { TableRow } from './table/TableRow'
+import type { DisplayedEntry, TableColumnMeta, TableProps } from './table/types'
 
 const BiomarkerCorrelation = React.lazy(
-  () => import('../features/correlation/BiomarkerCorrelation'),
+  () => import('../features/correlation/biomarker-supplements/BiomarkerCorrelation'),
 )
-
-export interface TableProps {
-  onOriginValueToggle: (checked: boolean) => void
-  onCorrelation: (name: string) => void
-  showOrigColumns: boolean
-  selected: string[]
-  onSelect: (name: string) => void
-  showRecords: number
-  onClearFilters?: () => void
-  setCorrelationSupplement?: (name: string | null) => void
-}
-
-export type DisplayedEntry = {
-  name: string
-  values: number[]
-  visibleValues: number[]
-  visibleOptimality: boolean[] | null
-  visibleOriginValues: (number | string | null)[] | null | undefined
-  unit: string
-  extra: BioMarker[3]
-  tag: string
-  displayTag: string
-  sortKey: string
-}
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
-import { Spinner } from '../components/ui/Spinner'
-
-const LineChart = React.lazy(() => import('../components/charts/LineChart'))
-const BoxplotChart = React.lazy(() => import('../components/charts/BoxplotChart'))
-const HistogramChart = React.lazy(() => import('../components/charts/HistogramChart'))
-
-const features = tableFeatures({
-  columnFilteringFeature,
-  rowExpandingFeature,
-  columnGroupingFeature,
-  rowSelectionFeature,
-  columnVisibilityFeature,
-  filteredRowModel: createFilteredRowModel(),
-  groupedRowModel: createGroupedRowModel(),
-  expandedRowModel: createExpandedRowModel(),
-  filterFns,
-})
-export type TableFeaturesType = typeof features
-const columnHelper = createColumnHelper<TableFeaturesType, DisplayedEntry>()
-
-function getKeyFromTime(label: string) {
-  return label.slice(0, 2) + '/' + label.slice(2, 4)
-}
-
-// Optimization: DataCell accepts stable props (unit, displayValue) instead of children
-// to ensure React.memo works effectively. Passing JSX as children (e.g. <a...>)
-// creates new object references on every render, defeating memoization.
-const DataCell = React.memo(
-  ({
-    className,
-    rawValue,
-    onCopy,
-    unit,
-    displayValue,
-  }: {
-    className?: string
-    rawValue: string
-    onCopy?: (text: string) => Promise<void>
-    unit: string | { url: string } | undefined
-    displayValue: string | number | null
-  }) => {
-    const [copied, setCopied] = React.useState(false)
-
-    const handleInteraction = React.useCallback(async () => {
-      if (onCopy) await onCopy(rawValue)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    }, [onCopy, rawValue])
-
-    if (displayValue === null || displayValue === undefined || displayValue === '') {
-      return <td className={className}></td>
-    }
-
-    if (
-      (typeof displayValue === 'number' && Number.isNaN(displayValue)) ||
-      (typeof displayValue === 'string' && displayValue.trim() === '') ||
-      displayValue === '-'
-    ) {
-      return <td className={className}>{displayValue}</td>
-    }
-
-    const isUrlUnit =
-      typeof unit === 'object' && unit !== null && 'url' in unit && typeof unit.url === 'string'
-
-    if (isUrlUnit) {
-      return (
-        <td className={className}>
-          <a
-            href={(unit as { url: string }).url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-blue-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm"
-          >
-            {displayValue}
-          </a>
-        </td>
-      )
-    }
-
-    return (
-      <td
-        className={cn(
-          className,
-          'relative group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm hover:bg-gray-600/30 transition-colors',
-        )}
-        onClick={handleInteraction}
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            handleInteraction()
-          }
-        }}
-        role="button"
-        aria-label={
-          typeof displayValue === 'string' || typeof displayValue === 'number'
-            ? `Copy ${displayValue}`
-            : 'Copy value'
-        }
-        title="Copy to clipboard"
-      >
-        {displayValue}
-        {copied && (
-          <span
-            className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 px-2 py-1 text-xs text-white bg-blue-600 rounded shadow-lg z-50 animate-fade-in-out pointer-events-none whitespace-nowrap"
-            aria-live="polite"
-          >
-            Copied!
-          </span>
-        )}
-      </td>
-    )
-  },
-)
-
-// Optimization: Extracted TableRow to prevent re-rendering all rows when one is selected.
-// With React.memo, only the rows whose props change (e.g. selection state) will re-render.
-const TableRow = React.memo(
-  ({
-    entry,
-    isSelected,
-    isExpanded,
-    rowId,
-    toggleExpand,
-    onSelect,
-    onCorrelation,
-    setCorrelationBiomarker,
-    cellBaseClasses,
-    showOrigColumns,
-    averageCountValue,
-    visibleLeafColumnsCount,
-    onCellClick,
-  }: {
-    entry: DisplayedEntry
-    isSelected: boolean
-    isExpanded: boolean
-    rowId: string
-    toggleExpand: (id: string) => void
-    onSelect: (name: string) => void
-    onCorrelation: (name: string) => void
-    setCorrelationBiomarker: (name: string | null) => void
-    cellBaseClasses: string[]
-    showOrigColumns: boolean
-    averageCountValue: string
-    visibleLeafColumnsCount: number
-    onCellClick: (text: string) => Promise<void>
-  }) => {
-    const { name, values, visibleValues, visibleOptimality, visibleOriginValues, unit, extra } =
-      entry
-    const safeNameId = String(name).replace(/[^a-zA-Z0-9-_]/g, '-')
-
-    let displayUnit = ''
-    if (typeof unit === 'string') {
-      displayUnit = unit
-    } else if (unit && typeof unit === 'object' && 'url' in unit) {
-      displayUnit = (unit as { url: string }).url
-    }
-
-    const useOrigin = showOrigColumns && extra.hasOrigin
-    const valuesToMap = useOrigin ? visibleOriginValues : visibleValues
-    const cellUnit = useOrigin ? extra.originUnit : unit
-
-    const isCorrelationExcluded = CORRELATION_EXCLUDED_BIOMARKERS.includes(name)
-    const isExcludedFromSuppCorr = isCorrelationExcluded
-    const correlationTitle = isCorrelationExcluded
-      ? `${name} correlation is excluded`
-      : `Correlate ${name} with other biomarkers`
-    const correlationClass = isCorrelationExcluded
-      ? 'text-gray-600 cursor-not-allowed opacity-50'
-      : 'hover:text-blue-400'
-
-    return (
-      <React.Fragment>
-        <tr
-          className={cn(
-            'border-b border-gray-700 transition-colors',
-            isSelected
-              ? 'bg-blue-900/40 hover:bg-blue-900/50'
-              : 'hover:bg-gray-700 odd:bg-dark-accent',
-          )}
-        >
-          <td className="p-2 border border-gray-700 text-center">
-            <input
-              id={safeNameId}
-              type="checkbox"
-              className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-              name={name}
-              aria-label={`Select ${name}`}
-              title={`Select ${name}`}
-              onChange={() => onSelect(name)}
-              checked={isSelected}
-            />
-          </td>
-          <td className="p-2 border border-gray-700 text-center align-middle">
-            <div className="flex items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => toggleExpand(rowId)}
-                title={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
-                className="hover:text-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
-                aria-label={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
-                aria-expanded={isExpanded}
-                aria-controls={`expanded-chart-${safeNameId}`}
-              >
-                {isExpanded ? (
-                  <MinusIcon className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <ChartBarIcon className="h-5 w-5" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={isCorrelationExcluded}
-                onClick={() => onCorrelation(name)}
-                title={correlationTitle}
-                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${correlationClass}`}
-                aria-label={correlationTitle}
-              >
-                <ArrowsRightLeftIcon className="h-5 w-5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={isExcludedFromSuppCorr}
-                onClick={() => setCorrelationBiomarker(name)}
-                title={
-                  isExcludedFromSuppCorr
-                    ? `${name} supplement correlation is excluded`
-                    : `Correlate ${name} with supplements`
-                }
-                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${
-                  isExcludedFromSuppCorr
-                    ? 'text-gray-600 cursor-not-allowed opacity-50'
-                    : 'hover:text-blue-400'
-                }`}
-                aria-label={
-                  isExcludedFromSuppCorr
-                    ? `${name} supplement correlation is excluded`
-                    : `Correlate ${name} with supplements`
-                }
-              >
-                <CalculatorIcon className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-          </td>
-          <th
-            scope="row"
-            className="p-2 border border-gray-700 whitespace-nowrap sticky-left bg-dark-table-row"
-            title={extra.description}
-          >
-            <label
-              htmlFor={safeNameId}
-              className="cursor-pointer hover:text-blue-400 block w-full h-full select-none"
-            >
-              {name}
-            </label>
-          </th>
-          {valuesToMap?.map((value: number | string | null, index: number) => {
-            const baseClass = cellBaseClasses[index]
-            const isBad = visibleOptimality && visibleOptimality[index]
-            return (
-              <DataCell
-                // Optimization: use pre-calculated base classes to avoid repetitive cn() calls in render loop
-                className={isBad ? `${baseClass} v-bad` : baseClass}
-                key={index}
-                rawValue={value != null ? value.toString() : ''}
-                displayValue={value}
-                unit={cellUnit}
-                onCopy={onCellClick}
-              />
-            )
-          })}
-          <td className="p-2 border border-gray-700 hidden lg:table-cell">
-            {averageCountValue ? extra.getSamples(+averageCountValue).join(', ') : null}
-          </td>
-          <td className="p-2 border border-gray-700 whitespace-nowrap text-center hidden md:table-cell">
-            {extra.range}
-          </td>
-          <td className="p-2 border border-gray-700 hidden sm:table-cell">{displayUnit}</td>
-          {showOrigColumns && (
-            <td className="p-2 border border-gray-700 hidden lg:table-cell">
-              {extra.hasOrigin ? extra.originUnit : ''}
-            </td>
-          )}
-        </tr>
-        {isExpanded && (
-          <tr id={`expanded-chart-${safeNameId}`} className="bg-gray-800">
-            <td colSpan={visibleLeafColumnsCount} className="border border-gray-700">
-              <React.Suspense
-                fallback={
-                  <div
-                    className="p-8 flex flex-col items-center justify-center gap-3 text-gray-400"
-                    aria-busy="true"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <Spinner />
-                    <span>Loading charts...</span>
-                  </div>
-                }
-              >
-                <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <LineChart
-                    name={name}
-                    values={values}
-                    rangeStr={typeof extra.range === 'string' ? extra.range : undefined}
-                  />
-                  <BoxplotChart name={name} values={values} />
-                  <HistogramChart name={name} values={values} />
-                </div>
-              </React.Suspense>
-            </td>
-          </tr>
-        )}
-      </React.Fragment>
-    )
-  },
-)
-
-const columns: any[] = [
-  columnHelper.display({
-    id: 'selection',
-    header: ({ table }) => (
-      <input
-        type="checkbox"
-        className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-        checked={table.getIsAllRowsSelected()}
-        onChange={table.getToggleAllRowsSelectedHandler()}
-        aria-label="Select all rows"
-        title="Select all rows"
-      />
-    ),
-    cell: ({ row }) => (
-      <input
-        type="checkbox"
-        className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-        checked={row.getIsSelected()}
-        onChange={row.getToggleSelectedHandler()}
-        aria-label={`Select row ${row.original?.name || ''}`}
-        title={`Select row ${row.original?.name || ''}`}
-      />
-    ),
-  }),
-  columnHelper.display({
-    id: 'expand',
-    header: '',
-  }),
-  columnHelper.accessor('tag', {
-    header: 'Tag',
-    getGroupingValue: (row) => row.tag,
-  }),
-  columnHelper.accessor('name', {
-    header: 'Name',
-    footer: 'Supp',
-  }),
-  ...(() => {
-    // Optimization: Replace labels.map() with a classic for-loop and dense array.
-    // This avoids closure allocation overhead and V8 'holey' array de-optimization.
-    const numLabels = labels.length
-    const result: any[] = []
-    for (let index = 0; index < numLabels; index++) {
-      const label = labels[index]
-      const dist = numLabels - 1 - index
-      let className = ''
-      if (dist === 2) className = 'hidden sm:table-cell'
-      else if (dist > 2 && dist <= 4) className = 'hidden md:table-cell'
-      else if (dist > 4) className = 'hidden lg:table-cell'
-
-      result.push(
-        columnHelper.accessor((row) => row[label as keyof typeof row] ?? row.values[index], {
-          id: label,
-          header: getKeyFromTime(label),
-          meta: {
-            isRecord: true,
-            isLatest: index === numLabels - 1,
-            title: label,
-            className,
-          },
-        }),
-      )
-    }
-    return result
-  })(),
-  columnHelper.display({
-    id: 'placeholder',
-    header: '',
-    meta: {
-      placehoder: true,
-      className: 'hidden lg:table-cell',
-    },
-  }),
-  columnHelper.accessor((row) => row.extra.range, {
-    id: 'range',
-    header: 'Range',
-    meta: {
-      ref: true,
-      align: 'center',
-      className: 'hidden md:table-cell',
-    },
-  }),
-  columnHelper.accessor('unit', {
-    header: ({ table }) => (
-      <label
-        htmlFor="toggle-origin"
-        className="flex items-center gap-2 cursor-pointer"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span>Unit</span>
-        <div className="flex items-center gap-1.5 ml-1">
-          <input
-            id="toggle-origin"
-            type="checkbox"
-            className="w-3 h-3 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-            aria-label="Toggle origin values"
-            title="Toggle origin values"
-            onChange={(e) => {
-              const meta = table.options.meta as {
-                onOriginValueToggle?: (checked: boolean) => void
-              }
-              meta?.onOriginValueToggle?.(e.target.checked)
-            }}
-          />
-        </div>
-      </label>
-    ),
-    meta: {
-      ref: true,
-      className: 'hidden sm:table-cell',
-    },
-  }),
-  columnHelper.accessor((row) => row.extra.originUnit, {
-    id: 'origUnit',
-    header: 'Orig Unit',
-    cell: (info) =>
-      info.row.original.extra.hasOrigin &&
-      (info.table.options.meta as { showOrigColumns?: boolean })?.showOrigColumns
-        ? info.row.original.extra.originUnit
-        : '',
-    meta: {
-      ref: true,
-      className: 'hidden lg:table-cell',
-    },
-  }),
-]
 
 export default React.memo(
   ({
@@ -531,10 +46,10 @@ export default React.memo(
     const [expandedRowId, setExpandedRowId] = React.useState<string | null>(null)
     const [showHiddenPerGroup, setShowHiddenPerGroup] = React.useState<Record<string, boolean>>({})
 
-    const toggleShowHidden = React.useCallback((tag: string) => {
+    const toggleShowHidden = React.useCallback((groupTag: string) => {
       setShowHiddenPerGroup((prev) => ({
         ...prev,
-        [tag]: !prev[tag],
+        [groupTag]: !prev[groupTag],
       }))
     }, [])
 
@@ -589,8 +104,8 @@ export default React.memo(
 
         if (!hasRecords) {
           for (let j = 0; j < processedTags.length; j++) {
-            const { tag } = processedTags[j]
-            hiddenCounts[tag] = (hiddenCounts[tag] || 0) + 1
+            const { tag: itemTag } = processedTags[j]
+            hiddenCounts[itemTag] = (hiddenCounts[itemTag] || 0) + 1
           }
         }
 
@@ -634,10 +149,9 @@ export default React.memo(
             }
           }
 
-          const processedTags = extra.processedTags!
           const tagsLen = processedTags.length
           for (let j = 0; j < tagsLen; j++) {
-            const { tag, displayTag, sortKey } = processedTags[j]
+            const { tag: itemTag, displayTag, sortKey } = processedTags[j]
             result.push({
               name,
               values,
@@ -646,7 +160,7 @@ export default React.memo(
               visibleOriginValues,
               unit,
               extra,
-              tag,
+              tag: itemTag,
               displayTag,
               sortKey,
             })
@@ -698,7 +212,7 @@ export default React.memo(
     const [expanded, setExpanded] = React.useState<ExpandedState>(true)
 
     const table = useTable({
-      features,
+      features: tableSetupFeatures,
 
       meta: {
         onOriginValueToggle,
@@ -758,16 +272,7 @@ export default React.memo(
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
-                  const meta = header.column.columnDef.meta as
-                    | {
-                        title?: string
-                        isRecord?: boolean
-                        align?: string
-                        isLatest?: boolean
-                        placehoder?: boolean
-                        className?: string
-                      }
-                    | undefined
+                  const meta = header.column.columnDef.meta as TableColumnMeta | undefined
                   return (
                     <th
                       key={header.id}
@@ -779,7 +284,7 @@ export default React.memo(
                           'text-center': meta?.align === 'center',
                           'is-latest': meta?.isLatest,
                           'sticky-left bg-dark-table-header': header.id === 'name',
-                          'w-1/4': meta?.placehoder,
+                          'w-1/4': meta?.placeholder,
                         },
                         meta?.className,
                       )}
@@ -837,7 +342,10 @@ export default React.memo(
                 if (row.getIsGrouped()) {
                   return (
                     <tr key={row.id} className="bg-dark-accent font-bold">
-                      <td colSpan={columns.length} className="p-2 border border-gray-700">
+                      <td
+                        colSpan={table.getVisibleLeafColumns().length}
+                        className="p-2 border border-gray-700"
+                      >
                         <div className="flex items-center justify-between w-full">
                           <button
                             type="button"
@@ -867,9 +375,9 @@ export default React.memo(
                           </button>
                           {hiddenCountPerGroup[row.original.tag] > 0 &&
                             (() => {
-                              const tag = row.original.tag
-                              const isHiddenShown = showHiddenPerGroup[tag]
-                              const hiddenCount = hiddenCountPerGroup[tag]
+                              const groupTag = row.original.tag
+                              const isHiddenShown = showHiddenPerGroup[groupTag]
+                              const hiddenCount = hiddenCountPerGroup[groupTag]
 
                               let ariaLabel = ''
                               let buttonTitle = ''
@@ -890,7 +398,7 @@ export default React.memo(
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation()
-                                    toggleShowHidden(tag)
+                                    toggleShowHidden(groupTag)
                                   }}
                                   className="text-xs font-normal text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                   aria-label={ariaLabel}
@@ -933,16 +441,7 @@ export default React.memo(
             {table.getFooterGroups().map((headerGroup) => (
               <tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
-                  const meta = header.column.columnDef.meta as
-                    | {
-                        title?: string
-                        isRecord?: boolean
-                        align?: string
-                        isLatest?: boolean
-                        placehoder?: boolean
-                        className?: string
-                      }
-                    | undefined
+                  const meta = header.column.columnDef.meta as TableColumnMeta | undefined
                   return (
                     <th
                       key={header.id}
@@ -951,7 +450,7 @@ export default React.memo(
                         {
                           'is-latest': meta?.isLatest,
                           'sticky-left bg-dark-table-row': header.id === 'name',
-                          'w-1/4': meta?.placehoder,
+                          'w-1/4': meta?.placeholder,
                         },
                         meta?.className,
                       )}

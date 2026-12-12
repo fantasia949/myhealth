@@ -30,7 +30,7 @@ test('benchmark correlation optimization', async () => {
   const alpha = 0.05
   const alternative = 'two-sided'
 
-  // --- BASELINE: Unoptimized Logic (mimicking src/layout/BiomarkerCorrelation.tsx) ---
+  // --- BASELINE: Unoptimized Logic (mimicking src/features/correlation/biomarker-supplements/BiomarkerCorrelation.tsx) ---
   const startBaseline = performance.now()
 
   const resultsBaseline: any[] = []

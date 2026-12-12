@@ -2,7 +2,7 @@ import { BioMarker } from '../types/biomarker'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
 import { calculateSpearmanRanked, rankData } from './stats'
 
-export interface LlmsTxtOptions {
+interface LlmsTxtOptions {
   /** When true, include all earlier historical values beyond the previous draw. */
   includeFullHistory?: boolean
   /** Path to the full history file (e.g. '/llms-full.txt') linked from the concise output. */
