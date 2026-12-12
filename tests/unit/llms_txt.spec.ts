@@ -25,7 +25,7 @@ function makeBiomarker(
   ]
 }
 
-test('excludes inferred biomarkers and formats latest + previous values accurately', () => {
+test('outputs only latest and previous draw columns with requested exclusions', () => {
   const dates = ['2025/01/10', '2025/06/15', '2026/01/20', '2026/11/18']
 
   const biomarkers: BioMarker[] = [
@@ -38,11 +38,15 @@ test('excludes inferred biomarkers and formats latest + previous values accurate
       originValues: ['4.72', '4.56', '4.55', '4.40'],
       optimality: [false, false, false, false],
     }),
-    makeBiomarker('PLT', ['160.00', '145.00', '130.00', '123.00'], 'G/L', {
-      tag: ['7-Platelet'],
-      sortTag: '7-Platelet',
-      range: '150 - 350',
-      optimality: [false, true, true, true],
+    makeBiomarker('Lipoprotein - APO-B', ['100.00', '76.49', undefined, '69.03'], 'mg/dl', {
+      tag: ['4-Lipid'],
+      sortTag: '4-Lipid',
+      range: '0 - 90',
+    }),
+    // Non-inferred Pheno age present on latest draw must still be excluded
+    makeBiomarker('Pheno age', ['22.0', '21.5', '21.0', '20.5'], '', {
+      tag: ['a-PhenoAge'],
+      sortTag: '',
     }),
     makeBiomarker('PhenoAge1', ['30.1', '29.8', '29.5', '29.0'], '', {
       tag: ['a-PhenoAge'],
@@ -54,61 +58,81 @@ test('excludes inferred biomarkers and formats latest + previous values accurate
       sortTag: '2-Metabolic',
       inferred: true,
     }),
-    // Duplicate biomarker name split across non-overlapping dates (like Cortisol)
-    makeBiomarker('Cortisol', ['355.00', undefined, undefined, undefined], 'nmol/L', {
-      tag: ['5-Hormone'],
-      sortTag: '5-Hormone',
-      range: '140 - 690',
-      optimality: [false, false, false, false],
+    // Duplicate biomarker name split across non-overlapping dates AND present on latest draw
+    makeBiomarker('Ferritin', ['210.00', undefined, undefined, undefined], 'ng/mL', {
+      tag: ['9-Mineral'],
+      sortTag: '9-Mineral',
+      range: '30 - 400',
     }),
-    makeBiomarker('Cortisol', [undefined, '316.00', '290.00', undefined], 'nmol/L', {
+    makeBiomarker('Ferritin', [undefined, '230.00', '276.20', '253.90'], 'ng/mL', {
+      tag: ['9-Mineral'],
+      sortTag: '9-Mineral',
+      range: '30 - 400',
+    }),
+    // Biomarker NOT measured in the latest draw must be excluded
+    makeBiomarker('Cortisol', ['355.00', '316.00', '290.00', undefined], 'nmol/L', {
       tag: ['5-Hormone'],
       sortTag: '5-Hormone',
       range: '140 - 690',
-      optimality: [false, false, false, false],
     }),
     // Empty biomarker with zero recorded values
     makeBiomarker('EmptyMarker', [undefined, null, '', undefined], ''),
   ]
 
   const concise = generateLlmsTxt(biomarkers, dates, {
-    maxPreviousValues: 2,
+    includeFullHistory: false,
     fullHistoryPath: '/llms-full.txt',
   })
 
-  // Header & overview
+  // Header & trimmed overview
   expect(concise).toContain('# MyHealth')
   expect(concise).toContain('**Latest blood draw date**: 2026-11-18')
-  expect(concise).toContain('**Measured biomarkers**: 3 total (2 measured on 2026-11-18)')
-  expect(concise).toContain('**Excluded inferred biomarkers (2)**: HOMA-IR, PhenoAge1')
+  expect(concise).toContain('**Previous blood draw date**: 2026-01-20')
   expect(concise).toContain('[Complete Biomarker History](/llms-full.txt)')
 
-  // Out-of-range highlight includes PLT
-  expect(concise).toContain('### From Latest Draw (2026-11-18)')
-  expect(concise).toContain(
-    '**PLT** (Platelet): 123.00 G/L — range: 150 - 350, prev: 130.00 G/L on 2026-01-20',
-  )
+  // Excluded overview bullets, sections, and columns
+  expect(concise).not.toContain('Tracking range')
+  expect(concise).not.toContain('Measured biomarkers')
+  expect(concise).not.toContain('Excluded inferred biomarkers')
+  expect(concise).not.toContain('Latest Out-of-Range Highlights')
+  expect(concise).not.toContain('Blood Draw Dates')
+  expect(concise).not.toContain('### PhenoAge')
+  expect(concise).not.toContain('Reference Range')
+  expect(concise).not.toContain('Status')
+  expect(concise).not.toContain('Change vs Prev')
+  expect(concise).not.toContain('Previous Values (newest first)')
 
-  // Glucose row includes original unit value, delta, and truncated previous values
-  expect(concise).toContain(
-    '| Glucose | 79.20 (4.40 mmol/L) | 2026-11-18 | mg/L | 70.20 - 115.20 | Optimal | -2.70 (-3.3%) | 2026-01-20: 81.90, 2025-06-15: 82.00 (+1 older) |',
-  )
+  // Compact 4-column table header
+  expect(concise).toContain('| Biomarker | Latest (2026-11-18) | Previous (2026-01-20) | Unit |')
 
-  // Cortisol merged into a single row with all 3 dates
-  const cortisolRows = concise.split('\n').filter((line) => line.startsWith('| Cortisol |'))
-  expect(cortisolRows).toHaveLength(1)
-  expect(cortisolRows[0]).toContain(
-    '| Cortisol | 290.00 | 2026-01-20 | nmol/L | 140 - 690 | Optimal | -26.00 (-8.2%) | 2025-06-15: 316.00, 2025-01-10: 355.00 |',
-  )
+  // Glucose row includes latest and previous draw values with original unit
+  expect(concise).toContain('| Glucose | 79.20 (4.40 mmol/L) | 81.90 (4.55 mmol/L) | mg/L |')
 
-  // Inferred and empty biomarkers are absent from tables
-  expect(concise).not.toContain('| PhenoAge1 |')
-  expect(concise).not.toContain('| HOMA-IR |')
+  // APO-B wasn't tested on 2026-01-20 so its earlier date is shown in brackets
+  expect(concise).toContain('| Lipoprotein - APO-B | 69.03 | 76.49 [2025-06-15] | mg/dl |')
+
+  // Duplicate Ferritin merged into a single row
+  const ferritinRows = concise.split('\n').filter((line) => line.startsWith('| Ferritin |'))
+  expect(ferritinRows).toHaveLength(1)
+  expect(ferritinRows[0]).toBe('| Ferritin | 253.90 | 276.20 | ng/mL |')
+
+  // Excluded biomarkers are absent
+  expect(concise).not.toContain('Pheno age')
+  expect(concise).not.toContain('PhenoAge1')
+  expect(concise).not.toContain('HOMA-IR')
+  expect(concise).not.toContain('Cortisol')
   expect(concise).not.toContain('EmptyMarker')
 
-  // Full history mode shows all previous values without truncation or /llms-full.txt pointer
-  const full = generateLlmsTxt(biomarkers, dates)
-  expect(full).toContain('2026-01-20: 81.90, 2025-06-15: 82.00, 2025-01-10: 85.00 |')
-  expect(full).not.toContain('older)')
+  // Full history mode appends Earlier Values column
+  const full = generateLlmsTxt(biomarkers, dates, { includeFullHistory: true })
+  expect(full).toContain(
+    '| Biomarker | Latest (2026-11-18) | Previous (2026-01-20) | Unit | Earlier Values (newest first) |',
+  )
+  expect(full).toContain(
+    '| Glucose | 79.20 (4.40 mmol/L) | 81.90 (4.55 mmol/L) | mg/L | 2025-06-15: 82.00, 2025-01-10: 85.00 |',
+  )
+  expect(full).toContain(
+    '| Ferritin | 253.90 | 276.20 | ng/mL | 2025-06-15: 230.00, 2025-01-10: 210.00 |',
+  )
   expect(full).not.toContain('/llms-full.txt')
 })

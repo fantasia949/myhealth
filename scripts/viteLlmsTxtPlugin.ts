@@ -5,8 +5,6 @@ interface LlmsOutputs {
   llmsFullTxt: string
 }
 
-const DEFAULT_RECENT_PREVIOUS_COUNT = 5
-
 async function generateOutputsWithServer(server: ViteDevServer): Promise<LlmsOutputs> {
   const [dataMod, procMod, llmsMod] = await Promise.all([
     server.ssrLoadModule('/src/data/index.ts'),
@@ -19,11 +17,13 @@ async function generateOutputsWithServer(server: ViteDevServer): Promise<LlmsOut
   const dates: string[] = dataMod.formattedLabels
 
   const llmsTxt: string = llmsMod.generateLlmsTxt(biomarkers, dates, {
-    maxPreviousValues: DEFAULT_RECENT_PREVIOUS_COUNT,
+    includeFullHistory: false,
     fullHistoryPath: '/llms-full.txt',
   })
 
-  const llmsFullTxt: string = llmsMod.generateLlmsTxt(biomarkers, dates)
+  const llmsFullTxt: string = llmsMod.generateLlmsTxt(biomarkers, dates, {
+    includeFullHistory: true,
+  })
 
   return { llmsTxt, llmsFullTxt }
 }

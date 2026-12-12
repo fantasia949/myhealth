@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('llms.txt endpoints', () => {
-  test('serves /llms.txt with non-inferred latest and previous biomarker values', async ({
+  test('serves /llms.txt with latest and previous draw columns and requested exclusions', async ({
     request,
   }) => {
     const res = await request.get('/llms.txt')
@@ -13,19 +13,36 @@ test.describe('llms.txt endpoints', () => {
     expect(text).toContain('## Overview')
     expect(text).toContain('## Biomarkers by Category')
     expect(text).toContain('/llms-full.txt')
+    expect(text).toMatch(
+      /\| Biomarker \| Latest \(\d{4}-\d{2}-\d{2}\) \| Previous \(\d{4}-\d{2}-\d{2}\) \| Unit \|/,
+    )
 
-    // Non-inferred biomarkers with latest and previous values
+    // Latest draw non-inferred biomarkers are present
     expect(text).toContain('| Glucose |')
     expect(text).toContain('| RBC |')
     expect(text).toContain('| Testosterone |')
     expect(text).toContain('| PLT |')
 
-    // Duplicate Cortisol entries should be merged into a single row
-    const cortisolRows = text.split('\n').filter((line) => line.startsWith('| Cortisol |'))
-    expect(cortisolRows).toHaveLength(1)
+    // Excluded sections, overview items, and columns must not appear
+    expect(text).not.toContain('Tracking range')
+    expect(text).not.toContain('Measured biomarkers')
+    expect(text).not.toContain('Excluded inferred biomarkers')
+    expect(text).not.toContain('Latest Out-of-Range Highlights')
+    expect(text).not.toContain('Blood Draw Dates')
+    expect(text).not.toContain('### PhenoAge')
+    expect(text).not.toContain('Reference Range')
+    expect(text).not.toContain('| Status |')
+    expect(text).not.toContain('Change vs Prev')
+    expect(text).not.toContain('Previous Values (newest first)')
 
-    // Inferred biomarkers must not appear as rows in biomarker tables
-    const inferredNames = [
+    // Biomarkers not measured on the latest draw must not appear
+    expect(text).not.toContain('| Cortisol |')
+    expect(text).not.toContain('| Creatinin |')
+    expect(text).not.toContain('| Vitamin D Total |')
+
+    // PhenoAge and inferred biomarkers must not appear
+    const excludedNames = [
+      'Pheno age',
       'PhenoAge1',
       'PhenoAge2',
       'Age',
@@ -37,12 +54,12 @@ test.describe('llms.txt endpoints', () => {
       'Neutro / Lympho',
       'NLR',
     ]
-    for (const name of inferredNames) {
+    for (const name of excludedNames) {
       expect(text).not.toContain(`| ${name} |`)
     }
   })
 
-  test('serves /llms-full.txt with complete historical values', async ({ request }) => {
+  test('serves /llms-full.txt with earlier historical values', async ({ request }) => {
     const [conciseRes, fullRes] = await Promise.all([
       request.get('/llms.txt'),
       request.get('/llms-full.txt'),
@@ -54,8 +71,7 @@ test.describe('llms.txt endpoints', () => {
     const fullText = await fullRes.text()
 
     expect(fullText).toContain('# MyHealth')
-    expect(fullText).toContain('Complete history across all')
-    expect(fullText).not.toContain('older)')
+    expect(fullText).toContain('Earlier Values (newest first)')
     expect(fullText.length).toBeGreaterThan(conciseText.length)
   })
 
