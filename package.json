@@ -11,7 +11,9 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint --ignore-pattern archive/**",
-    "lint:fix": "oxlint --fix --ignore-pattern archive/**"
+    "lint:fix": "oxlint --fix --ignore-pattern archive/**",
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.10",
