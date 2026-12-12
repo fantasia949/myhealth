@@ -136,3 +136,46 @@ test('outputs only latest and previous draw columns with requested exclusions', 
   )
   expect(full).not.toContain('/llms-full.txt')
 })
+
+test('includes statistically significant pairwise Spearman correlations with p-values', () => {
+  const dates = [
+    '2025/01/01',
+    '2025/02/01',
+    '2025/03/01',
+    '2025/04/01',
+    '2025/05/01',
+    '2025/06/01',
+    '2025/07/01',
+    '2025/08/01',
+  ]
+
+  const biomarkers: BioMarker[] = [
+    makeBiomarker('MarkerA', ['1', '2', '3', '4', '5', '6', '7', '8'], 'mg/dL', {
+      tag: ['2-Metabolic'],
+      sortTag: '2-Metabolic',
+    }),
+    // Perfectly monotonic positive with MarkerA
+    makeBiomarker('MarkerB', ['10', '20', '30', '40', '50', '60', '70', '80'], 'U/L', {
+      tag: ['3-Liver'],
+      sortTag: '3-Liver',
+    }),
+    // Strongly negative with MarkerA
+    makeBiomarker('MarkerC', ['80', '72', '58', '50', '42', '31', '19', '10'], 'g/L', {
+      tag: ['1-RBC'],
+      sortTag: '1-RBC',
+    }),
+    // Weakly / non-monotonically related
+    makeBiomarker('MarkerNoise', ['5', '1', '8', '2', '7', '3', '6', '4'], 'g/L', {
+      tag: ['8-WBC'],
+      sortTag: '8-WBC',
+    }),
+  ]
+
+  const output = generateLlmsTxt(biomarkers, dates)
+
+  expect(output).toContain('## Significant Biomarker Correlations')
+  expect(output).toContain('| Biomarker A | Biomarker B | Spearman r | p-value | n |')
+  expect(output).toContain('| MarkerA | MarkerB | +1.000 | <1e-16 | 8 |')
+  expect(output).toContain('| MarkerA | MarkerC | -1.000 | <1e-16 | 8 |')
+  expect(output).not.toContain('| MarkerA | MarkerNoise |')
+})

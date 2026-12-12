@@ -1,4 +1,6 @@
 import { BioMarker } from '../types/biomarker'
+import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
+import { calculateSpearmanRanked, rankData } from './stats'
 
 export interface LlmsTxtOptions {
   /** When true, include all earlier historical values beyond the previous draw. */
@@ -7,9 +9,16 @@ export interface LlmsTxtOptions {
   fullHistoryPath?: string
   /** Optional site title override. */
   title?: string
+  /** Maximum p-value threshold for including biomarker correlation pairs. Default: 0.01 (or 0.05 in full history). */
+  correlationAlpha?: number
+  /** Minimum absolute Spearman correlation coefficient |r| to include. Default: 0.5 (or 0.4 in full history). */
+  minAbsCorrelation?: number
+  /** Minimum number of overlapping numeric draws required to compute a pair correlation. Default: 6. */
+  minCorrelationSamples?: number
 }
 
 interface Measurement {
+  index: number
   date: string
   value: string
   originValue?: string
@@ -21,6 +30,15 @@ interface NormalizedBiomarker {
   originUnit?: string
   categoryKey: string
   measurements: Measurement[]
+  numericByIndex: Map<number, number>
+}
+
+interface CorrelationPair {
+  a: string
+  b: string
+  r: number
+  pValue: number
+  n: number
 }
 
 const DEFAULT_CATEGORY_KEY = 'b-Others'
@@ -83,16 +101,113 @@ function isPhenoAgeEntry(name: string, categoryKey: string): boolean {
   return categoryKey === 'a-PhenoAge' || /^pheno\s*age/i.test(name.trim())
 }
 
+function formatCorrelation(r: number): string {
+  const rounded = r.toFixed(3)
+  if (rounded === '-0.000' || rounded === '0.000') return '0.000'
+  return r > 0 ? `+${rounded}` : rounded
+}
+
+function formatPValue(pValue: number): string {
+  if (pValue === 0 || pValue < 1e-16) {
+    return '<1e-16'
+  }
+  if (pValue < 0.0001) {
+    return pValue.toExponential(2)
+  }
+  return pValue.toFixed(4)
+}
+
+function computeSignificantCorrelations(
+  items: NormalizedBiomarker[],
+  totalDates: number,
+  alpha: number,
+  minAbsCorrelation: number,
+  minSamples: number,
+): CorrelationPair[] {
+  if (items.length < 2 || totalDates < minSamples) return []
+
+  const eligible: NormalizedBiomarker[] = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (
+      item.numericByIndex.size >= minSamples &&
+      !CORRELATION_EXCLUDED_BIOMARKERS.includes(item.name)
+    ) {
+      eligible.push(item)
+    }
+  }
+
+  const pairs: CorrelationPair[] = []
+  const xBuf = new Float64Array(totalDates)
+  const yBuf = new Float64Array(totalDates)
+  const options = { alpha, alternative: 'two-sided' as const }
+
+  for (let i = 0; i < eligible.length; i++) {
+    const a = eligible[i]
+    for (let j = i + 1; j < eligible.length; j++) {
+      const b = eligible[j]
+      let count = 0
+
+      // Pairwise-complete overlapping numeric measurements to avoid spurious
+      // missing-data correlations between sparse biomarkers.
+      for (const [idx, valA] of a.numericByIndex) {
+        const valB = b.numericByIndex.get(idx)
+        if (valB !== undefined) {
+          xBuf[count] = valA
+          yBuf[count] = valB
+          count++
+        }
+      }
+
+      if (count < minSamples) continue
+
+      const ranksX = rankData(xBuf.subarray(0, count))
+      const ranksY = rankData(yBuf.subarray(0, count))
+      const res = calculateSpearmanRanked(ranksX, ranksY, options)
+
+      if (Number.isNaN(res.pValue) || Number.isNaN(res.pcorr)) continue
+      if (res.pValue <= alpha && Math.abs(res.pcorr) >= minAbsCorrelation) {
+        pairs.push({
+          a: a.name,
+          b: b.name,
+          r: res.pcorr,
+          pValue: res.pValue,
+          n: count,
+        })
+      }
+    }
+  }
+
+  pairs.sort((p1, p2) => {
+    if (p1.pValue !== p2.pValue) return p1.pValue - p2.pValue
+    const absDiff = Math.abs(p2.r) - Math.abs(p1.r)
+    if (absDiff !== 0) return absDiff
+    const nameDiff = p1.a.localeCompare(p2.a)
+    if (nameDiff !== 0) return nameDiff
+    return p1.b.localeCompare(p2.b)
+  })
+
+  return pairs
+}
+
 /**
  * Generates an llms.txt Markdown document summarizing non-inferred biomarkers
- * present in the latest blood draw alongside their previous draw values.
+ * present in the latest blood draw alongside their previous draw values and
+ * statistically significant pairwise Spearman correlations.
  */
 export function generateLlmsTxt(
   biomarkers: BioMarker[],
   dates: string[],
   options: LlmsTxtOptions = {},
 ): string {
-  const { includeFullHistory = false, fullHistoryPath, title = 'MyHealth' } = options
+  const {
+    includeFullHistory = false,
+    fullHistoryPath,
+    title = 'MyHealth',
+    correlationAlpha = includeFullHistory ? 0.05 : 0.01,
+    minAbsCorrelation = includeFullHistory ? 0.4 : 0.5,
+    minCorrelationSamples = 6,
+  } = options
 
   const isoDates = dates.map(formatIsoDate)
   const latestDrawIndex = isoDates.length - 1
@@ -147,6 +262,7 @@ export function generateLlmsTxt(
       const date = isoDates[j] ?? `Index ${j}`
       const rawOrigin = originValues ? normalizeValue(originValues[j]) : null
       record.valuesByIndex.set(j, {
+        index: j,
         date,
         value: val,
         originValue: rawOrigin ?? undefined,
@@ -161,8 +277,15 @@ export function generateLlmsTxt(
       if (!rec.valuesByIndex.has(latestDrawIndex)) continue
       const sortedIndices = Array.from(rec.valuesByIndex.keys()).sort((a, b) => a - b)
       const measurements: Measurement[] = new Array(sortedIndices.length)
+      const numericByIndex = new Map<number, number>()
       for (let i = 0; i < sortedIndices.length; i++) {
-        measurements[i] = rec.valuesByIndex.get(sortedIndices[i])!
+        const idx = sortedIndices[i]
+        const m = rec.valuesByIndex.get(idx)!
+        measurements[i] = m
+        const num = Number(m.value)
+        if (!Number.isNaN(num)) {
+          numericByIndex.set(idx, num)
+        }
       }
       normalized.push({
         name: rec.name,
@@ -170,6 +293,7 @@ export function generateLlmsTxt(
         originUnit: rec.originUnit,
         categoryKey: rec.categoryKey,
         measurements,
+        numericByIndex,
       })
     }
   }
@@ -198,11 +322,19 @@ export function generateLlmsTxt(
     }
   }
 
+  const correlationPairs = computeSignificantCorrelations(
+    normalized,
+    isoDates.length,
+    correlationAlpha,
+    minAbsCorrelation,
+    minCorrelationSamples,
+  )
+
   const lines: string[] = []
   lines.push(`# ${title}`)
   lines.push('')
   lines.push(
-    '> Personal longitudinal blood biomarker tracking dashboard. This document lists measured (non-inferred) biomarkers from the latest blood draw alongside their previous draw values.',
+    '> Personal longitudinal blood biomarker tracking dashboard. This document lists measured (non-inferred) biomarkers from the latest blood draw alongside their previous draw values and statistically significant pairwise correlations.',
   )
   lines.push('')
 
@@ -222,7 +354,7 @@ export function generateLlmsTxt(
     lines.push('## Files')
     lines.push('')
     lines.push(
-      `- [Complete Biomarker History](${fullHistoryPath}): Full longitudinal record with all earlier blood draws`,
+      `- [Complete Biomarker History](${fullHistoryPath}): Full longitudinal record with all earlier blood draws and extended correlations`,
     )
     lines.push('')
   }
@@ -279,6 +411,24 @@ export function generateLlmsTxt(
       }
 
       lines.push(`| ${row.join(' | ')} |`)
+    }
+    lines.push('')
+  }
+
+  if (correlationPairs.length > 0) {
+    lines.push('## Significant Biomarker Correlations')
+    lines.push('')
+    lines.push(
+      `Pairwise Spearman rank correlations across overlapping blood draws (\`n >= ${minCorrelationSamples}\`, two-sided \`p <= ${correlationAlpha}\`, \`|r| >= ${minAbsCorrelation}\`), sorted by significance:`,
+    )
+    lines.push('')
+    lines.push('| Biomarker A | Biomarker B | Spearman r | p-value | n |')
+    lines.push('| --- | --- | --- | --- | --- |')
+    for (let i = 0; i < correlationPairs.length; i++) {
+      const pair = correlationPairs[i]
+      lines.push(
+        `| ${escapeCell(pair.a)} | ${escapeCell(pair.b)} | ${formatCorrelation(pair.r)} | ${formatPValue(pair.pValue)} | ${pair.n} |`,
+      )
     }
     lines.push('')
   }

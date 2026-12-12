@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('llms.txt endpoints', () => {
-  test('serves /llms.txt with latest and previous draw columns and requested exclusions', async ({
+  test('serves /llms.txt with latest/previous columns, correlations, and requested exclusions', async ({
     request,
   }) => {
     const res = await request.get('/llms.txt')
@@ -12,6 +12,8 @@ test.describe('llms.txt endpoints', () => {
     expect(text).toContain('# MyHealth')
     expect(text).toContain('## Overview')
     expect(text).toContain('## Biomarkers by Category')
+    expect(text).toContain('## Significant Biomarker Correlations')
+    expect(text).toContain('| Biomarker A | Biomarker B | Spearman r | p-value | n |')
     expect(text).toContain('/llms-full.txt')
     expect(text).toMatch(
       /\| Biomarker \| Latest \(\d{4}-\d{2}-\d{2}\) \| Previous \(\d{4}-\d{2}-\d{2}\) \| Unit \|/,
@@ -22,6 +24,9 @@ test.describe('llms.txt endpoints', () => {
     expect(text).toContain('| RBC |')
     expect(text).toContain('| Testosterone |')
     expect(text).toContain('| PLT |')
+
+    // Strong known correlation pair appears with Spearman r and p-value
+    expect(text).toMatch(/\| Cholesterol \| LDL \| \+0\.9\d\d \|/)
 
     // Excluded sections, overview items, and columns must not appear
     expect(text).not.toContain('Tracking range')
@@ -59,7 +64,9 @@ test.describe('llms.txt endpoints', () => {
     }
   })
 
-  test('serves /llms-full.txt with earlier historical values', async ({ request }) => {
+  test('serves /llms-full.txt with earlier historical values and extended correlations', async ({
+    request,
+  }) => {
     const [conciseRes, fullRes] = await Promise.all([
       request.get('/llms.txt'),
       request.get('/llms-full.txt'),
@@ -72,6 +79,8 @@ test.describe('llms.txt endpoints', () => {
 
     expect(fullText).toContain('# MyHealth')
     expect(fullText).toContain('Earlier Values (newest first)')
+    expect(fullText).toContain('## Significant Biomarker Correlations')
+    expect(fullText).toContain('p <= 0.05')
     expect(fullText.length).toBeGreaterThan(conciseText.length)
   })
 
