@@ -40,18 +40,21 @@ src/
     dataAtom.ts            # Core biomarker data atoms and derived atoms
     averageValueAtom.ts    # Computed average values
     correlationAtom.ts     # Correlation computation atoms
-  layout/                  # Presentational React components
+  config/                  # Shared configuration and constants
+    chartPalette.ts        # Shared ECharts color palette
+    correlations.ts        # Correlation config constants
+  layout/                  # Top-level page chrome
     Nav.tsx / Nav.types.ts
     Table.tsx / Table.types.ts            # Filterable biomarker table
-    Chart.tsx / Chart2.tsx / LineChart.tsx / ScatterChart.tsx
-    BoxplotChart.tsx / HistogramChart.tsx / RadarChart.tsx
-    Correlation.tsx / Correlation.types.ts
-    BiomarkerCorrelation.tsx / BiomarkerCorrelation.types.ts
-    BiomarkerCorrelationGraph.tsx        # Force-directed correlation graph
-    SystemClustering.tsx                 # Hierarchical clustering modal
-    PValue.tsx / PValue.types.ts
-    SupplementsPopover.tsx
-    PasswordInput.tsx / Spinner.tsx / DarkVeil.tsx / DarkVeil.types.ts
+  components/              # Reusable UI and chart components
+    ui/                    # PasswordInput, Spinner, DarkVeil, SupplementsPopover
+    charts/                # LineChart, ScatterChart, BoxplotChart, HistogramChart,
+                           # RadarChart, RankScatterMatrix, LongitudinalRankParallel
+  features/                # Domain-specific feature views and modals
+    correlation/           # Correlation, BiomarkerCorrelation, SupplementCorrelation,
+                           # heatmaps, chord, volcano, polar, bump, graph views
+    analysis/              # PValue, SystemClustering
+    notes/                 # NoteEditor, GistViewer
   data/                    # Raw health data snapshots
     aggregated.ts          # Merged historical data
     index.ts               # Data loader entry point (re-exports loadData, labels)
@@ -62,7 +65,7 @@ src/
     index.ts               # Exports processBiomarkers and processTime entry points
     pre/                   # convertUnit, convertName, excludes
     enrich/                # inferData, sampling, phenoAge, suppStack
-    post/                  # tag, range, latestTrend, description
+    post/                  # tag, range, description
     stats.ts               # Statistical utilities (correlation, ranking)
     merge.ts               # Data merging helpers
   service/
@@ -71,7 +74,10 @@ src/
   types/
     biomarker.ts           # BioMarker tuple type definition
     notes.ts               # Notes / annotation types
-tests/                     # Playwright E2E test specs (35+ files)
+docs/                      # Architecture, design, and chart documentation
+tests/
+  e2e/                     # Playwright E2E UI specs
+  benchmarks/              # Performance micro-benchmark specs
 public/                    # Static assets, PWA icons, splash screens
 ```
 

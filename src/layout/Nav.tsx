@@ -34,7 +34,7 @@ import {
 import { calculateSpearmanRanked } from '../processors/stats'
 import { averageCountAtom } from '../atom/averageValueAtom'
 import Markdown from 'react-markdown'
-import { Spinner } from './Spinner'
+import { Spinner } from '../components/ui/Spinner'
 import { NavProps } from './Nav.types'
 
 interface NoteValue {
@@ -44,8 +44,8 @@ interface NoteValue {
 }
 
 // Optimization: Lazy load the GistViewer modal and NoteEditor to reduce initial JavaScript bundle size.
-const GistViewer = React.lazy(() => import('./GistViewer'))
-const NoteEditor = React.lazy(() => import('./NoteEditor'))
+const GistViewer = React.lazy(() => import('../features/notes/GistViewer'))
+const NoteEditor = React.lazy(() => import('../features/notes/NoteEditor'))
 
 export default React.memo<NavProps>(
   ({

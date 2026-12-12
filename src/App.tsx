@@ -3,19 +3,19 @@ import './index.css'
 import Nav from './layout/Nav'
 import Table from './layout/Table'
 
-const DarkVeil = React.lazy(() => import('./layout/DarkVeil'))
-const PValue = React.lazy(() => import('./layout/PValue'))
-const Correlation = React.lazy(() => import('./layout/Correlation'))
-const SupplementCorrelation = React.lazy(() => import('./layout/SupplementCorrelation'))
-const SystemClustering = React.lazy(() => import('./layout/SystemClustering'))
+const DarkVeil = React.lazy(() => import('./components/ui/DarkVeil'))
+const PValue = React.lazy(() => import('./features/analysis/PValue'))
+const Correlation = React.lazy(() => import('./features/correlation/Correlation'))
+const SupplementCorrelation = React.lazy(() => import('./features/correlation/SupplementCorrelation'))
+const SystemClustering = React.lazy(() => import('./features/analysis/SystemClustering'))
 import { useAtomValue, useAtom } from 'jotai'
 
-const ScatterChart = React.lazy(() => import('./layout/ScatterChart'))
-const CorrelationHeatmap = React.lazy(() => import('./layout/CorrelationHeatmap'))
-const RadarChart = React.lazy(() => import('./layout/RadarChart'))
-const CorrelationChordDiagram = React.lazy(() => import('./layout/CorrelationChordDiagram'))
-const RankScatterMatrix = React.lazy(() => import('./layout/RankScatterMatrix'))
-const LongitudinalRankParallel = React.lazy(() => import('./layout/LongitudinalRankParallel'))
+const ScatterChart = React.lazy(() => import('./components/charts/ScatterChart'))
+const CorrelationHeatmap = React.lazy(() => import('./features/correlation/CorrelationHeatmap'))
+const RadarChart = React.lazy(() => import('./components/charts/RadarChart'))
+const CorrelationChordDiagram = React.lazy(() => import('./features/correlation/CorrelationChordDiagram'))
+const RankScatterMatrix = React.lazy(() => import('./components/charts/RankScatterMatrix'))
+const LongitudinalRankParallel = React.lazy(() => import('./components/charts/LongitudinalRankParallel'))
 
 import {
   getBioMarkersAtom,
@@ -27,8 +27,8 @@ import {
   isEvolutionViewOpenAtom,
 } from './atom/dataAtom'
 import { BioMarker } from './types/biomarker'
-import { PasswordInput } from './layout/PasswordInput'
-import { Spinner } from './layout/Spinner'
+import { PasswordInput } from './components/ui/PasswordInput'
+import { Spinner } from './components/ui/Spinner'
 
 export default function App() {
   const [isClusteringOpen, setIsClusteringOpen] = React.useState(false)

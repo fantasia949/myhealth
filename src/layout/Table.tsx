@@ -1,4 +1,4 @@
-import SupplementsPopover from './SupplementsPopover'
+import SupplementsPopover from '../components/ui/SupplementsPopover'
 import React from 'react'
 import cn from 'classnames'
 import { labels } from '../data'
@@ -32,14 +32,14 @@ import {
   MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline'
 import { averageCountAtom } from '../atom/averageValueAtom'
-import BiomarkerCorrelation from './BiomarkerCorrelation'
+import BiomarkerCorrelation from '../features/correlation/BiomarkerCorrelation'
 import { TableProps, DisplayedEntry } from './Table.types'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
-import { Spinner } from './Spinner'
+import { Spinner } from '../components/ui/Spinner'
 
-const LineChart = React.lazy(() => import('./LineChart'))
-const BoxplotChart = React.lazy(() => import('./BoxplotChart'))
-const HistogramChart = React.lazy(() => import('./HistogramChart'))
+const LineChart = React.lazy(() => import('../components/charts/LineChart'))
+const BoxplotChart = React.lazy(() => import('../components/charts/BoxplotChart'))
+const HistogramChart = React.lazy(() => import('../components/charts/HistogramChart'))
 
 const features = tableFeatures({
   columnFilteringFeature,

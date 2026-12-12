@@ -8,15 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@echarts-readymade/core':
-        specifier: ^2.0.6
-        version: 2.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@echarts-readymade/line':
-        specifier: ^2.0.6
-        version: 2.0.6(echarts-for-react@3.1.0(echarts@6.1.0)(react@19.3.1))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@echarts-readymade/scatter':
-        specifier: ^2.0.6
-        version: 2.0.6(echarts-for-react@3.1.0(echarts@6.1.0)(react@19.3.1))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@headlessui/react':
         specifier: ^2.2.10
         version: 2.2.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -75,9 +66,6 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.0
         version: 6.3.0(oxc-transform-react@0.158.0)(vite@8.3.8(@types/node@24.9.1)(jiti@2.7.0)(terser@5.44.0))
-      autoprefixer:
-        specifier: ^10.6.2
-        version: 10.6.2(postcss@8.5.33)
       baseline-browser-mapping:
         specifier: ^2.11.38
         version: 2.11.38
@@ -93,9 +81,6 @@ importers:
       oxlint:
         specifier: ^1.94.0
         version: 1.94.0
-      postcss:
-        specifier: ^8.5.33
-        version: 8.5.33
       pwa-asset-generator:
         specifier: ^8.1.7
         version: 8.1.7(supports-color@7.2.0)(yauzl@2.10.0)
@@ -614,28 +599,6 @@ packages:
   '@babel/types@7.29.0':
     resolution: {integrity: sha512-LwdZHpScM4Qz8Xw2iKSzS+cfglZzJGvofQICy7W7v4caru4EaAmyUuO6BGrbyQ2mYV11W0U8j5mBhd14dd3B0A==}
     engines: {node: '>=6.9.0'}
-
-  '@echarts-readymade/core@2.0.6':
-    resolution: {integrity: sha512-4HjHBoFr/8UkV6bz6Vv63kr2BtJ7IUIG1iB2Tbi1D4qVl54/E0t8ZvrPQPU1LILuPvHR/0smU1Pbmoxe7N/oYQ==}
-    peerDependencies:
-      react: ^19.0.0
-      react-dom: ^19.0.0
-
-  '@echarts-readymade/line@2.0.6':
-    resolution: {integrity: sha512-O+3E8VkKgsN3p07h8ByveaY+gadgv4YqVZff56HOpmvmn6nq251b7D01cawqU5a0Qs3vj94RjoSE/+9tJf7tjQ==}
-    peerDependencies:
-      echarts: ^6.1.0
-      echarts-for-react: ^3.0.6
-      react: ^19.0.0
-      react-dom: ^19.0.0
-
-  '@echarts-readymade/scatter@2.0.6':
-    resolution: {integrity: sha512-W9P8W+axTZgO8dxj90FKARhSHNnsRePtHOjZNZP4xPvj0ujyhbICdRtb3HYjWCkvk8LScnJmqLdpBqtkHLGzBw==}
-    peerDependencies:
-      echarts: ^6.1.0
-      echarts-for-react: ^3.0.6
-      react: ^19.0.0
-      react-dom: ^19.0.0
 
   '@emnapi/core@2.0.0-beta.2':
     resolution: {integrity: sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==}
@@ -3716,13 +3679,6 @@ packages:
     resolution: {integrity: sha512-+q/t7Ekv1EDY2l6Gda6LLiX14rU9TV20Wa3ofeQmwPFZbOMo9DXrLbOjFaaclkXKWidIaopwAObQDqwWtGUjqg==}
     engines: {node: '>= 4.0.0'}
 
-  autoprefixer@10.6.2:
-    resolution: {integrity: sha512-VOw9/yGTGwPPgzFcODtcv6zhEPIeIWkRSe10L2ri2f5vZ7ID7lCt6jZzRF5/ubgOZ+szYydmEF5AYsA5jxX1tA==}
-    engines: {node: ^10 || ^12 || >=14}
-    hasBin: true
-    peerDependencies:
-      postcss: ^8.1.0
-
   available-typed-arrays@1.0.7:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
@@ -3761,9 +3717,6 @@ packages:
     resolution: {integrity: sha512-rMgy5YW7x28SMfXHLlVZDBqlWzYZ0x2rVR/6FWrNBF0chjigARK1H6nM0hKA1Um3kPOlkQFVtjJs00d2N1ezuw==}
     engines: {node: '>=6.0.0'}
     hasBin: true
-
-  big.js@6.2.2:
-    resolution: {integrity: sha512-y/ie+Faknx7sZA5MfGA2xKlu0GDv8RWrXGsmlteyJQ2lvoKv9GBK/fpRMc2qlSoBAgNxrixICFCBefIq8WCQpQ==}
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
@@ -3844,10 +3797,6 @@ packages:
   cliui@9.0.1:
     resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
     engines: {node: '>=20'}
-
-  clone@2.1.2:
-    resolution: {integrity: sha512-3Pe/CF1Nn94hyhIYpjtiLhdCoEoz0DqQ+988E9gmeEdQZlojxnOb74wctFyuwWQHzqyf9X7C7MG8juUpqBJT8w==}
-    engines: {node: '>=0.8'}
 
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
@@ -4198,9 +4147,6 @@ packages:
   foreground-child@3.3.1:
     resolution: {integrity: sha512-gIXjKqtFuWEgzFRJA9WCQeSJLZDjgJUOMCMzxtvFq/37KojM1BFGufqsCy0r4qSQmYLsZYMeyRqzIWOMup03sw==}
     engines: {node: '>=14'}
-
-  fraction.js@5.3.4:
-    resolution: {integrity: sha512-1X1NTtiJphryn/uLQz3whtY6jK3fTqoE3ohKs0tT+Ujr1W59oopxmoEh7Lu5p6vBaPbgoM0bzveAW4Qi5RyWDQ==}
 
   fs-extra@9.1.0:
     resolution: {integrity: sha512-hcg3ZmepS30/7BSFqRvoo3DOMQu7IjqxO5nCDt+zM9XWjb33Wg7ziNT+Qvqbuc3+gWpzO02JubVyk2G4Zvo1OQ==}
@@ -4980,9 +4926,6 @@ packages:
   postcss-selector-parser@6.0.10:
     resolution: {integrity: sha512-IQ7TZdoaqbT+LCpShg46jnZVlhWD2w6iQYAcYXfHARZ7X1t/UGhhceQDs5X0cGqKvYlHNOuv7Oa1xmb0oQuA3w==}
     engines: {node: '>=4'}
-
-  postcss-value-parser@4.2.0:
-    resolution: {integrity: sha512-1NNCs6uurfkVbeXG4S8JFT9t19m45ICnif8zWLd5oPSZ50QnwMfK+H3jv408d4jw/7Bttv5axS5IiHoLaVNHeQ==}
 
   postcss@8.5.33:
     resolution: {integrity: sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==}
@@ -6280,32 +6223,6 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 7.27.1
       '@babel/helper-validator-identifier': 7.28.5
-
-  '@echarts-readymade/core@2.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      big.js: 6.2.2
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-
-  '@echarts-readymade/line@2.0.6(echarts-for-react@3.1.0(echarts@6.1.0)(react@19.3.1))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@echarts-readymade/core': 2.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      big.js: 6.2.2
-      clone: 2.1.2
-      echarts: 6.1.0
-      echarts-for-react: 3.1.0(echarts@6.1.0)(react@19.3.1)
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-
-  '@echarts-readymade/scatter@2.0.6(echarts-for-react@3.1.0(echarts@6.1.0)(react@19.3.1))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@echarts-readymade/core': 2.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      big.js: 6.2.2
-      clone: 2.1.2
-      echarts: 6.1.0
-      echarts-for-react: 3.1.0(echarts@6.1.0)(react@19.3.1)
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   '@emnapi/core@2.0.0-beta.2':
     dependencies:
@@ -9595,15 +9512,6 @@ snapshots:
 
   at-least-node@1.0.0: {}
 
-  autoprefixer@10.6.2(postcss@8.5.33):
-    dependencies:
-      browserslist: 4.29.0
-      caniuse-lite: 1.0.30001810
-      fraction.js: 5.3.4
-      picocolors: 1.1.1
-      postcss: 8.5.33
-      postcss-value-parser: 4.2.0
-
   available-typed-arrays@1.0.7:
     dependencies:
       possible-typed-array-names: 1.1.0
@@ -9641,8 +9549,6 @@ snapshots:
   baseline-browser-mapping@2.11.29: {}
 
   baseline-browser-mapping@2.11.38: {}
-
-  big.js@6.2.2: {}
 
   boolbase@1.0.0: {}
 
@@ -9746,8 +9652,6 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.1.2
       wrap-ansi: 9.0.2
-
-  clone@2.1.2: {}
 
   clsx@2.1.1: {}
 
@@ -10157,8 +10061,6 @@ snapshots:
     dependencies:
       cross-spawn: 7.0.6
       signal-exit: 4.1.0
-
-  fraction.js@5.3.4: {}
 
   fs-extra@9.1.0:
     dependencies:
@@ -11064,8 +10966,6 @@ snapshots:
     dependencies:
       cssesc: 3.0.0
       util-deprecate: 1.0.2
-
-  postcss-value-parser@4.2.0: {}
 
   postcss@8.5.33:
     dependencies:
