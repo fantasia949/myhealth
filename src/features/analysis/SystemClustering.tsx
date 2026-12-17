@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { Fragment, memo, useMemo, useState } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import ReactECharts from 'echarts-for-react'
@@ -9,8 +9,10 @@ import * as ecStat from 'echarts-stat'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom, nonInferredDataAtom } from '../../atom/dataAtom'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
 import type { NoteRecord } from '../../types/notes'
-import { Fragment } from 'react'
+import { escapeHtml } from '../../utils/escapeHtml'
+
 interface SystemClusteringProps {
   isOpen: boolean
   onClose: () => void
@@ -36,23 +38,29 @@ const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'>
       if (params.seriesType === 'scatter') {
         const [xVal, yVal, suppsVal, dateVal] = params.value
 
-        let val1 = '-'
-        if (xVal !== undefined) val1 = xVal.toFixed(0) + '%'
+        const val1 = typeof xVal === 'number' && Number.isFinite(xVal) ? `${xVal.toFixed(0)}%` : '-'
+        const val2 = typeof yVal === 'number' && Number.isFinite(yVal) ? `${yVal.toFixed(0)}%` : '-'
 
-        let val2 = '-'
-        if (yVal !== undefined) val2 = yVal.toFixed(0) + '%'
-
-        const supps = suppsVal || 'None'
-        const date = dateVal || ''
+        const supps = escapeHtml(suppsVal || 'None')
+        const date = escapeHtml(dateVal || '')
 
         return `<strong>${date}</strong><br/>Supplements: <strong>${supps}</strong><br/>X Optimality: ${val1}<br/>Y Optimality: ${val2}`
       }
-      return params.name || ''
+      return escapeHtml(params.name || '')
     },
+  },
+  grid: {
+    top: 30,
+    left: 60,
+    right: 30,
+    bottom: 90,
+    containLabel: true,
   },
   xAxis: {
     type: 'value',
     name: 'Component 1',
+    nameLocation: 'middle',
+    nameGap: 30,
     scale: true,
     splitLine: { lineStyle: { color: '#333' } },
   },
@@ -117,7 +125,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
   }, [yAxisTag, availableTags])
 
   const options = useMemo(() => {
-    if (!data || data.length === 0 || !noteValues || noteValues.length === 0) return echartsOptions
+    if (!data || data.length === 0 || !noteValues || noteValues.length === 0) return null
 
     // 1. Prepare matrix: we need numeric arrays for each valid timepoint
     // We only use timepoints where we have measurements for most markers
@@ -132,7 +140,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
 
     for (let m = 0; m < numMarkers; m++) {
       const tags = data[m][3]?.tag
-      if (!tags) continue
+      if (!tags || !data[m][3]?.range) continue
 
       let hasX = false
       let hasY = false
@@ -146,7 +154,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       if (hasY) m2Indices.push(m)
     }
 
-    // Fallback: If we don't have enough markers in tags, just use the first half vs second half
+    // Fallback: If we don't have enough markers in tags, just use the first half vs second half of ranged markers
     const useTags =
       effectiveXAxisTag !== '' &&
       effectiveYAxisTag !== '' &&
@@ -155,25 +163,18 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
     // Bolt Optimization: Hoist fallback array calculations outside the inner loop to
     // eliminate redundant object allocations and garbage collection per timepoint.
     let g1: number[]
-    if (useTags) {
-      g1 = m1Indices
-    } else {
-      const len = Math.floor(numMarkers / 2)
-      g1 = []
-      for (let i = 0; i < len; i++) {
-        g1.push(i)
-      }
-    }
     let g2: number[]
     if (useTags) {
+      g1 = m1Indices
       g2 = m2Indices
     } else {
-      const offset = Math.floor(numMarkers / 2)
-      const len = Math.ceil(numMarkers / 2)
-      g2 = []
-      for (let i = 0; i < len; i++) {
-        g2.push(i + offset)
+      const rangedIndices: number[] = []
+      for (let i = 0; i < numMarkers; i++) {
+        if (data[i][3]?.range) rangedIndices.push(i)
       }
+      const half = Math.floor(rangedIndices.length / 2)
+      g1 = rangedIndices.slice(0, half)
+      g2 = rangedIndices.slice(half)
     }
 
     for (let t = 0; t < numTimepoints; t++) {
@@ -183,27 +184,23 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       let m2Optimal = 0
 
       for (const m of g1) {
-        const val = data[m][1][t]
-        if (val === null || typeof val === 'undefined' || (val as string | number) === '') continue
-
-        const num = Number(val)
-        if (isNaN(num)) continue
+        const num = parseFiniteNumber(data[m][1][t])
+        if (Number.isNaN(num)) continue
 
         m1Valid++
-        if (data[m][3]?.optimality?.[t] === true) {
+        // optimality[t] stores isNotOptimal (true when out of range)
+        if (data[m][3]?.optimality?.[t] !== true) {
           m1Optimal++
         }
       }
 
       for (const m of g2) {
-        const val = data[m][1][t]
-        if (val === null || typeof val === 'undefined' || (val as string | number) === '') continue
-
-        const num = Number(val)
-        if (isNaN(num)) continue
+        const num = parseFiniteNumber(data[m][1][t])
+        if (Number.isNaN(num)) continue
 
         m2Valid++
-        if (data[m][3]?.optimality?.[t] === true) {
+        // optimality[t] stores isNotOptimal (true when out of range)
+        if (data[m][3]?.optimality?.[t] !== true) {
           m2Optimal++
         }
       }
@@ -228,7 +225,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       }
     }
 
-    if (timepoints.length < 3) return echartsOptions
+    if (timepoints.length < 3) return null
 
     // We cluster into 3 phases based on supplement regimes (simplification)
     const clusterCount = Math.min(3, timepoints.length - 1)
@@ -259,7 +256,6 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       })
     }
 
-    const _useTags = effectiveXAxisTag !== '' && effectiveYAxisTag !== ''
     const formatTag = (tag: string) => tag.replace(/^\w-/, '')
 
     return {
@@ -277,16 +273,12 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       xAxis: {
         ...echartsOptions.xAxis,
         scale: true,
-        name: _useTags
-          ? `${formatTag(effectiveXAxisTag)} Optimality (%)`
-          : 'Group 1 Optimality (%)',
+        name: useTags ? `${formatTag(effectiveXAxisTag)} Optimality (%)` : 'Group 1 Optimality (%)',
       },
       yAxis: {
         ...echartsOptions.yAxis,
         scale: true,
-        name: _useTags
-          ? `${formatTag(effectiveYAxisTag)} Optimality (%)`
-          : 'Group 2 Optimality (%)',
+        name: useTags ? `${formatTag(effectiveYAxisTag)} Optimality (%)` : 'Group 2 Optimality (%)',
       },
       series: [
         {
@@ -398,7 +390,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                 )}
 
                 <div className="w-full relative">
-                  {!data || data.length === 0 ? (
+                  {!options ? (
                     <div
                       className="h-[400px] flex items-center justify-center text-gray-400 italic"
                       role="status"

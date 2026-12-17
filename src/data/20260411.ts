@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,7 +10,7 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '33.1', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.3', '%'],
     ['Độ phân bố HC (RDW-SD)', '45.8', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '110', 'G/'],
+    ['Số lượng tiểu cầu (PLT)', '110', 'G/L'],
     ['Thể tích trung bình TC (MPV)', '11.8', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.130', ''],
     ['Số lượng tiểu cầu có KT lớn', '43', 'Giga/L'],
@@ -85,4 +86,4 @@ export default {
     '1 day off creatine indeed lower Creatinin',
   ],
   plan: ['+astaxanthin', '+gac-oil', '+cistanche', '+pine-bark'],
-}
+} satisfies RawEntry

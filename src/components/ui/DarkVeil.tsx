@@ -93,15 +93,22 @@ export default function DarkVeil({
 }: DarkVeilProps) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const canvas = ref.current as HTMLCanvasElement
-    const parent = canvas.parentElement as HTMLElement
+    const canvas = ref.current
+    const parent = canvas?.parentElement
+    if (!canvas || !parent) return
 
-    const renderer = new Renderer({
-      dpr: Math.min(window.devicePixelRatio, 2),
-      canvas,
-    })
+    let renderer: Renderer
+    try {
+      renderer = new Renderer({
+        dpr: Math.min(window.devicePixelRatio, 2),
+        canvas,
+      })
+    } catch {
+      return
+    }
 
     const gl = renderer.gl
+    if (!gl) return
     const geometry = new Triangle(gl)
 
     const program = new Program(gl, {
@@ -120,35 +127,78 @@ export default function DarkVeil({
 
     const mesh = new Mesh(gl, { geometry, program })
 
-    const resize = () => {
-      const w = parent.clientWidth,
-        h = parent.clientHeight
-      renderer.setSize(w * resolutionScale, h * resolutionScale)
-      program.uniforms.uResolution.value.set(w, h)
-    }
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    window.addEventListener('resize', resize)
-    resize()
-
-    const start = performance.now()
-    let frame = 0
-
-    const loop = () => {
-      program.uniforms.uTime.value = ((performance.now() - start) / 1000) * speed
+    const renderFrame = (timeSeconds: number) => {
+      if (gl.isContextLost()) return
+      program.uniforms.uTime.value = timeSeconds * speed
       program.uniforms.uHueShift.value = hueShift
       program.uniforms.uNoise.value = noiseIntensity
       program.uniforms.uScan.value = scanlineIntensity
       program.uniforms.uScanFreq.value = scanlineFrequency
       program.uniforms.uWarp.value = warpAmount
       renderer.render({ scene: mesh })
+    }
+
+    const cleanupGpu = () => {
+      geometry.remove()
+      if (program.program) {
+        gl.deleteProgram(program.program)
+      }
+    }
+
+    const resize = () => {
+      const w = parent.clientWidth,
+        h = parent.clientHeight
+      renderer.setSize(w * resolutionScale, h * resolutionScale)
+      program.uniforms.uResolution.value.set(w, h)
+      if (prefersReducedMotion) {
+        renderFrame(0)
+      }
+    }
+
+    window.addEventListener('resize', resize)
+    resize()
+
+    if (prefersReducedMotion) {
+      renderFrame(0)
+      return () => {
+        window.removeEventListener('resize', resize)
+        cleanupGpu()
+      }
+    }
+
+    const start = performance.now()
+    let frame = 0
+
+    const loop = () => {
+      if (document.hidden) {
+        frame = 0
+        return
+      }
+      renderFrame((performance.now() - start) / 1000)
       frame = requestAnimationFrame(loop)
     }
 
+    const handleVisibilityChange = () => {
+      if (!document.hidden && frame === 0) {
+        frame = requestAnimationFrame(loop)
+      } else if (document.hidden && frame !== 0) {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     loop()
 
     return () => {
-      cancelAnimationFrame(frame)
+      if (frame !== 0) cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('resize', resize)
+      cleanupGpu()
     }
   }, [
     hueShift,

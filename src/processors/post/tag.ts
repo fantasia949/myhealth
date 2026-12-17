@@ -29,6 +29,7 @@ const tag: Record<string, string[]> = {
     'Bilirubin gián tiếp',
     'Albumin',
     'Protein Total',
+    'LDH',
   ],
   '4-Lipid': [
     'HDL',
@@ -75,9 +76,8 @@ const tag: Record<string, string[]> = {
     'Fibrinogen',
     'INR',
     'TG Quick',
-    'Tỷ lệ Prothrombin',
+    'Prothrombin',
     'P-LCR',
-    'P-LCC',
   ],
   '8-WBC': [
     'WBC',

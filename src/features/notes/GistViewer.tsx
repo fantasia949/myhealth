@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useState, useRef, useEffect } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import {
   XMarkIcon,
@@ -7,19 +7,32 @@ import {
   ClipboardDocumentIcon,
 } from '@heroicons/react/24/outline'
 import Markdown from 'react-markdown'
+import { useAtomValue } from 'jotai'
+import { gistTokenAtom } from '../../atom/dataAtom'
 import { getGistFiles } from '../../service/gist'
 import { GistFile } from '../../service/gist.types'
 import { Spinner } from '../../components/ui/Spinner'
+
 interface GistViewerProps {
   isOpen: boolean
   onClose: () => void
 }
 
 export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
+  const gistToken = useAtomValue(gistTokenAtom)
   const [files, setFiles] = useState<GistFile[]>([])
   const [selectedFile, setSelectedFile] = useState<GistFile | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
+  const requestIdRef = useRef(0)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const getTimestamp = (filename: string): number => {
     const match = filename.match(/^(?:biomarker_)?.*_(\d+)\.md$/)
@@ -40,18 +53,23 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
   }
 
   const loadFiles = async () => {
+    const reqId = ++requestIdRef.current
     setIsLoading(true)
     setError(null)
     try {
-      const fetchedFiles = await getGistFiles()
+      const fetchedFiles = await getGistFiles(gistToken)
+      if (!isMountedRef.current || reqId !== requestIdRef.current) return
 
       // Sort by parsed timestamp descending (newest first)
       fetchedFiles.sort((a, b) => getTimestamp(b.filename) - getTimestamp(a.filename))
       setFiles(fetchedFiles)
     } catch (err: any) {
+      if (!isMountedRef.current || reqId !== requestIdRef.current) return
       setError(err.message || 'Failed to load Gist files')
     } finally {
-      setIsLoading(false)
+      if (isMountedRef.current && reqId === requestIdRef.current) {
+        setIsLoading(false)
+      }
     }
   }
 

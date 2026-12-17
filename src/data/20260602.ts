@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,8 +10,8 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '32.7', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.7', '%'],
     ['Độ phân bố HC (RDW-SD)', '46.8', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '117', 'G/'],
-    ['Thể tích trung bình TC (MPV)', '12.1', 'f'],
+    ['Số lượng tiểu cầu (PLT)', '117', 'G/L'],
+    ['Thể tích trung bình TC (MPV)', '12.1', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.142', ''],
     ['Số lượng tiểu cầu có KT lớn', '46', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '39.0', '%'],
@@ -31,14 +32,14 @@ export default {
     ['AST', '19.05', 'U/L'],
     ['ALT', '19.49', 'U/L'],
     ['Gamma GT', '27.90', 'U/L'],
-    ['Protein máu', '62.2', 'g/'],
+    ['Protein máu', '62.2', 'g/L'],
     ['Albumin máu', '38.36', 'g/L'],
     ['Glucose máu', '4.43', 'mmol/L'],
     ['Cystatin C', '0.7', 'mg/L'],
     ['Creatinin máu', '80.41', 'µmol/L'],
     ['Uric acid máu', '258.18', 'µmol/L'],
     ['Triglyceride', '0.67', 'mmol/L'],
-    ['Cholesterol', '5.21', 'mmol/'],
+    ['Cholesterol', '5.21', 'mmol/L'],
     ['HDL-Cholesterol', '1.63', 'mmol/L'],
     ['LDL-Cholesterol', '3.28', 'mmol/L'],
     ['eGFR-Cystatinc-c', '110', 'ml/phút/1.73m²'],
@@ -92,4 +93,4 @@ export default {
     'New: garlic, urolithin, sea-buckthon',
   ],
   plan: ['++DHEA', '+bromelain'],
-}
+} satisfies RawEntry

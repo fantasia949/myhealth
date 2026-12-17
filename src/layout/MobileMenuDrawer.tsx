@@ -1,6 +1,7 @@
-import React, { Fragment } from 'react'
+import React, { Fragment, useMemo, useState } from 'react'
 import cn from 'classnames'
 import { Dialog, Transition } from '@headlessui/react'
+import { useAtomValue } from 'jotai'
 import {
   XMarkIcon,
   MagnifyingGlassIcon,
@@ -10,7 +11,10 @@ import {
   BeakerIcon,
   SparklesIcon,
   DocumentTextIcon,
+  ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
+import { noteValuesAtom } from '../atom/dataAtom'
+import type { NoteRecord } from '../types/notes'
 
 interface MobileMenuDrawerProps {
   show: boolean
@@ -22,6 +26,7 @@ interface MobileMenuDrawerProps {
   popupTagElements: React.JSX.Element[]
   selectedCount: number
   onVisualize: () => void
+  onPValue: () => void
   isMatrixViewOpen: boolean
   onToggleMatrixView: () => void
   filterTag: string | null
@@ -30,6 +35,7 @@ interface MobileMenuDrawerProps {
   isEvolutionViewOpen?: boolean
   onToggleEvolutionView?: () => void
   onOpenClustering?: () => void
+  onSupplementCorrelation: (name: string) => void
   onAskAI: () => void
   isAsking: boolean
   onOpenNoteEditor: () => void
@@ -50,6 +56,7 @@ export default function MobileMenuDrawer({
   popupTagElements,
   selectedCount,
   onVisualize,
+  onPValue,
   isMatrixViewOpen,
   onToggleMatrixView,
   filterTag,
@@ -58,6 +65,7 @@ export default function MobileMenuDrawer({
   isEvolutionViewOpen,
   onToggleEvolutionView,
   onOpenClustering,
+  onSupplementCorrelation,
   onAskAI,
   isAsking,
   onOpenNoteEditor,
@@ -67,9 +75,30 @@ export default function MobileMenuDrawer({
   onAverageCount,
   onOpenHistory,
 }: MobileMenuDrawerProps) {
+  const noteValues = useAtomValue(noteValuesAtom) as NoteRecord[]
+  const [showSupplements, setShowSupplements] = useState(false)
+
+  const uniqueSupplements = useMemo(() => {
+    const supps = new Set<string>()
+    for (let i = 0; i < noteValues.length; i++) {
+      const note = noteValues[i]
+      if (note && note.supps) {
+        for (let j = 0; j < note.supps.length; j++) {
+          supps.add(note.supps[j])
+        }
+      }
+    }
+    return Array.from(supps).sort()
+  }, [noteValues])
+
+  const handleCloseDrawer = () => {
+    setShowSupplements(false)
+    onClose()
+  }
+
   return (
-    <Transition.Root show={show} as={Fragment}>
-      <Dialog as="div" className="relative z-50 lg:hidden" onClose={onClose}>
+    <Transition.Root show={show} as={Fragment} afterLeave={() => setShowSupplements(false)}>
+      <Dialog as="div" className="relative z-50 lg:hidden" onClose={handleCloseDrawer}>
         <Transition.Child
           as={Fragment}
           enter="ease-in-out duration-500"
@@ -105,7 +134,7 @@ export default function MobileMenuDrawer({
                         <button
                           type="button"
                           className="rounded-md text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                          onClick={onClose}
+                          onClick={handleCloseDrawer}
                           aria-label="Close menu"
                           title="Close menu"
                         >
@@ -120,6 +149,7 @@ export default function MobileMenuDrawer({
                           </div>
                           <input
                             type="search"
+                            aria-label="Search biomarkers"
                             value={filterText}
                             onChange={onTextChange}
                             placeholder="Search biomarkers..."
@@ -139,9 +169,10 @@ export default function MobileMenuDrawer({
                           <button
                             type="button"
                             data-tag=""
+                            aria-pressed={isFilterTagNull}
                             onClick={(e) => {
                               onFilterByTag(e)
-                              onClose()
+                              handleCloseDrawer()
                             }}
                             className={cn(
                               'px-4 py-2 rounded-lg text-sm font-medium transition-all',
@@ -165,7 +196,7 @@ export default function MobileMenuDrawer({
                           <button
                             onClick={() => {
                               onVisualize()
-                              onClose()
+                              handleCloseDrawer()
                             }}
                             disabled={selectedCount === 0}
                             className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
@@ -175,8 +206,19 @@ export default function MobileMenuDrawer({
                           </button>
                           <button
                             onClick={() => {
+                              onPValue()
+                              handleCloseDrawer()
+                            }}
+                            disabled={selectedCount !== 2}
+                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
+                          >
+                            <BeakerIcon className="h-5 w-5 text-accent" />
+                            Calculate P-Value
+                          </button>
+                          <button
+                            onClick={() => {
                               onToggleMatrixView()
-                              onClose()
+                              handleCloseDrawer()
                             }}
                             disabled={filterTag == null}
                             aria-pressed={isMatrixViewOpen}
@@ -198,7 +240,7 @@ export default function MobileMenuDrawer({
                           <button
                             onClick={() => {
                               onToggleNetworkView()
-                              onClose()
+                              handleCloseDrawer()
                             }}
                             aria-pressed={isNetworkViewOpen}
                             className={cn(
@@ -220,7 +262,7 @@ export default function MobileMenuDrawer({
                             <button
                               onClick={() => {
                                 onToggleEvolutionView()
-                                onClose()
+                                handleCloseDrawer()
                               }}
                               aria-pressed={!!isEvolutionViewOpen}
                               className={cn(
@@ -243,7 +285,7 @@ export default function MobileMenuDrawer({
                             <button
                               onClick={() => {
                                 onOpenClustering()
-                                onClose()
+                                handleCloseDrawer()
                               }}
                               className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300"
                             >
@@ -252,9 +294,49 @@ export default function MobileMenuDrawer({
                             </button>
                           )}
                           <button
+                            type="button"
+                            onClick={() => setShowSupplements((prev) => !prev)}
+                            aria-expanded={showSupplements}
+                            className="flex items-center justify-between px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
+                          >
+                            <span className="flex items-center gap-3">
+                              <BeakerIcon className="h-5 w-5 text-accent" />
+                              Correlate supplement...
+                            </span>
+                            <ArrowLeftIcon
+                              className={cn(
+                                'h-4 w-4 text-gray-500 transition-transform',
+                                showSupplements ? '-rotate-90' : 'rotate-180',
+                              )}
+                            />
+                          </button>
+                          {showSupplements && (
+                            <div className="max-h-48 overflow-y-auto no-scrollbar rounded-xl border border-gray-800 bg-gray-900/70 p-2 space-y-1">
+                              {uniqueSupplements.length === 0 ? (
+                                <div className="px-3 py-2 text-xs text-gray-500 italic">
+                                  No supplements recorded.
+                                </div>
+                              ) : (
+                                uniqueSupplements.map((supp) => (
+                                  <button
+                                    key={supp}
+                                    type="button"
+                                    onClick={() => {
+                                      onSupplementCorrelation(supp)
+                                      handleCloseDrawer()
+                                    }}
+                                    className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
+                                  >
+                                    {supp}
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          )}
+                          <button
                             onClick={() => {
                               onAskAI()
-                              onClose()
+                              handleCloseDrawer()
                             }}
                             disabled={isAsking || selectedCount === 0}
                             className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50"
@@ -266,7 +348,7 @@ export default function MobileMenuDrawer({
                           <button
                             onClick={() => {
                               onOpenNoteEditor()
-                              onClose()
+                              handleCloseDrawer()
                             }}
                             className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
                           >

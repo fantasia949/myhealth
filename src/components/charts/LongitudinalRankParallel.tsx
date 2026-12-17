@@ -4,6 +4,8 @@ import { useAtomValue } from 'jotai'
 import { nonInferredDataAtom, rankedDataMapAtom } from '../../atom/dataAtom'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
+import { escapeHtml } from '../../utils/escapeHtml'
 
 // Longitudinal Rank Inversion Parallel Coordinates Chart component
 const LongitudinalRankParallel = React.memo(() => {
@@ -26,14 +28,11 @@ const LongitudinalRankParallel = React.memo(() => {
       const validValues: number[] = []
       const processedValues: (number | null)[] = []
       for (let j = 0; j < rawValues.length; j++) {
-        const val = rawValues[j]
-        if (val !== null && val !== undefined) {
-          const num = Number(val)
-          if (!isNaN(num)) {
-            validValues.push(num)
-            processedValues.push(num)
-            continue
-          }
+        const num = parseFiniteNumber(rawValues[j])
+        if (!Number.isNaN(num)) {
+          validValues.push(num)
+          processedValues.push(num)
+          continue
         }
         processedValues.push(null)
       }
@@ -58,7 +57,7 @@ const LongitudinalRankParallel = React.memo(() => {
       const sd = Math.sqrt(sumSqDiff / validValues.length)
 
       // Coefficient of Variation (CV)
-      const cv = sd / mean
+      const cv = sd / Math.abs(mean)
 
       // Only include if there is some variation
       if (cv > 0) {
@@ -156,7 +155,7 @@ const LongitudinalRankParallel = React.memo(() => {
       const dataLine = []
       for (let dateIdx = 0; dateIdx < labels.length; dateIdx++) {
         const rawVal = bm.values[dateIdx]
-        if (rawVal === null || !ranks) {
+        if (rawVal === null || rawVal === undefined || Number.isNaN(rawVal) || !ranks) {
           dataLine.push('-') // ECharts missing value sentinel to leave gap
           continue
         }
@@ -164,6 +163,10 @@ const LongitudinalRankParallel = React.memo(() => {
         // Convert Spearman rank back to percentile relative to its own history
         // ranks is a Float64Array aligned with the same rawValues length (and dates)
         const rankVal = ranks[dateIdx]
+        if (Number.isNaN(rankVal)) {
+          dataLine.push('-')
+          continue
+        }
 
         if (!hasValidRanks) {
           dataLine.push(0)
@@ -215,22 +218,22 @@ const LongitudinalRankParallel = React.memo(() => {
             valArray = params.data.value
           }
           const bmObj = volatileMap.get(bmName)
-          const unitStr = bmObj && bmObj.unit ? ` ${bmObj.unit}` : ''
+          const unitStr = bmObj && bmObj.unit ? ` ${escapeHtml(bmObj.unit)}` : ''
 
-          let tooltipHtml = `<strong style="color: #2563eb">${bmName || 'Biomarker'}</strong><br/>`
+          let tooltipHtml = `<strong style="color: #2563eb">${escapeHtml(bmName || 'Biomarker')}</strong><br/>`
 
           for (let idx = 0; idx < labels.length; idx++) {
             const label = labels[idx]
-            const dateStr = formattedLabels[idx] || label
+            const dateStr = escapeHtml(formattedLabels[idx] || label)
             const val = valArray[idx]
             const rawVal = bmObj ? bmObj.values[idx] : null
             const rawValStr =
               rawVal !== null && rawVal !== undefined ? `${rawVal.toFixed(2)}${unitStr}` : 'N/A'
 
-            if (val === '-' || val === null || val === undefined) {
+            if (val === '-' || val === null || val === undefined || Number.isNaN(val)) {
               tooltipHtml += `${dateStr}: <span style="color:#888">No Measurement</span><br/>`
             } else {
-              tooltipHtml += `${dateStr}: <strong>${val}%</strong> (Value: ${rawValStr})<br/>`
+              tooltipHtml += `${dateStr}: <strong>${escapeHtml(val)}%</strong> (Value: ${rawValStr})<br/>`
             }
           }
           return tooltipHtml

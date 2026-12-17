@@ -2,6 +2,7 @@ import React, { useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { CorrelationResult } from '../types'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface GraphProps {
   supplementName: string
@@ -12,9 +13,10 @@ const SupplementCorrelationGraph = React.memo(({ supplementName, correlations }:
   const options = useMemo(() => {
     if (!correlations || correlations.length === 0) return {}
 
+    const centerNodeId = `supplement:${supplementName}`
     const nodes = [
       {
-        id: supplementName,
+        id: centerNodeId,
         name: supplementName,
         symbolSize: 40,
         itemStyle: {
@@ -53,12 +55,15 @@ const SupplementCorrelationGraph = React.memo(({ supplementName, correlations }:
     // ⚡ Bolt Optimization: Replace .forEach() with a standard for-loop to eliminate closure allocation overhead.
     for (let i = 0; i < topCorr.length; i++) {
       const c = topCorr[i]
+      const isPositive = c.rho > 0
+      const signColor = isPositive ? '#10b981' : '#ef4444'
+      const targetNodeId = `biomarker:${c.name}`
       nodes.push({
-        id: c.name,
+        id: targetNodeId,
         name: c.name,
         symbolSize: Math.max(15, Math.abs(c.rho) * 50),
         itemStyle: {
-          color: CHART_PALETTE[0],
+          color: signColor,
         },
         label: { show: true, color: '#aaa', position: 'bottom' },
         rho: c.rho,
@@ -66,11 +71,16 @@ const SupplementCorrelationGraph = React.memo(({ supplementName, correlations }:
       } as any)
 
       edges.push({
-        source: supplementName,
-        target: c.name,
+        source: centerNodeId,
+        target: targetNodeId,
+        sourceName: supplementName,
+        targetName: c.name,
+        value: c.rho,
+        pValue: c.pValue,
         lineStyle: {
           width: Math.max(1, Math.pow(Math.abs(c.rho), 2) * 10),
           curveness: 0.2,
+          color: signColor,
           opacity: c.pValue <= 0.05 ? 0.8 : 0.2,
         },
       })
@@ -84,14 +94,21 @@ const SupplementCorrelationGraph = React.memo(({ supplementName, correlations }:
         borderColor: '#3a3a3a80',
         textStyle: { color: '#f0f0f0' },
         formatter: (params: any) => {
+          if (params.dataType === 'edge' && params.data) {
+            const sourceLabel = escapeHtml(params.data.sourceName ?? params.data.source)
+            const targetLabel = escapeHtml(params.data.targetName ?? params.data.target)
+            const rho = Number(params.data.value).toFixed(4)
+            const pVal = Number(params.data.pValue).toFixed(4)
+            return `${sourceLabel} ↔ ${targetLabel}<br/>Rho: <strong>${rho}</strong><br/>P-Value: <strong>${pVal}</strong>`
+          }
           if (params.dataType === 'node') {
-            if (params.name === supplementName) return params.name
+            if (params.data?.id === centerNodeId) return escapeHtml(params.name)
 
             // ⚡ Bolt Optimization: Replaced O(N) Array.find() inside the tooltip formatter
             // with O(1) direct property access. Tooltip formatters fire continuously on mousemove,
             // making Array.find an expensive operation that can cause main thread hitching.
             if (params.data && params.data.rho !== undefined && params.data.pValue !== undefined) {
-              return `${params.name}<br/>Rho: <strong>${params.data.rho.toFixed(
+              return `${escapeHtml(params.name)}<br/>Rho: <strong>${params.data.rho.toFixed(
                 4,
               )}</strong><br/>P-Value: <strong>${params.data.pValue.toFixed(4)}</strong>`
             }

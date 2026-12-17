@@ -1,14 +1,13 @@
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react'
-import { BeakerIcon } from '@heroicons/react/24/outline'
+import { BeakerIcon, CalculatorIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom } from '../../atom/dataAtom'
 import { useMemo } from 'react'
+
 interface SupplementsPopoverProps {
   supps: string[]
   onSupplementClick?: (suppName: string) => void
 }
-
-import { CalculatorIcon } from '@heroicons/react/24/outline'
 
 export default function SupplementsPopover({ supps, onSupplementClick }: SupplementsPopoverProps) {
   const noteValues = useAtomValue(noteValuesAtom)
@@ -52,7 +51,10 @@ export default function SupplementsPopover({ supps, onSupplementClick }: Supplem
         </h3>
         <ul className="list-disc pl-4 space-y-1">
           {supps.map((supp, idx) => (
-            <li key={idx} className="break-words flex justify-between items-center gap-2">
+            <li
+              key={`${supp}-${idx}`}
+              className="break-words flex justify-between items-center gap-2"
+            >
               <span className="flex items-center gap-2">
                 <span>{supp}</span>
                 {onSupplementClick && (

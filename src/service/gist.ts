@@ -1,18 +1,36 @@
 import { GistFile } from './gist.types'
 import { AI_RESULTS_GIST_ID, QUICK_NOTE_FILENAME, QUICK_NOTE_GIST_ID } from '../config/gist'
 
+async function formatGistError(action: string, response: Response): Promise<string> {
+  let detail = response.statusText
+  try {
+    const errBody = await response.json()
+    if (errBody && typeof errBody.message === 'string' && errBody.message) {
+      detail = errBody.message
+    }
+  } catch {
+    // Ignore non-JSON error body
+  }
+  const statusPart = response.status ? `${response.status}` : ''
+  const suffix = [statusPart, detail].filter(Boolean).join(' ')
+  return suffix ? `${action}: ${suffix}` : action
+}
+
 export async function createGist(content: string, token: string, keys: string): Promise<string> {
+  const trimmedToken = token.trim()
+  if (!trimmedToken) {
+    throw new Error('Gist token is required to create a gist.')
+  }
   const prefix = 'biomarker'
-  const now = new Date()
-  const suffix = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
-  const fileName = `${prefix}_${keys}_${suffix}.md`
+  const sanitizedKeys = keys.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'analysis'
+  const fileName = `${prefix}_${sanitizedKeys}_${Date.now()}.md`
   const response = await fetch(`https://api.github.com/gists/${AI_RESULTS_GIST_ID}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${trimmedToken}`,
     },
     body: JSON.stringify({
       description: 'BioMarker AI Result',
@@ -26,24 +44,30 @@ export async function createGist(content: string, token: string, keys: string): 
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to create gist: ${response.statusText}`)
+    throw new Error(await formatGistError('Failed to create gist', response))
   }
 
   const data = await response.json()
   return data.html_url
 }
 
-export async function getGistFiles(): Promise<GistFile[]> {
+export async function getGistFiles(token?: string | null): Promise<GistFile[]> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+  }
+  const trimmedToken = token?.trim()
+  if (trimmedToken) {
+    headers.Authorization = `Bearer ${trimmedToken}`
+  }
+
   const response = await fetch(`https://api.github.com/gists/${AI_RESULTS_GIST_ID}`, {
     method: 'GET',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
+    headers,
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch gist files: ${response.statusText}`)
+    throw new Error(await formatGistError('Failed to fetch gist files', response))
   }
 
   const data = await response.json()
@@ -66,8 +90,9 @@ export async function fetchQuickNote(
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
   }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
+  const trimmedToken = token?.trim()
+  if (trimmedToken) {
+    headers.Authorization = `Bearer ${trimmedToken}`
   }
 
   const response = await fetch(`https://api.github.com/gists/${gistId}`, {
@@ -76,12 +101,12 @@ export async function fetchQuickNote(
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch note: ${response.statusText}`)
+    throw new Error(await formatGistError('Failed to fetch note', response))
   }
 
   const data = await response.json()
   const fileObj = data.files?.[filename]
-  if (!fileObj) {
+  if (!fileObj || fileObj.content === ' ') {
     return ''
   }
   return fileObj.content || ''
@@ -93,7 +118,8 @@ export async function saveQuickNote(
   gistId = QUICK_NOTE_GIST_ID,
   filename = QUICK_NOTE_FILENAME,
 ): Promise<void> {
-  if (!token) {
+  const trimmedToken = token.trim()
+  if (!trimmedToken) {
     throw new Error('Gist token is required to save notes.')
   }
 
@@ -103,19 +129,19 @@ export async function saveQuickNote(
       'Content-Type': 'application/json',
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${trimmedToken}`,
     },
     body: JSON.stringify({
       description: 'Quick Notes',
       files: {
         [filename]: {
-          content: content || ' ',
+          content: content === '' ? ' ' : content,
         },
       },
     }),
   })
 
   if (!response.ok) {
-    throw new Error(`Failed to save note: ${response.statusText}`)
+    throw new Error(await formatGistError('Failed to save note', response))
   }
 }

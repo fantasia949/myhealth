@@ -3,11 +3,63 @@
 @theme {
   --color-dark-bg: #111111;
   --color-dark-table-header: #2c2c2c80;
+  --color-dark-table-header-solid: #242424;
   --color-dark-table-row: #22222280;
+  --color-dark-table-row-solid: #1a1a1a;
   --color-dark-text: #f0f0f0;
   --color-dark-accent: #3a3a3a80;
   --color-dark-accent-solid: #3a3a3a;
+  --color-accent: #2563eb;
   --font-inter: 'Inter', sans-serif;
+  --animate-fade-in: fadeIn 0.2s ease-out forwards;
+  --animate-fade-in-out: fadeInOut 2s ease-in-out forwards;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeInOut {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  15%,
+  85% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-fade-in-out {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility mask-fade-right {
+  -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+  mask-image: linear-gradient(to right, black 85%, transparent 100%);
 }
 
 :root {
@@ -28,15 +80,16 @@ body {
   z-index: 1;
 }
 
-.v-bad {
-  background-color: color-mix(in srgb, var(--color-red-500) 40%, transparent);
-}
-
 .is-latest {
   background-color: #000e;
 }
 .is-latest:nth-child(even) {
   background-color: #0007;
+}
+
+.v-bad,
+.is-latest.v-bad {
+  background-color: color-mix(in srgb, var(--color-red-500) 40%, transparent);
 }
 
 /* Hide default search clear button */

@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,19 +10,19 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '32.9', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.3', '%'],
     ['Độ phân bố HC (RDW-SD)', '45.4', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '123', 'G/'],
+    ['Số lượng tiểu cầu (PLT)', '123', 'G/L'],
     ['Thể tích trung bình TC (MPV)', '11.8', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.145', ''],
     ['Số lượng tiểu cầu có KT lớn', '46', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '37.0', '%'],
     ['Độ phân bố TC (PDW)', '16.6', ''],
-    ['Số lượng bạch cầu (WBC)', '3.32', 'G/'],
+    ['Số lượng bạch cầu (WBC)', '3.32', 'G/L'],
     ['Tỷ lệ % bạch cầu trung tính', '50.6', '%'],
     ['Tỷ lệ % bạch cầu Lympho', '43.4', ''],
     ['Tỷ lệ % bạch cầu Mono', '5.9', '%'],
     ['Tỷ lệ % bạch cầu ái toan', '0.0', ''],
     ['Tỷ lệ % bạch cầu ái kiềm', '0.1', '%'],
-    ['Số lượng bạch cầu trung tính', '1.68', 'G/'],
+    ['Số lượng bạch cầu trung tính', '1.68', 'G/L'],
     ['Số lượng bạch cầu Lympho', '1.44', 'G/L'],
     ['Số lượng bạch cầu Mono', '0.20', 'G/L'],
     ['Số lượng bạch cầu ái toan', '0.00', 'Giga/L'],
@@ -87,4 +88,4 @@ export default {
     'no gymnema-sylvestre is still good',
   ],
   plan: ['+DHEA', '+taurine', '+tongkat-ali'],
-}
+} satisfies RawEntry

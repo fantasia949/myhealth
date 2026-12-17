@@ -19,7 +19,6 @@ const nameMapper: Record<string, string> = {
   'Số lượng bạch cầu (WBC)': 'WBC',
   'Số lượng tiểu cầu (PLT)': 'PLT',
   'Độ phân bố HC (RDW-SD)': 'RDW-SD',
-  'eGFR (Mức lọc cầu thận)': 'eGFR',
   'IGF-1 miễn dịch': 'IGF-1',
   'BUN (Blood Urea Nitrogen)': 'BUN',
   'Homocysteine total': 'Homocysteine',
@@ -48,12 +47,15 @@ const nameMapper: Record<string, string> = {
   'Ketone/Máu': 'Ketone',
   'Định lượng Cortisol máu': 'Cortisol',
   'Khả năng gắn sắt toàn phần': 'TIBC',
-  'SL tiểu cầu KT lớn': 'P-LCC',
   'Tỉ lệ tiểu cầu có KT lớn': 'P-LCR',
-  'Tỉ lệ Prothrombin': 'Prothrombin',
+  'Tỷ lệ Prothrombin': 'Prothrombin',
   'Estradiol (E2)': 'Estradiol',
 }
 
+export function normalizeBiomarkerName(name: string): string {
+  return nameMapper[name] || name
+}
+
 export default ([name, values, unit, extra]: Entry): Entry => {
-  return [nameMapper[name] || name, values, unit, extra]
+  return [normalizeBiomarkerName(name), values, unit, extra]
 }

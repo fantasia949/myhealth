@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default [
   {
@@ -68,7 +69,7 @@ export default [
       ['Triglyceride', '0.57', 'mmol/L'],
       ['Cholesterol', '3.68', 'mmol/L'],
       ['Magnesium', '0.92', 'mmol/L'],
-      ['CRP-hs', '0.810', '≤ 3 mg/L '],
+      ['CRP-hs', '0.810', 'mg/L'],
       ['Homocysteine total', '9.53', 'µmol/L'],
       ['BUN (Blood Urea Nitrogen)', '7.65', 'mg/dL'],
       ['Insulin', '3.40', 'µU/mL'],
@@ -173,7 +174,7 @@ export default [
       ['Homocysteine total', '5.89', 'µmol/L'],
       ['Vitamin D Total', '51.30', 'ng/ml'],
       ['Insulin', '3.67', 'µU/mL'],
-      ['IGF-1 miễn dịch', '158.7', ' ng/ml'],
+      ['IGF-1 miễn dịch', '158.7', 'ng/ml'],
       ['T3', '1.01', 'nmol/L'],
       ['Testosterone', '21.57', 'nmol/L'],
     ],
@@ -373,7 +374,7 @@ export default [
       ['Thể tích khối tiểu cầu (PCT)', '0.140', '%'],
       ['Số lượng tiểu cầu có KT lớn', '72.9', 'G/L'],
       ['Tỉ lệ tiểu cầu có KT lớn', '49.7', '%'],
-      ['Độ phân bố TC (PDW)', '18.5', '&'],
+      ['Độ phân bố TC (PDW)', '18.5', '%'],
       ['Số lượng bạch cầu (WBC)', '4.86', 'G/L'],
       ['Tỷ lệ % bạch cầu trung tính', '43.56', '%'],
       ['Tỷ lệ % bạch cầu Lympho', '46.37', '%'],
@@ -476,7 +477,7 @@ export default [
       ['Cholesterol', '4.38', 'mmol/L'],
       ['HDL-Cholesterol', '1.55', 'mmol/L'],
       ['LDL-Cholesterol', '2.59', 'mmol/L'],
-      ['Sắt huyết thanh', '35.69 ', 'µmol/L'],
+      ['Sắt huyết thanh', '35.69', 'µmol/L'],
       ['Natri máu', '139.00', 'mmol/L'],
       ['Kali máu', '4.20', 'mmol/L'],
       ['Clo máu', '106.30', 'mmol/L'],
@@ -489,7 +490,7 @@ export default [
       ['T4', '79.12', 'nmol/L'],
       ['TSH', '2.54', 'µU/mL'],
       ['Testosterone', '21.67', 'nmol/L'],
-      ['Pheno age', '18.64', {}],
+      ['Pheno age', '18.64', null],
     ],
     notes: <UpdateNote[]>['-aspirin', '+acetic', '+milk-thistle', '+cardio', '+taurine'],
     time: '231016',
@@ -553,7 +554,7 @@ export default [
       ['Homocysteine total', '6.20', 'µmol/L'],
       ['TSH', '2.99', 'µU/mL'],
       ['Testosterone', '22.70', 'nmol/L'],
-      ['Pheno age', '19.03', {}],
+      ['Pheno age', '19.03', null],
       ['Weight', 70.4],
     ],
     notes: <UpdateNote[]>[
@@ -617,7 +618,7 @@ export default [
       ['CRP-hs', '0.550', 'mg/L'],
       ['Ferritin', '170.5', 'ng/mL'],
       ['Insulin', '7.61', 'µU/mL'],
-      ['Pheno age', '18.47', {}],
+      ['Pheno age', '18.47', null],
       ['Weight', 70.4],
     ],
     notes: <UpdateNote[]>['+melatonin', '+incarin', '+egg', '+casein', '-niacin'],
@@ -679,7 +680,7 @@ export default [
       ['FT4', '20.08', 'pmol/L'],
       ['Testosterone', '24.98', 'nmol/L'],
       ['Cortisol', '355.0', 'nmol/L'],
-      ['Pheno age', '20.18', {}],
+      ['Pheno age', '20.18', null],
       ['Weight', 70.8],
     ],
     notes: <UpdateNote[]>[
@@ -742,7 +743,7 @@ export default [
       ['FT4', '19.31', 'pmol/L'],
       ['Testosterone', '26.64', 'nmol/L'],
       ['Weight', 72],
-      ['Pheno age', '22.53', {}],
+      ['Pheno age', '22.53', null],
     ],
     notes: <UpdateNote[]>['+egg', '-casein', '+niacin', '+red-light', '+vitamin-c'],
     time: '240801',
@@ -803,7 +804,7 @@ export default [
       ['FT4', '21.09', 'pmol/L'],
       ['Testosterone', '20.73', 'nmol/L'],
       ['Weight', 72],
-      ['Pheno age', '19.82', {}],
+      ['Pheno age', '19.82', null],
     ],
     notes: <UpdateNote[]>[
       '+egg',
@@ -875,7 +876,7 @@ export default [
       ['Testosterone', '20.49', 'nmol/L'],
       ['Cortisol', '316.0', 'nmol/L'],
       ['Weight', 73],
-      ['Pheno age', '19.23', {}],
+      ['Pheno age', '19.23', null],
     ],
     notes: <UpdateNote[]>[
       '+melatonin',
@@ -953,7 +954,7 @@ export default [
       ['Cortisol', '423.6', 'nmol/L'],
       ['Đồng', '33.73', 'μg/dL'],
       ['Weight', 72.8],
-      ['Pheno age', '22.73', {}],
+      ['Pheno age', '22.73', null],
     ],
     notes: <UpdateNote[]>[
       '+astragalus',
@@ -1381,7 +1382,7 @@ export default [
   {
     entries: [
       ['Weight', 71.8],
-      ['T/L'],
+      ['Số lượng hồng cầu (RBC)', '4.90', 'T/L'],
       ['Lượng huyết sắc tố (Hb)', '14.5', 'g/dL'],
       ['Thể tích khối hồng cầu (HCT)', '43.0', '%'],
       ['Thể tích trung bình HC (MCV)', '88', 'fL'],
@@ -1421,8 +1422,8 @@ export default [
       ['HDL-Cholesterol', '1.56', 'mmol/L'],
       ['LDL-Cholesterol', '3.21', 'mmol/L'],
       ['Alkaline Phosphatase', '51.81', 'U/L'],
-      ['eGFR', '120', 'ml/phút/1.73m²'],
-      ['eGFR', '114', 'ml/phút/1.73m²'],
+      ['eGFR-Cystatinc-c', '120', 'ml/phút/1.73m²'],
+      ['eGFR (Creatinin-Cystatin C máu)', '114', 'ml/phút/1.73m²'],
       ['IgM', '91.55', 'mg/dL'],
       ['CRP-hs', '0.64', 'mg/L'],
       ['eGFR', '99', 'ml/phút/1.73m2'],
@@ -1450,4 +1451,4 @@ export default [
     target: ['lower creatinin, ferritin, hscrp, hba1c, triglyceride, liver enzymes'],
     time: '250812',
   },
-]
+] satisfies RawEntry[]

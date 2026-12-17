@@ -2,13 +2,12 @@ import React, { Fragment } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon, ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
-import { rankedDataMapAtom } from '../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../atom/correlationAtom'
-import { calculateSpearmanRanked, calculatePearson } from '../../processors/stats'
+import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../processors/stats'
 import { BioMarker } from '../../types/biomarker'
 
 interface PValueProps {
@@ -17,69 +16,54 @@ interface PValueProps {
 }
 
 export default React.memo(({ comparedSourceTarget, onClose }: PValueProps) => {
-  const [isCopied, setIsCopied] = React.useState(false)
-  const rankedDataMap = useAtomValue(rankedDataMapAtom)
+  const [copiedFor, setCopiedFor] = React.useState<BioMarker[] | null>(null)
+  const isCopied = !!comparedSourceTarget && copiedFor === comparedSourceTarget
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
 
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
   const text: [string, string] | undefined = React.useMemo(() => {
-    if (!Array.isArray(comparedSourceTarget)) {
+    if (!Array.isArray(comparedSourceTarget) || comparedSourceTarget.length < 2) {
       return
     }
     const [source, target] = comparedSourceTarget
+    const sourceValues = source[1]
+    const targetValues = target[1]
 
-    if (method === 'pearson') {
-      const sourceValues = source[1]
-      const targetValues = target[1]
+    const len = Math.min(sourceValues.length, targetValues.length)
+    const x = new Float64Array(len)
+    const y = new Float64Array(len)
+    let count = 0
 
-      // Optimization: Pre-allocate typed arrays and use a standard loop.
-      // Array.forEach, array.push, and array.map inside React.useMemo create substantial
-      // object allocation and garbage collection overhead in hot mathematical paths.
-      // Replacing this with Float64Array and a single loop reduces execution time by ~2.6x.
-      const len = sourceValues.length
-      const x = new Float64Array(len)
-      const y = new Float64Array(len)
-      let count = 0
+    for (let i = 0; i < len; i++) {
+      const vNum = parseFiniteNumber(sourceValues[i])
+      const tNum = parseFiniteNumber(targetValues[i])
 
-      for (let i = 0; i < len; i++) {
-        const v = sourceValues[i]
-        const t = targetValues[i]
-
-        if (v !== null && t !== null) {
-          const vNum = Number(v)
-          const tNum = Number(t)
-
-          if (!isNaN(vNum) && !isNaN(tNum)) {
-            x[count] = vNum
-            y[count] = tNum
-            count++
-          }
-        }
+      if (!Number.isNaN(vNum) && !Number.isNaN(tNum)) {
+        x[count] = vNum
+        y[count] = tNum
+        count++
       }
-
-      if (count < 4) return undefined
-
-      const result = calculatePearson(x.subarray(0, count), y.subarray(0, count), {
-        alpha,
-        alternative,
-      })
-      return [result.print(), JSON.stringify(result, null, '\t')]
-    } else {
-      const sourceRanks = rankedDataMap.get(source[0])
-      const targetRanks = rankedDataMap.get(target[0])
-
-      if (!sourceRanks || !targetRanks) {
-        return
-      }
-
-      const result = calculateSpearmanRanked(sourceRanks, targetRanks, {
-        alpha,
-        alternative,
-      })
-      return [result.print(), JSON.stringify(result, null, '\t')]
     }
-  }, [comparedSourceTarget, alpha, alternative, rankedDataMap, method])
+
+    if (count < 4) return undefined
+
+    const xSlice = x.subarray(0, count)
+    const ySlice = y.subarray(0, count)
+    const result =
+      method === 'pearson'
+        ? calculatePearson(xSlice, ySlice, { alpha, alternative })
+        : calculateSpearman(xSlice, ySlice, { alpha, alternative })
+
+    return [result.print(), JSON.stringify(result, null, '\t')]
+  }, [comparedSourceTarget, alpha, alternative, method])
 
   return (
     <Transition appear show={!!comparedSourceTarget} as={Fragment}>
@@ -162,9 +146,14 @@ export default React.memo(({ comparedSourceTarget, onClose }: PValueProps) => {
                         if (comparedSourceTarget) {
                           prefix = `${comparedSourceTarget[0][0]} vs ${comparedSourceTarget[1][0]}\n\n`
                         }
-                        navigator.clipboard.writeText(prefix + contentToCopy)
-                        setIsCopied(true)
-                        setTimeout(() => setIsCopied(false), 2000)
+                        navigator.clipboard
+                          .writeText(prefix + contentToCopy)
+                          .then(() => {
+                            setCopiedFor(comparedSourceTarget)
+                            if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                            copyTimerRef.current = setTimeout(() => setCopiedFor(null), 2000)
+                          })
+                          .catch((err) => console.error('Failed to copy to clipboard:', err))
                       }}
                       className={`px-4 py-2 border rounded flex items-center justify-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-w-[160px] ${
                         isCopied

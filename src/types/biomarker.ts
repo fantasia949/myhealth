@@ -10,16 +10,19 @@ export type RawEntry = {
   notes?: Array<string>
   review?: Array<string>
   plan?: Array<string>
+  target?: Array<string>
+  time?: string
 }
 
 interface BioMarkerExtra {
   tag: string[]
   inferred?: boolean
+  inferredIndices?: boolean[]
   originValues?: (string | number | null)[]
   hasOrigin?: boolean
   range?: string
   description?: string
-  isNotOptimal: (value: number) => boolean
+  isNotOptimal: (value: string | number | undefined) => boolean
   getSamples: (num: number, count?: number) => string[]
   originUnit?: string
   normalizedTitle?: string

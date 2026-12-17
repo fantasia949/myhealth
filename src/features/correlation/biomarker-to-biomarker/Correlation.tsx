@@ -2,13 +2,13 @@ import React, { Fragment } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon, ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/outline'
 import { useAtom, useAtomValue } from 'jotai'
-import { dataMapAtom, rankedDataMapAtom, nonInferredDataAtom } from '../../../atom/dataAtom'
+import { dataMapAtom, nonInferredDataAtom } from '../../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculateSpearmanRanked, calculatePearson } from '../../../processors/stats'
+import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
 import { CorrelationProps } from '../types'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 
@@ -22,12 +22,20 @@ import LocalCorrelationBrushLine from './LocalCorrelationBrushLine'
 export default React.memo(({ target, onClose }: CorrelationProps) => {
   const data = useAtomValue(nonInferredDataAtom)
   const dataMap = useAtomValue(dataMapAtom) // Access full data for source lookup
-  const rankedDataMap = useAtomValue(rankedDataMapAtom)
   const [alpha, setAlpha] = useAtom(correlationAlphaAtom)
   const [alternative, setAlternative] = useAtom(correlationAlternativeAtom)
   const [method, setMethod] = useAtom(correlationMethodAtom)
-  const [isCopied, setIsCopied] = React.useState(false)
-  const [activeTab, setActiveTab] = React.useState<
+  const [copiedTarget, setCopiedTarget] = React.useState<string | null>(null)
+  const isCopied = !!target && copiedTarget === target
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  type CorrelationTab =
     | 'chart'
     | 'significance'
     | 'table'
@@ -35,7 +43,19 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     | 'time-window'
     | 'directional'
     | 'directional-polar'
-  >('chart')
+
+  const [tabState, setTabState] = React.useState<{
+    target: string | null
+    tab: CorrelationTab
+  }>({
+    target: null,
+    tab: 'chart',
+  })
+  const activeTab: CorrelationTab = tabState.target === target ? tabState.tab : 'chart'
+  const setActiveTab = React.useCallback(
+    (tab: CorrelationTab) => setTabState({ target: target ?? null, tab }),
+    [target],
+  )
 
   const entries = React.useMemo(() => {
     if (!Array.isArray(data) || !target) {
@@ -44,100 +64,59 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
 
     const entries: [string, number, number, number][] = []
 
-    // Helper to get raw numeric values for Pearson from FULL DATA
-    const getValues = (name: string) => {
-      const entry = dataMap.get(name)
-      return entry ? entry[1] : null
+    const sourceValues = dataMap.get(target)?.[1]
+    if (!sourceValues) return
+
+    const options = { alpha, alternative }
+
+    const len = sourceValues.length
+    const parsedSource = new Float64Array(len)
+    const validIndicesArray = new Int32Array(len)
+    let validCount = 0
+
+    for (let i = 0; i < len; i++) {
+      const vNum = parseFiniteNumber(sourceValues[i])
+      if (!Number.isNaN(vNum)) {
+        parsedSource[i] = vNum
+        validIndicesArray[validCount++] = i
+      }
     }
 
-    if (method === 'pearson') {
-      const sourceValues = getValues(target)
-      if (!sourceValues) return
+    const validIndices = validIndicesArray.subarray(0, validCount)
+    const x = new Float64Array(validCount)
+    const y = new Float64Array(validCount)
 
-      // ⚡ Bolt Optimization: Hoist options object outside the loop to avoid recreating it
-      // on every iteration. This reduces memory allocations and garbage collection overhead
-      // during hundreds of cross-correlation calculations.
-      const options = { alpha, alternative }
+    // Iterate over filtered data (non-inferred) as targets
+    for (const item of data) {
+      if (item[0] === target || CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])) continue
+      const targetValues = item[1]
 
-      // Optimization: Hoist invariant calculations for the source biomarker outside the target loop.
-      // Pre-parse the source values and record valid indices to avoid O(N * M) parsing and null checks.
-      const len = sourceValues.length
-      const parsedSource = new Float64Array(len)
-      const validIndicesArray = new Int32Array(len)
-      let validCount = 0
-
-      for (let i = 0; i < len; i++) {
-        const v = sourceValues[i]
-        if (v !== null) {
-          const vNum = Number(v)
-          if (!isNaN(vNum)) {
-            parsedSource[i] = vNum
-            validIndicesArray[validCount++] = i
-          }
+      let count = 0
+      for (let j = 0; j < validCount; j++) {
+        const i = validIndices[j]
+        const tNum = parseFiniteNumber(targetValues[i])
+        if (!Number.isNaN(tNum)) {
+          x[count] = parsedSource[i]
+          y[count] = tNum
+          count++
         }
       }
 
-      // Optimization: Pre-allocate Float64Arrays for pairwise values and reuse them
-      // across targets to avoid the overhead of `[]` array allocations and `push()` inside the loop.
-      const maxLen = validCount
-      const validIndices = validIndicesArray.subarray(0, validCount)
-      const x = new Float64Array(maxLen)
-      const y = new Float64Array(maxLen)
+      if (count < 4) continue
 
-      // Iterate over filtered data (non-inferred) as targets
-      for (const item of data) {
-        if (item[0] === target || CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])) continue
-        const targetValues = item[1]
-
-        // Pairwise deletion for Pearson
-        let count = 0
-
-        // Only iterate over indices where the source biomarker has a valid numeric value
-        for (let j = 0; j < maxLen; j++) {
-          const i = validIndices[j]
-          const t = targetValues[i]
-
-          if (t !== null) {
-            const tNum = Number(t)
-            if (!isNaN(tNum)) {
-              x[count] = parsedSource[i]
-              y[count] = tNum
-              count++
-            }
-          }
-        }
-
-        if (count < 4) continue
-
-        const result = calculatePearson(x.subarray(0, count), y.subarray(0, count), options)
-        entries.push([item[0], result.statistic, result.pValue, result.pcorr])
-      }
-    } else {
-      // Spearman (existing optimization)
-      const sourceRanks = rankedDataMap.get(target)
-      if (!sourceRanks) return
-
-      // ⚡ Bolt Optimization: Hoist options object outside the loop to avoid recreating it
-      // on every iteration. This reduces memory allocations and garbage collection overhead.
-      const options = { alpha, alternative }
-
-      for (const item of data) {
-        if (item[0] === target || CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])) {
-          continue
-        }
-
-        const targetRanks = rankedDataMap.get(item[0])
-        if (!targetRanks) continue
-
-        const result = calculateSpearmanRanked(sourceRanks, targetRanks, options)
-        entries.push([item[0], result.statistic, result.pValue, result.pcorr])
-      }
+      const xSlice = x.subarray(0, count)
+      const ySlice = y.subarray(0, count)
+      const result =
+        method === 'pearson'
+          ? calculatePearson(xSlice, ySlice, options)
+          : calculateSpearman(xSlice, ySlice, options)
+      entries.push([item[0], result.statistic, result.pValue, result.pcorr])
     }
 
     entries.sort((a, b) => a[2] - b[2])
 
     return entries
-  }, [data, dataMap, target, alpha, alternative, rankedDataMap, method])
+  }, [data, dataMap, target, alpha, alternative, method])
 
   const significantEntries = React.useMemo(() => {
     if (!entries) return []
@@ -212,9 +191,19 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                                       `${entry[0]}\t${entry[2].toFixed(6)}\t${entry[3].toFixed(4)}`,
                                   )
                                   .join('\n')
-                                navigator.clipboard.writeText(header + rows)
-                                setIsCopied(true)
-                                setTimeout(() => setIsCopied(false), 2000)
+                                navigator.clipboard
+                                  .writeText(header + rows)
+                                  .then(() => {
+                                    setCopiedTarget(target ?? null)
+                                    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                                    copyTimerRef.current = setTimeout(
+                                      () => setCopiedTarget(null),
+                                      2000,
+                                    )
+                                  })
+                                  .catch((err) =>
+                                    console.error('Failed to copy to clipboard:', err),
+                                  )
                               }}
                               className={`px-2 py-1 border text-xs rounded flex items-center justify-center gap-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-w-[70px] ${
                                 isCopied
@@ -320,11 +309,11 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         </div>
                       </div>
 
-                      <div className="flex space-x-1 rounded-xl bg-gray-800/50 p-1 mb-4">
+                      <div className="flex flex-wrap gap-1 rounded-xl bg-gray-800/50 p-1 mb-4">
                         <button
                           type="button"
                           aria-pressed={activeTab === 'chart'}
-                          className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'chart'
                               ? 'bg-blue-600/80 text-white shadow'
                               : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -336,7 +325,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         <button
                           type="button"
                           aria-pressed={activeTab === 'significance'}
-                          className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'significance'
                               ? 'bg-blue-600/80 text-white shadow'
                               : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -348,7 +337,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         <button
                           type="button"
                           aria-pressed={activeTab === 'table'}
-                          className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'table'
                               ? 'bg-blue-600/80 text-white shadow'
                               : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -361,7 +350,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                           <button
                             type="button"
                             aria-pressed={activeTab === 'directional'}
-                            className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                            className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                               activeTab === 'directional'
                                 ? 'bg-blue-600/80 text-white shadow'
                                 : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -374,7 +363,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         <button
                           type="button"
                           aria-pressed={activeTab === 'prioritization'}
-                          className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'prioritization'
                               ? 'bg-blue-600/80 text-white shadow'
                               : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -386,7 +375,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         <button
                           type="button"
                           aria-pressed={activeTab === 'time-window'}
-                          className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'time-window'
                               ? 'bg-blue-600/80 text-white shadow'
                               : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -399,7 +388,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                           <button
                             type="button"
                             aria-pressed={activeTab === 'directional-polar'}
-                            className={`w-full rounded-lg py-2.5 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                            className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                               activeTab === 'directional-polar'
                                 ? 'bg-blue-600/80 text-white shadow'
                                 : 'text-gray-400 hover:bg-white/10 hover:text-white'
@@ -411,42 +400,50 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         )}
                       </div>
 
-                      {activeTab === 'directional' &&
-                        alternative !== 'two-sided' &&
-                        significantEntries.length > 0 && (
-                          <div className="mb-8">
-                            <DirectionalCorrelationScatter
-                              target={target!}
-                              correlations={directionalCorrelations}
-                              alternative={alternative}
-                            />
-                          </div>
-                        )}
-
-                      {activeTab === 'directional-polar' &&
-                        alternative !== 'two-sided' &&
-                        significantEntries.length > 0 && (
-                          <div className="mb-8">
-                            <CorrelationPolarScatter
-                              target={target!}
-                              correlations={directionalCorrelations}
-                              alpha={alpha}
-                            />
-                          </div>
-                        )}
-
-                      {activeTab === 'chart' && significantEntries.length > 0 && (
+                      {activeTab === 'directional' && alternative !== 'two-sided' && (
                         <div className="mb-8">
-                          <FocusedCorrelationChart
-                            correlations={significantEntries}
+                          <DirectionalCorrelationScatter
+                            target={target!}
+                            correlations={directionalCorrelations}
+                            alternative={alternative}
+                          />
+                        </div>
+                      )}
+
+                      {activeTab === 'directional-polar' && alternative !== 'two-sided' && (
+                        <div className="mb-8">
+                          <CorrelationPolarScatter
+                            target={target!}
+                            correlations={directionalCorrelations}
                             alpha={alpha}
                           />
                         </div>
                       )}
 
-                      {activeTab === 'significance' && entries && entries.length > 0 && (
+                      {activeTab === 'chart' && (
                         <div className="mb-8">
-                          <CorrelationVolcanoPlot correlations={entries} alpha={alpha} />
+                          {significantEntries.length > 0 ? (
+                            <FocusedCorrelationChart
+                              correlations={significantEntries}
+                              alpha={alpha}
+                            />
+                          ) : (
+                            <div className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400">
+                              No significant correlations found for the selected criteria.
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {activeTab === 'significance' && (
+                        <div className="mb-8">
+                          {entries && entries.length > 0 ? (
+                            <CorrelationVolcanoPlot correlations={entries} alpha={alpha} />
+                          ) : (
+                            <div className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400">
+                              Not enough overlapping data points to plot correlations.
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -458,7 +455,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
 
                       {activeTab === 'time-window' && (
                         <div className="mb-8">
-                          {target && <LocalCorrelationBrushLine target={target} />}
+                          {target && <LocalCorrelationBrushLine key={target} target={target} />}
                         </div>
                       )}
 

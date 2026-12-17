@@ -3,18 +3,27 @@ import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon, ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom, dataMapAtom } from '../../../atom/dataAtom'
-
-import { rankData, calculatePearson } from '../../../processors/stats'
+import { correlationAlternativeAtom } from '../../../atom/correlationAtom'
+import { rankData, calculatePearson, parseFiniteNumber } from '../../../processors/stats'
 import { SupplementCorrelationProps, CorrelationResult } from '../types'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 import SupplementCorrelationGraph from './SupplementCorrelationGraph'
 
 const SupplementCorrelation = React.memo(
   ({ supplementName, onClose }: SupplementCorrelationProps) => {
-    const [isCopied, setIsCopied] = React.useState(false)
+    const [copiedFor, setCopiedFor] = React.useState<string | null>(null)
+    const isCopied = !!supplementName && copiedFor === supplementName
+    const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
     const noteValues = useAtomValue(noteValuesAtom)
     const dataMap = useAtomValue(dataMapAtom)
     const alpha = 0.05
+    const alternative = useAtomValue(correlationAlternativeAtom)
+
+    React.useEffect(() => {
+      return () => {
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      }
+    }, [])
 
     const correlations = useMemo(() => {
       if (!supplementName) return []
@@ -22,13 +31,11 @@ const SupplementCorrelation = React.memo(
       // 1. First, build the boolean array for this specific supplement across all dates
       const maxLen = noteValues.length
       const suppVector = new Int8Array(maxLen)
-      let suppFrequency = 0
 
       for (let i = 0; i < maxLen; i++) {
         const note = noteValues[i]
         if (note?.supps?.includes(supplementName)) {
           suppVector[i] = 1
-          suppFrequency++
         }
       }
 
@@ -50,13 +57,9 @@ const SupplementCorrelation = React.memo(
 
       // ⚡ Bolt Optimization: Hoist options object outside the loop to avoid recreating it
       // on every iteration. This reduces memory allocations and garbage collection overhead.
-      const options = { alpha, alternative: 'two-sided' as const }
+      const options = { alpha, alternative }
 
       // 2. Iterate through all biomarkers
-      // ⚡ Bolt Optimization: Replaced dataMap.forEach with a native for...of loop.
-      // Iterating over Map entries natively avoids creating a new function closure
-      // and its associated environment allocations on every run of this useMemo.
-
       // ⚡ Bolt Optimization: Pre-allocate TypedArrays outside the loop and reuse them
       // via .subarray() to eliminate O(N) array allocations inside the hot correlation loop.
       const sharedValidIndices = new Int32Array(maxLen)
@@ -72,18 +75,15 @@ const SupplementCorrelation = React.memo(
           continue
         }
 
-        // 3. Find valid indices where biomarker has a value
+        // 3. Find valid indices where biomarker has a finite numeric value
         let count = 0
 
         for (let i = 0; i < maxLen; i++) {
-          const val = rawValues[i]
-          if (val !== null && val !== undefined) {
-            const numVal = Number(val)
-            if (!isNaN(numVal)) {
-              sharedFilteredBiomarkerValues[count] = numVal
-              sharedValidIndices[count] = i
-              count++
-            }
+          const numVal = parseFiniteNumber(rawValues[i])
+          if (!Number.isNaN(numVal)) {
+            sharedFilteredBiomarkerValues[count] = numVal
+            sharedValidIndices[count] = i
+            count++
           }
         }
 
@@ -92,9 +92,23 @@ const SupplementCorrelation = React.memo(
         const filteredBiomarkerValues = sharedFilteredBiomarkerValues.subarray(0, count)
         const filteredSuppVector = sharedFilteredSuppVector.subarray(0, count)
 
+        let localSuppFrequency = 0
         for (let k = 0; k < count; k++) {
-          filteredSuppVector[k] = suppVector[sharedValidIndices[k]]
+          const v = suppVector[sharedValidIndices[k]]
+          filteredSuppVector[k] = v
+          if (v === 1) localSuppFrequency++
         }
+
+        // Check variation in biomarker values
+        let hasBiomarkerVariation = false
+        const firstBioVal = filteredBiomarkerValues[0]
+        for (let k = 1; k < count; k++) {
+          if (filteredBiomarkerValues[k] !== firstBioVal) {
+            hasBiomarkerVariation = true
+            break
+          }
+        }
+        if (!hasBiomarkerVariation) continue
 
         // Check variation in filtered supp vector
         let hasLocalVariation = false
@@ -114,28 +128,22 @@ const SupplementCorrelation = React.memo(
         // ⚡ Bolt Optimization: Point-biserial correlation is mathematically equivalent to Pearson
         // correlation on the ranked continuous variable against the unranked binary indicator variable.
         // This bypasses the ranking overhead for the binary vectors completely.
-        // Also avoid double-calling calculatePearson by deriving one-sided p-value from two-sided.
         const result = calculatePearson(rankedBiomarkerValues, filteredSuppVector, options)
-
         const rho = result.pcorr
-
-        if (rho === undefined || isNaN(rho)) continue
-
-        // Derive one-sided p-value equivalent to autoAlternative (rho > 0 ? 'greater' : 'less')
-        const pVal = result.pValue / 2
+        const pVal = result.pValue
 
         if (rho !== undefined && !isNaN(rho) && pVal <= 0.1) {
           results.push({
             name: biomarkerId,
             rho: rho,
             pValue: pVal,
-            count: suppFrequency, // Global frequency of supplement, or could track co-occurrence count
+            count: localSuppFrequency,
           })
         }
       }
 
       return results.sort((a, b) => a.pValue - b.pValue)
-    }, [supplementName, noteValues, dataMap, alpha])
+    }, [supplementName, noteValues, dataMap, alpha, alternative])
 
     const rowElements = React.useMemo(() => {
       const rows = []
@@ -162,8 +170,6 @@ const SupplementCorrelation = React.memo(
       return rows
     }, [correlations])
 
-    if (!supplementName) return null
-
     return (
       <Transition appear show={!!supplementName} as={Fragment}>
         <Dialog as="div" className="relative z-50" onClose={onClose}>
@@ -180,7 +186,7 @@ const SupplementCorrelation = React.memo(
           </Transition.Child>
 
           <div className="fixed inset-0 overflow-y-auto">
-            <div className="flex min-h-full items-center justify-center p-4 text-center sm:p-0">
+            <div className="flex min-h-full items-center justify-end p-0 text-center">
               <Transition.Child
                 as={Fragment}
                 enter="transform transition ease-in-out duration-300 sm:duration-500"
@@ -207,10 +213,14 @@ const SupplementCorrelation = React.memo(
                                   `${item.name}\t${item.count}\t${item.pValue.toFixed(4)}\t${item.rho.toFixed(3)}`,
                               )
                               .join('\n')
-                            navigator.clipboard.writeText(header + rows).then(() => {
-                              setIsCopied(true)
-                              setTimeout(() => setIsCopied(false), 2000)
-                            })
+                            navigator.clipboard
+                              .writeText(header + rows)
+                              .then(() => {
+                                setCopiedFor(supplementName ?? null)
+                                if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                                copyTimerRef.current = setTimeout(() => setCopiedFor(null), 2000)
+                              })
+                              .catch((err) => console.error('Failed to copy to clipboard:', err))
                           }}
                           className="text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
                           title={isCopied ? 'Copied to clipboard' : 'Copy to clipboard'}
@@ -248,10 +258,12 @@ const SupplementCorrelation = React.memo(
                     ) : (
                       <div className="flex flex-col gap-8">
                         <div className="h-[400px] w-full shrink-0 border border-gray-700 rounded bg-[#1a1a1a]">
-                          <SupplementCorrelationGraph
-                            supplementName={supplementName}
-                            correlations={correlations}
-                          />
+                          {supplementName && (
+                            <SupplementCorrelationGraph
+                              supplementName={supplementName}
+                              correlations={correlations}
+                            />
+                          )}
                         </div>
                         <div className="overflow-x-auto">
                           <table className="min-w-full divide-y divide-gray-700">

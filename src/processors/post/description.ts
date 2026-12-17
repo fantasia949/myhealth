@@ -2,7 +2,7 @@ import type { Entry } from '../../types/biomarker'
 
 const description: Record<string, string> = {
   Glucose: 'Glucose blood',
-  'Uric acid': 'Uric acid blood',
+  Uric: 'Uric acid blood',
   Albumin: 'Albumin blood',
   Calcium: 'Calcium blood',
   'Vitamin D Total': 'Vitamin D',
@@ -22,7 +22,7 @@ const description: Record<string, string> = {
   MCV: 'Mean Corpuscular Volume: HCT / RBC',
   MCH: 'Mean Corpuscular Hemoglobin: Hb / RBC',
   MCHC: 'Mean Corpuscular Hemoglobin Concentration: Hb / HCT',
-  RDW: 'Red Blood Cell Distribution: RDW-SD / MCV',
+  'RDW-CV': 'Red Blood Cell Distribution: RDW-SD / MCV',
   PLT: 'Số lượng tiểu cầu',
   MPV: 'Thể tích trung bình TC',
   PCT: 'Thể tích khối tiểu cầu',

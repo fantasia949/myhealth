@@ -5,6 +5,9 @@ import ReactECharts from 'echarts-for-react'
 import type { YAXisComponentOption, ScatterSeriesOption } from 'echarts'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
+import { escapeHtml } from '../../utils/escapeHtml'
+
 interface ScatterChartProps {
   keys: string[]
 }
@@ -43,7 +46,7 @@ const echartsOptions = {
 
       if (!title) return ''
 
-      let tooltipStr = `<strong>${title}</strong>`
+      let tooltipStr = `<strong>${escapeHtml(title)}</strong>`
       let hasValidValues = false
 
       for (let i = 0; i < pArray.length; i++) {
@@ -59,11 +62,8 @@ const echartsOptions = {
           val !== 'NaN' &&
           !Number.isNaN(val)
         ) {
-          let unitStr = ''
-          if (p.value[2]) {
-            unitStr = ` ${p.value[2]}`
-          }
-          tooltipStr += `<br/>${p.marker} ${p.seriesName}: <strong>${val}${unitStr}</strong>`
+          const unitStr = p.value[2] ? ` ${escapeHtml(p.value[2])}` : ''
+          tooltipStr += `<br/>${p.marker} ${escapeHtml(p.seriesName)}: <strong>${escapeHtml(val)}${unitStr}</strong>`
           hasValidValues = true
         }
       }
@@ -72,16 +72,25 @@ const echartsOptions = {
     },
   },
   legend: {
+    type: 'scroll' as const,
     data: [] as string[],
+    textStyle: {
+      color: '#ccc',
+    },
   },
   grid: {
-    right: 40,
-    left: 120,
+    top: 48,
+    right: 60,
+    left: 60,
   },
 }
 
 export default memo(({ keys }: ScatterChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
+
+  const leftAxesCount = Math.ceil(keys.length / 2)
+  const rightAxesCount = Math.floor(keys.length / 2)
+  const axisStep = keys.length > 4 ? 56 : 80
 
   const yAxes: YAXisComponentOption[] = useMemo(() => {
     const numKeys = keys.length
@@ -89,7 +98,7 @@ export default memo(({ keys }: ScatterChartProps) => {
     for (let index = 0; index < numKeys; index++) {
       const key = keys[index]
       const isEven = index % 2 === 0
-      const sideOffset = Math.floor(index / 2) * 100
+      const sideOffset = Math.floor(index / 2) * axisStep
 
       result.push({
         type: 'value',
@@ -98,7 +107,7 @@ export default memo(({ keys }: ScatterChartProps) => {
         offset: sideOffset,
         nameLocation: 'middle',
         nameRotate: isEven ? 90 : -90,
-        nameGap: 60,
+        nameGap: 45,
         axisLine: {
           show: true,
           lineStyle: {
@@ -116,7 +125,7 @@ export default memo(({ keys }: ScatterChartProps) => {
       })
     }
     return result
-  }, [keys])
+  }, [keys, axisStep])
 
   const chartData: ScatterSeriesOption[] = useMemo(() => {
     // Optimization: Replace chained Array.map() with a classic for-loop and dense array.
@@ -144,8 +153,8 @@ export default memo(({ keys }: ScatterChartProps) => {
       const numLabels = labels.length
       // Assuming labels length matches values length
       for (let i = 0; i < numLabels; i++) {
-        const val = values[i]
-        if (val !== null && val !== undefined && !Number.isNaN(val as number)) {
+        const val = parseFiniteNumber(values[i])
+        if (!Number.isNaN(val)) {
           validData.push([formattedLabels[i], val, unit])
         }
       }
@@ -177,11 +186,12 @@ export default memo(({ keys }: ScatterChartProps) => {
         data: keys,
       },
       grid: {
-        left: Math.max((Math.ceil(keys.length / 2) - 1) * 100 + 120, 60),
-        right: Math.max((Math.floor(keys.length / 2) - 1) * 100 + 120, 60),
+        top: 48,
+        left: Math.min(Math.max((leftAxesCount - 1) * axisStep + 80, 60), 200),
+        right: Math.min(Math.max((rightAxesCount - 1) * axisStep + 80, 60), 200),
       },
     }),
-    [yAxes, chartData, keys],
+    [yAxes, chartData, keys, leftAxesCount, rightAxesCount, axisStep],
   )
 
   if (keys.length === 0) {

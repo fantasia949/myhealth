@@ -1,7 +1,19 @@
 import React from 'react'
+import { useAtomValue, useAtom } from 'jotai'
 import './index.css'
 import Nav from './layout/Nav'
 import Table from './layout/Table'
+import {
+  getBioMarkersAtom,
+  filterTextAtom,
+  tagAtom,
+  aiKeyAtom,
+  aiModelAtom,
+  gistTokenAtom,
+} from './atom/dataAtom'
+import { BioMarker } from './types/biomarker'
+import { PasswordInput } from './components/ui/PasswordInput'
+import { Spinner } from './components/ui/Spinner'
 
 const DarkVeil = React.lazy(() => import('./components/ui/DarkVeil'))
 const PValue = React.lazy(() => import('./features/analysis/PValue'))
@@ -12,7 +24,6 @@ const SupplementCorrelation = React.lazy(
   () => import('./features/correlation/supplement-biomarkers/SupplementCorrelation'),
 )
 const SystemClustering = React.lazy(() => import('./features/analysis/SystemClustering'))
-import { useAtomValue, useAtom } from 'jotai'
 
 const ScatterChart = React.lazy(() => import('./components/charts/ScatterChart'))
 const CorrelationHeatmap = React.lazy(
@@ -26,18 +37,6 @@ const RankScatterMatrix = React.lazy(() => import('./components/charts/RankScatt
 const LongitudinalRankParallel = React.lazy(
   () => import('./components/charts/LongitudinalRankParallel'),
 )
-
-import {
-  getBioMarkersAtom,
-  filterTextAtom,
-  tagAtom,
-  aiKeyAtom,
-  aiModelAtom,
-  gistTokenAtom,
-} from './atom/dataAtom'
-import { BioMarker } from './types/biomarker'
-import { PasswordInput } from './components/ui/PasswordInput'
-import { Spinner } from './components/ui/Spinner'
 
 export default function App() {
   const [isClusteringOpen, setIsClusteringOpen] = React.useState(false)
@@ -62,9 +61,12 @@ export default function App() {
   const [correlationSupplement, setCorrelationSupplement] = React.useState<string | null>(null)
   const [showAiKey, setShowAiKey] = React.useState(false)
   const [showGistToken, setShowGistToken] = React.useState(false)
-  const [isMatrixViewOpen, setIsMatrixViewOpen] = React.useState(false)
-  const [isNetworkViewOpen, setIsNetworkViewOpen] = React.useState(false)
-  const [isEvolutionViewOpen, setIsEvolutionViewOpen] = React.useState(false)
+  const [activeAnalysisView, setActiveAnalysisView] = React.useState<
+    'none' | 'matrix' | 'network' | 'evolution'
+  >('none')
+  const isMatrixViewOpen = activeAnalysisView === 'matrix'
+  const isNetworkViewOpen = activeAnalysisView === 'network'
+  const isEvolutionViewOpen = activeAnalysisView === 'evolution'
 
   React.useEffect(() => {
     const handler = setTimeout(() => {
@@ -110,14 +112,19 @@ export default function App() {
 
   const onFilterByTag = React.useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
+      const nextTag = e.currentTarget.dataset.tag || null
       React.startTransition(() => {
-        setFilterTag((e.target as HTMLElement).dataset.tag as string)
+        setFilterTag(nextTag)
         setSearchText('')
         setFilterText('')
         setCorrelationKey(null)
         setCorrelationSupplement(null)
         setSelect([])
+        setChartKeys(null)
         setSourceTarget(null)
+        if (nextTag === null) {
+          setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : prev))
+        }
       })
       setShowOrigColumns(false)
     },
@@ -140,6 +147,36 @@ export default function App() {
       newValues = [...values, name]
     } else {
       newValues = values.toSpliced(index, 1)
+    }
+
+    setSelect(newValues)
+
+    setChartKeys((keys) => {
+      if (newValues.length === 0) {
+        return null
+      }
+      if (keys) {
+        return newValues
+      }
+      return keys
+    })
+  }, [])
+
+  const onSelectMany = React.useCallback((names: string[], checked: boolean) => {
+    const prev = selectedRef.current
+    let newValues: string[]
+    if (checked) {
+      const seen = new Set(prev)
+      newValues = [...prev]
+      for (let i = 0; i < names.length; i++) {
+        if (!seen.has(names[i])) {
+          seen.add(names[i])
+          newValues.push(names[i])
+        }
+      }
+    } else {
+      const removeSet = new Set(names)
+      newValues = prev.filter((name) => !removeSet.has(name))
     }
 
     setSelect(newValues)
@@ -229,6 +266,7 @@ export default function App() {
     React.startTransition(() => {
       setFilterTag(null)
       setFilterText('')
+      setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : prev))
     })
   }, [setFilterTag, setFilterText])
 
@@ -253,11 +291,14 @@ export default function App() {
         setIsClusteringOpen(true)
       },
       isMatrixViewOpen,
-      onToggleMatrixView: () => setIsMatrixViewOpen((prev) => !prev),
+      onToggleMatrixView: () =>
+        setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : 'matrix')),
       isNetworkViewOpen,
-      onToggleNetworkView: () => setIsNetworkViewOpen((prev) => !prev),
+      onToggleNetworkView: () =>
+        setActiveAnalysisView((prev) => (prev === 'network' ? 'none' : 'network')),
       isEvolutionViewOpen,
-      onToggleEvolutionView: () => setIsEvolutionViewOpen((prev) => !prev),
+      onToggleEvolutionView: () =>
+        setActiveAnalysisView((prev) => (prev === 'evolution' ? 'none' : 'evolution')),
     }),
     [
       selected,
@@ -276,7 +317,6 @@ export default function App() {
       isMatrixViewOpen,
       isNetworkViewOpen,
       isEvolutionViewOpen,
-      setIsEvolutionViewOpen,
     ],
   )
 
@@ -304,6 +344,7 @@ export default function App() {
       showOrigColumns,
       selected,
       onSelect,
+      onSelectMany,
       showRecords,
       onClearFilters,
       onCorrelation,
@@ -314,6 +355,7 @@ export default function App() {
       showOrigColumns,
       selected,
       onSelect,
+      onSelectMany,
       showRecords,
       onClearFilters,
       onCorrelation,

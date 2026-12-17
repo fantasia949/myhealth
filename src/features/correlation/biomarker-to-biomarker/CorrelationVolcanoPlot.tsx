@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import type { EChartsOption } from 'echarts'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface CorrelationVolcanoPlotProps {
   correlations: Array<[string, number, number, number]> // name, N, pValue, coeff
@@ -12,6 +13,16 @@ const CHART_STYLE = { height: 400, width: '100%' }
 
 export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
   const options = useMemo<EChartsOption>(() => {
+    let maxNonZeroLogP = 0
+    for (let i = 0; i < correlations.length; i++) {
+      const pValue = correlations[i][2]
+      if (pValue > 0) {
+        const logP = -Math.log10(pValue)
+        if (logP > maxNonZeroLogP) maxNonZeroLogP = logP
+      }
+    }
+    const zeroLogPCap = Math.max(10, Math.ceil(maxNonZeroLogP) + 1)
+
     // Optimization: Replace Array.map() with a classic for-loop and dense array push
     // to avoid closure allocation and function call overhead for each element.
     const data = []
@@ -20,7 +31,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
       const name = c[0]
       const pValue = c[2]
       const coeff = c[3]
-      const logPValue = pValue === 0 ? 10 : -Math.log10(pValue) // cap to avoid Infinity if exact 0
+      const logPValue = pValue === 0 ? zeroLogPCap : -Math.log10(pValue)
 
       let color = '#888888' // Default Gray for insignificant
 
@@ -53,7 +64,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
         trigger: 'item',
         formatter: (params: any) => {
           const p = params.data.value
-          return `${p[3]}<br/>Correlation: <strong>${p[0].toFixed(4)}</strong><br/>P-Value: <strong>${p[2].toExponential(2)}</strong>`
+          return `${escapeHtml(p[3])}<br/>Correlation: <strong>${p[0].toFixed(4)}</strong><br/>P-Value: <strong>${p[2].toExponential(2)}</strong>`
         },
       },
       xAxis: {

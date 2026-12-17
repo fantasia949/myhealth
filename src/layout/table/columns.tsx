@@ -36,16 +36,21 @@ function getKeyFromTime(label: string) {
 export const columns: any[] = [
   columnHelper.display({
     id: 'selection',
-    header: ({ table }) => (
-      <input
-        type="checkbox"
-        className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-        checked={table.getIsAllRowsSelected()}
-        onChange={table.getToggleAllRowsSelectedHandler()}
-        aria-label="Select all rows"
-        title="Select all rows"
-      />
-    ),
+    header: ({ table }) => {
+      const meta = table.options.meta as
+        | { allSelected?: boolean; onToggleAll?: () => void }
+        | undefined
+      return (
+        <input
+          type="checkbox"
+          className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+          checked={!!meta?.allSelected}
+          onChange={() => meta?.onToggleAll?.()}
+          aria-label="Select all rows"
+          title="Select all rows"
+        />
+      )
+    },
   }),
   columnHelper.display({
     id: 'expand',
@@ -105,30 +110,33 @@ export const columns: any[] = [
     },
   }),
   columnHelper.accessor('unit', {
-    header: ({ table }) => (
-      <label
-        htmlFor="toggle-origin"
-        className="flex items-center gap-2 cursor-pointer"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span>Unit</span>
-        <div className="flex items-center gap-1.5 ml-1">
-          <input
-            id="toggle-origin"
-            type="checkbox"
-            className="w-3 h-3 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-            aria-label="Toggle origin values"
-            title="Toggle origin values"
-            onChange={(e) => {
-              const meta = table.options.meta as {
-                onOriginValueToggle?: (checked: boolean) => void
-              }
-              meta?.onOriginValueToggle?.(e.target.checked)
-            }}
-          />
-        </div>
-      </label>
-    ),
+    header: ({ table }) => {
+      const meta = table.options.meta as
+        | { showOrigColumns?: boolean; onOriginValueToggle?: (checked: boolean) => void }
+        | undefined
+      return (
+        <label
+          htmlFor="toggle-origin"
+          className="flex items-center gap-2 cursor-pointer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span>Unit</span>
+          <div className="flex items-center gap-1.5 ml-1">
+            <input
+              id="toggle-origin"
+              type="checkbox"
+              className="w-3 h-3 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+              aria-label="Toggle origin values"
+              title="Toggle origin values"
+              checked={!!meta?.showOrigColumns}
+              onChange={(e) => {
+                meta?.onOriginValueToggle?.(e.target.checked)
+              }}
+            />
+          </div>
+        </label>
+      )
+    },
     meta: {
       ref: true,
       className: 'hidden sm:table-cell',

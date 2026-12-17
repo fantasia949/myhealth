@@ -32,3 +32,36 @@ test('Clear All button appears when multiple items are selected and clears selec
   await expect(checkboxes.nth(0)).not.toBeChecked()
   await expect(checkboxes.nth(1)).not.toBeChecked()
 })
+
+test('Select all rows toggles filtered biomarkers and Reset restores null filterTag', async ({
+  page,
+}) => {
+  await page.goto('http://localhost:5173')
+  await expect(page.locator('table')).toBeVisible()
+
+  // Filter by RBC category so Select-All covers a small set cleanly
+  const rbcButton = page.locator('header button[data-tag="1-RBC"]:visible').first()
+  await rbcButton.click()
+
+  const selectAll = page.getByRole('checkbox', { name: 'Select all rows' })
+  await expect(selectAll).toBeVisible()
+  await selectAll.check()
+
+  const rowCheckboxes = page.locator('tbody input[type="checkbox"]')
+  await expect(rowCheckboxes.first()).toBeChecked()
+  await expect(selectAll).toBeChecked()
+
+  // Clicking Select-All again unchecks all rows
+  await selectAll.uncheck()
+  await expect(rowCheckboxes.first()).not.toBeChecked()
+  await expect(selectAll).not.toBeChecked()
+
+  // Clicking Reset clears filterTag back to null so Reset disappears and Matrix is disabled
+  const resetButton = page.locator('header button:visible', { hasText: 'Reset' }).first()
+  await expect(resetButton).toBeVisible()
+  await resetButton.click()
+  await expect(resetButton).not.toBeVisible()
+
+  await page.getByRole('button', { name: 'Analyze' }).click()
+  await expect(page.getByRole('button', { name: 'Correlation Matrix' })).toBeDisabled()
+})

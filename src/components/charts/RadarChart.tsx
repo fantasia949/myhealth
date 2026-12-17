@@ -3,6 +3,9 @@ import ReactECharts from 'echarts-for-react'
 import type { EChartsReactProps } from 'echarts-for-react'
 import type { EChartsOption } from 'echarts'
 import { BioMarker } from '../../types/biomarker'
+import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
+import { escapeHtml } from '../../utils/escapeHtml'
 
 interface RadarChartProps {
   data: BioMarker[]
@@ -31,12 +34,13 @@ export default memo(({ data, tag }: RadarChartProps) => {
       const unit = entry[2]
       const extra = entry[3]
 
-      // Find the latest non-null value
+      // Find the latest finite numeric value
       let latestValue: number | null = null
       let latestIndex = -1
       for (let i = biomarkerValues.length - 1; i >= 0; i--) {
-        if (biomarkerValues[i] !== null && biomarkerValues[i] !== undefined) {
-          latestValue = biomarkerValues[i]
+        const num = parseFiniteNumber(biomarkerValues[i])
+        if (!Number.isNaN(num)) {
+          latestValue = num
           latestIndex = i
           break
         }
@@ -53,14 +57,24 @@ export default memo(({ data, tag }: RadarChartProps) => {
           max = parseFloat(parts[1])
         } else if (rangeStr.startsWith('>=')) {
           min = parseFloat(rangeStr.slice(2))
-          max = Math.max(min * 2, latestValue * 1.5) // Arbitrary max for open-ended range
+          max = Math.max(min * 2, latestValue * 1.5, min + 1)
+        } else if (rangeStr.startsWith('>')) {
+          min = parseFloat(rangeStr.slice(1))
+          max = Math.max(min * 2, latestValue * 1.5, min + 1)
         } else if (rangeStr.startsWith('<=')) {
           max = parseFloat(rangeStr.slice(2))
+        } else if (rangeStr.startsWith('<')) {
+          max = parseFloat(rangeStr.slice(1))
         }
 
-        // Add 20% padding to max so values exactly at max aren't glued to the edge
-        const paddedMax = max + (max - min) * 0.2
-        const paddedMin = Math.max(0, min - (max - min) * 0.2) // Prevent negative minimums if appropriate, but keeping it simple
+        if (Number.isNaN(min) || Number.isNaN(max)) continue
+
+        const span = Math.max(Math.abs(max - min), 1)
+        let paddedMax = Math.max(max + span * 0.2, latestValue)
+        const paddedMin = Math.min(Math.max(0, min - span * 0.2), latestValue)
+        if (paddedMax <= paddedMin) {
+          paddedMax = paddedMin + 1
+        }
 
         indicators.push({
           name: name,
@@ -93,16 +107,16 @@ export default memo(({ data, tag }: RadarChartProps) => {
           color: '#f0f0f0',
         },
         formatter: (params: any) => {
-          // params.value is an array of the values
-          // We need to construct a custom tooltip showing value and range
-          let html = `<strong>${tag} Analysis</strong><br/>`
+          const paramValues = Array.isArray(params?.value) ? params.value : null
+          if (!paramValues) return ''
+          let html = `<strong>${escapeHtml(tag)} Analysis</strong><br/>`
           // Optimization: Replace Array.forEach with a traditional for-loop to eliminate
           // closure creation during tooltip rendering in ECharts.
           for (let idx = 0; idx < indicators.length; idx++) {
             const indicator = indicators[idx]
-            const val = params.value[idx]
-            const color = indicator._isNotOptimal ? '#c23531' : '#BFDAA7'
-            html += `<span style="color:${color}">${indicator.name}</span>: ${val} ${indicator._unit} <span style="color:#888;font-size:12px;">(Range: ${indicator._range})</span><br/>`
+            const val = escapeHtml(paramValues[idx] ?? indicator._actualValue)
+            const color = indicator._isNotOptimal ? CHART_PALETTE[0] : CHART_PALETTE[2]
+            html += `<span style="color:${color}">${escapeHtml(indicator.name)}</span>: ${val} ${escapeHtml(indicator._unit)} <span style="color:#888;font-size:12px;">(Range: ${escapeHtml(indicator._range)})</span><br/>`
           }
           return html
         },
@@ -134,14 +148,14 @@ export default memo(({ data, tag }: RadarChartProps) => {
               value: values,
               name: 'Latest Test',
               areaStyle: {
-                color: 'rgba(84, 112, 198, 0.4)',
+                color: CHART_PALETTE[7] + '66',
               },
               lineStyle: {
-                color: '#5470C6',
+                color: CHART_PALETTE[7],
                 width: 2,
               },
               itemStyle: {
-                color: '#5470C6',
+                color: CHART_PALETTE[7],
               },
             },
           ],

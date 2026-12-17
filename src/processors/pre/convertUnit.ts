@@ -34,7 +34,7 @@ const valueMapper = (
     originValue = value
     value = converter[name](value)
     originUnit = unit
-    unit = 'mg/L'
+    unit = 'mg/dL'
   }
 
   if (unit === 'mmol/L' && name === 'Triglyceride') {
@@ -62,7 +62,7 @@ const valueMapper = (
     originValue = value
     value = converter[name](value)
     originUnit = unit
-    unit = 'μg/dL'
+    unit = 'mg/dL'
   }
 
   if (unit === 'mmol/L' && (name === 'Cholesterol' || name === 'HDL' || name === 'LDL')) {

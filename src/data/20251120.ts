@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -80,4 +81,4 @@ export default {
     'theanine, tmg does not higher liver enzymes',
   ],
   plan: ['+lion-mane', '+turkes'],
-}
+} satisfies RawEntry

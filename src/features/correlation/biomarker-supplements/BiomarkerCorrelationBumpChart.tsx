@@ -1,12 +1,13 @@
 import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
-import { rankedDataMapAtom } from '../../../atom/dataAtom'
+import { dataMapAtom } from '../../../atom/dataAtom'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { formattedLabels } from '../../../data'
 import { CorrelationResult } from '../types'
-import { calculatePearson } from '../../../processors/stats'
+import { calculatePearson, parseFiniteNumber, rankData } from '../../../processors/stats'
 import type { NoteRecord } from '../../../types/notes'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface BumpChartProps {
   targetBiomarker: string
@@ -15,7 +16,7 @@ interface BumpChartProps {
 }
 
 export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartProps) => {
-  const rankedDataMap = useAtomValue(rankedDataMapAtom)
+  const dataMap = useAtomValue(dataMapAtom)
 
   const options = useMemo(() => {
     // Only proceed if we have a target biomarker and correlated supplements
@@ -47,15 +48,18 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
 
     if (topCorrelations.length === 0) return {}
 
-    // ⚡ Bolt Optimization: Pre-allocate target biomarker rank array
-    const targetRanks = rankedDataMap.get(targetBiomarker)
-    if (!targetRanks) return {}
+    const rawValues = dataMap.get(targetBiomarker)?.[1]
+    if (!rawValues) return {}
 
     const validIndices = new Int32Array(formattedLabels.length)
+    const validRawValues = new Float64Array(formattedLabels.length)
     let validCount = 0
     for (let i = 0; i < formattedLabels.length; i++) {
-      if (!Number.isNaN(targetRanks[i])) {
-        validIndices[validCount++] = i
+      const num = parseFiniteNumber(rawValues[i])
+      if (!Number.isNaN(num)) {
+        validIndices[validCount] = i
+        validRawValues[validCount] = num
+        validCount++
       }
     }
     const count = validCount
@@ -103,17 +107,10 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       windowedRanksMap.set(topCorrelations[i].name, [])
     }
 
-    // Chunk the valid data indices into windows and recalculate rho for each window
-    // ⚡ Bolt Optimization: Pre-extract all valid targetRanks into a single Float64Array
-    // outside the loop, avoiding repeated array population and allowing zero-copy subarray views.
-    const fullBiomarkerRanks = new Float64Array(count)
-    for (let k = 0; k < count; k++) {
-      fullBiomarkerRanks[k] = targetRanks[validIndices[k]]
-    }
-
     // ⚡ Bolt Optimization: Hoist options object outside the loop to avoid recreating it
     // on every iteration. This reduces memory allocations and garbage collection overhead.
     const optionsObj = { alpha: 0.05, alternative: 'two-sided' } as const
+    const validRawSlice = validRawValues.subarray(0, count)
 
     for (let w = 0; w < numWindowsDynamic; w++) {
       // Use floating point division to distribute elements evenly across windows
@@ -143,6 +140,8 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         continue
       }
 
+      const windowBiomarkerRanks = rankData(validRawSlice.subarray(startIdxInValid, endIdxInValid))
+
       const numCorrelations = topCorrelations.length
       const windowRhos: { name: string; rho: number }[] = []
 
@@ -166,11 +165,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         if (!hasSuppVariation) {
           windowRhos.push({ name: suppName, rho: 0 })
         } else {
-          const result = calculatePearson(
-            fullBiomarkerRanks.subarray(startIdxInValid, endIdxInValid),
-            suppVector,
-            optionsObj,
-          )
+          const result = calculatePearson(windowBiomarkerRanks, suppVector, optionsObj)
           windowRhos.push({ name: suppName, rho: Math.abs(result.pcorr || 0) })
         }
       }
@@ -253,10 +248,11 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         borderColor: '#3a3a3a80',
         textStyle: { color: '#f0f0f0' },
         formatter: (params: any) => {
-          const index = parseInt(params[0].axisValue, 10)
+          const pArray = Array.isArray(params) ? params : params ? [params] : []
+          if (pArray.length === 0) return ''
+          const index = parseInt(pArray[0].axisValue, 10)
           const lIdx = getWindowLabelIdx(index)
-          let tooltipStr = `<strong>${formattedLabels[lIdx] || ''}</strong>`
-          const pArray = Array.isArray(params) ? params : [params]
+          let tooltipStr = `<strong>${escapeHtml(formattedLabels[lIdx] || '')}</strong>`
           // ⚡ Bolt Optimization: Replaced O(N log N) Array.sort() with a fast insertion sort
           // Tooltip formatters are hot paths called repeatedly on mouse movement. For very small
           // arrays (N <= 5), avoiding the closure allocation and standard sort reduces GC overhead.
@@ -272,7 +268,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
           for (let i = 0; i < pArray.length; i++) {
             const p = pArray[i]
             if (p.value !== undefined && p.value !== null && p.value <= 5) {
-              tooltipStr += `<br/>${p.marker} ${p.seriesName}: Rank <strong>${p.value}</strong>`
+              tooltipStr += `<br/>${p.marker} ${escapeHtml(p.seriesName)}: Rank <strong>${escapeHtml(p.value)}</strong>`
             }
           }
           return tooltipStr
@@ -314,7 +310,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       },
       series: series,
     }
-  }, [targetBiomarker, correlations, rankedDataMap, noteValues])
+  }, [targetBiomarker, correlations, dataMap, noteValues])
 
   if (Object.keys(options).length === 0) {
     return (
@@ -330,7 +326,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       <h3 className="text-gray-400 text-sm mb-2 text-center uppercase tracking-wider">
         Correlation Ranking Over Time
       </h3>
-      <ReactECharts option={options} style={options.style} theme="dark" />
+      <ReactECharts option={options} style={options.style} notMerge={true} theme="dark" />
     </div>
   )
 })

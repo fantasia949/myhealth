@@ -3,12 +3,14 @@ import ReactECharts from 'echarts-for-react'
 import * as echarts from 'echarts'
 import * as ecStat from 'echarts-stat'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
+import { escapeHtml } from '../../utils/escapeHtml'
 
 echarts.registerTransform((ecStat as any).transform.histogram)
 
 interface HistogramChartProps {
   name: string
-  values: number[]
+  values: (number | string | null)[]
 }
 
 const echartsOptions = {
@@ -44,68 +46,124 @@ const echartsOptions = {
 }
 
 export default memo(({ name, values }: HistogramChartProps) => {
-  const data = useMemo(() => {
+  const { data, isConstant, constantValue } = useMemo(() => {
     const validData: number[][] = []
+    let minVal = Infinity
+    let maxVal = -Infinity
     const len = values.length
     for (let i = 0; i < len; i++) {
-      const val = values[i]
-      if (val !== null && val !== undefined && !Number.isNaN(val)) {
+      const val = parseFiniteNumber(values[i])
+      if (!Number.isNaN(val)) {
         validData.push([val])
+        if (val < minVal) minVal = val
+        if (val > maxVal) maxVal = val
       }
     }
-    return validData
+    return {
+      data: validData,
+      isConstant: validData.length > 0 && minVal === maxVal,
+      constantValue: validData.length > 0 ? minVal : 0,
+    }
   }, [values])
 
   if (data.length === 0) return null
 
-  const options = {
-    ...echartsOptions,
-    title: {
-      text: `${name} Distribution`,
-      left: 'center',
-      textStyle: {
-        color: '#ccc',
-      },
-    },
-    dataset: [
-      {
-        source: data,
-      },
-      {
-        transform: {
-          type: 'ecStat:histogram',
+  const escapedName = escapeHtml(name)
+  const constantPadding = constantValue === 0 ? 0.5 : Math.abs(constantValue) * 0.1
+
+  const options = isConstant
+    ? {
+        ...echartsOptions,
+        xAxis: {
+          ...echartsOptions.xAxis,
+          min: constantValue - constantPadding,
+          max: constantValue + constantPadding,
         },
-      },
-    ],
-    series: [
-      {
-        name: 'Histogram',
-        type: 'bar',
-        barWidth: '99.3%',
-        label: {
-          show: true,
-          position: 'top',
+        yAxis: {
+          ...echartsOptions.yAxis,
+          minInterval: 1,
         },
-        datasetIndex: 1,
-        itemStyle: {
-          color: CHART_PALETTE[0] + '88',
-          borderColor: CHART_PALETTE[0],
-        },
-        tooltip: {
-          formatter: (params: any) => {
-            const val = params.value
-            // ecStat:histogram dataset format: [mean, count, min, max]
-            return `<strong>${name} Range</strong><br/>${val[2].toFixed(2)} - ${val[3].toFixed(2)}<br/>Frequency: ${val[1]}`
+        title: {
+          text: `${name} Distribution`,
+          left: 'center',
+          textStyle: {
+            color: '#ccc',
           },
         },
-      },
-    ],
-  }
+        series: [
+          {
+            name: 'Histogram',
+            type: 'bar',
+            barWidth: '30%',
+            data: [[constantValue, data.length, constantValue, constantValue]],
+            label: {
+              show: true,
+              position: 'top',
+            },
+            itemStyle: {
+              color: CHART_PALETTE[0] + '88',
+              borderColor: CHART_PALETTE[0],
+            },
+            tooltip: {
+              formatter: (params: any) => {
+                const val = params.value
+                return `<strong>${escapedName} Range</strong><br/>${Number(val[2]).toFixed(2)} - ${Number(val[3]).toFixed(2)}<br/>Frequency: ${val[1]}`
+              },
+            },
+          },
+        ],
+      }
+    : {
+        ...echartsOptions,
+        title: {
+          text: `${name} Distribution`,
+          left: 'center',
+          textStyle: {
+            color: '#ccc',
+          },
+        },
+        dataset: [
+          {
+            source: data,
+          },
+          {
+            transform: {
+              type: 'ecStat:histogram',
+            },
+          },
+        ],
+        series: [
+          {
+            name: 'Histogram',
+            type: 'bar',
+            barWidth: '99.3%',
+            label: {
+              show: true,
+              position: 'top',
+            },
+            datasetIndex: 1,
+            itemStyle: {
+              color: CHART_PALETTE[0] + '88',
+              borderColor: CHART_PALETTE[0],
+            },
+            tooltip: {
+              formatter: (params: any) => {
+                const val = params.value
+                // ecStat:histogram dataset format: [mean, count, min, max]
+                const minStr = Number.isFinite(val[2]) ? val[2].toFixed(2) : 'N/A'
+                const maxStr = Number.isFinite(val[3]) ? val[3].toFixed(2) : 'N/A'
+                return `<strong>${escapedName} Range</strong><br/>${minStr} - ${maxStr}<br/>Frequency: ${val[1]}`
+              },
+            },
+          },
+        ],
+      }
 
   return (
     <ReactECharts
       option={options}
       style={echartsOptions.style}
+      notMerge={true}
       theme="dark"
       opts={{ renderer: 'canvas' }}
     />

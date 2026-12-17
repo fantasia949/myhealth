@@ -1,20 +1,20 @@
 import React, { useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
-import { nonInferredDataAtom, dataMapAtom, rankedDataMapAtom } from '../../../atom/dataAtom'
+import { nonInferredDataAtom, dataMapAtom } from '../../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculateSpearmanRanked, calculatePearson } from '../../../processors/stats'
+import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { escapeHtml } from '../../../utils/escapeHtml'
 import type { GraphSeriesOption } from 'echarts'
 
 const CorrelationChordDiagram = React.memo(() => {
   const visibleData = useAtomValue(nonInferredDataAtom)
   const dataMap = useAtomValue(dataMapAtom)
-  const rankedDataMap = useAtomValue(rankedDataMapAtom)
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
@@ -35,93 +35,67 @@ const CorrelationChordDiagram = React.memo(() => {
       nodesSet.add(visibleData[i][0])
     }
 
-    if (method === 'pearson') {
-      let maxDatasetLen = 0
-      for (let i = 0; i < numData; i++) {
-        const len = dataMap.get(visibleData[i][0])?.[1].length || 0
-        if (len > maxDatasetLen) maxDatasetLen = len
+    let maxDatasetLen = 0
+    for (let i = 0; i < numData; i++) {
+      const len = dataMap.get(visibleData[i][0])?.[1].length || 0
+      if (len > maxDatasetLen) maxDatasetLen = len
+    }
+
+    const parsedSource = new Float64Array(maxDatasetLen)
+    const validIndicesArray = new Int32Array(maxDatasetLen)
+    const x = new Float64Array(maxDatasetLen)
+    const y = new Float64Array(maxDatasetLen)
+
+    for (let i = 0; i < numData; i++) {
+      const sourceName = visibleData[i][0]
+      const sourceValuesRaw = dataMap.get(sourceName)?.[1]
+      if (!sourceValuesRaw) continue
+
+      const len = sourceValuesRaw.length
+      let validCount = 0
+
+      for (let k = 0; k < len; k++) {
+        const vNum = parseFiniteNumber(sourceValuesRaw[k])
+        if (!Number.isNaN(vNum)) {
+          parsedSource[k] = vNum
+          validIndicesArray[validCount++] = k
+        }
       }
 
-      const parsedSource = new Float64Array(maxDatasetLen)
-      const validIndicesArray = new Int32Array(maxDatasetLen)
-      const x = new Float64Array(maxDatasetLen)
-      const y = new Float64Array(maxDatasetLen)
+      if (validCount < 4) continue
 
-      for (let i = 0; i < numData; i++) {
-        const sourceName = visibleData[i][0]
-        const sourceValuesRaw = dataMap.get(sourceName)?.[1]
-        if (!sourceValuesRaw) continue
+      for (let j = i + 1; j < numData; j++) {
+        const targetName = visibleData[j][0]
+        const targetValuesRaw = dataMap.get(targetName)?.[1]
+        if (!targetValuesRaw) continue
 
-        const len = sourceValuesRaw.length
-        let validCount = 0
-
-        for (let k = 0; k < len; k++) {
-          const v = sourceValuesRaw[k]
-          if (v !== null) {
-            const vNum = Number(v)
-            if (!isNaN(vNum)) {
-              parsedSource[k] = vNum
-              validIndicesArray[validCount++] = k
-            }
+        let count = 0
+        for (let k = 0; k < validCount; k++) {
+          const idx = validIndicesArray[k]
+          const tNum = parseFiniteNumber(targetValuesRaw[idx])
+          if (!Number.isNaN(tNum)) {
+            x[count] = parsedSource[idx]
+            y[count] = tNum
+            count++
           }
         }
 
-        const maxLen = validCount
-        if (maxLen < 4) continue
+        if (count < 4) continue
 
-        for (let j = i + 1; j < numData; j++) {
-          const targetName = visibleData[j][0]
-          const targetValuesRaw = dataMap.get(targetName)?.[1]
-          if (!targetValuesRaw) continue
+        const xSlice = x.subarray(0, count)
+        const ySlice = y.subarray(0, count)
+        const result =
+          method === 'pearson'
+            ? calculatePearson(xSlice, ySlice, options)
+            : calculateSpearman(xSlice, ySlice, options)
 
-          let count = 0
-          for (let k = 0; k < validCount; k++) {
-            const idx = validIndicesArray[k]
-            const t = targetValuesRaw[idx]
-            if (t !== null) {
-              const tNum = Number(t)
-              if (!isNaN(tNum)) {
-                x[count] = parsedSource[idx]
-                y[count] = tNum
-                count++
-              }
-            }
-          }
-
-          if (count < 4) continue
-
-          const result = calculatePearson(x.subarray(0, count), y.subarray(0, count), options)
-          if (result.pValue <= alpha) {
-            validPairs.push({
-              source: sourceName,
-              target: targetName,
-              rho: result.pcorr,
-              pValue: result.pValue,
-            })
-          }
-        }
-      }
-    } else {
-      // Spearman
-      for (let i = 0; i < numData; i++) {
-        const sourceName = visibleData[i][0]
-        const sourceRanks = rankedDataMap.get(sourceName)
-        if (!sourceRanks) continue
-
-        for (let j = i + 1; j < numData; j++) {
-          const targetName = visibleData[j][0]
-          const targetRanks = rankedDataMap.get(targetName)
-          if (!targetRanks) continue
-
-          const result = calculateSpearmanRanked(sourceRanks, targetRanks, options)
-          if (result.pValue <= alpha) {
-            validPairs.push({
-              source: sourceName,
-              target: targetName,
-              rho: result.pcorr,
-              pValue: result.pValue,
-            })
-          }
+        if (result.pValue <= alpha) {
+          validPairs.push({
+            source: sourceName,
+            target: targetName,
+            rho: result.pcorr,
+            pValue: result.pValue,
+          })
         }
       }
     }
@@ -227,9 +201,9 @@ const CorrelationChordDiagram = React.memo(() => {
         formatter: (params: any) => {
           if (params.dataType === 'edge') {
             const rho = (params.data.value as number).toFixed(3)
-            return `${params.data.source} ↔ ${params.data.target}<br/>Rho: <strong>${rho}</strong>`
+            return `${escapeHtml(params.data.source)} ↔ ${escapeHtml(params.data.target)}<br/>Rho: <strong>${rho}</strong>`
           }
-          return params.name
+          return escapeHtml(params.name)
         },
       },
       toolbox: {
@@ -261,7 +235,7 @@ const CorrelationChordDiagram = React.memo(() => {
         } as GraphSeriesOption,
       ],
     }
-  }, [visibleData, dataMap, rankedDataMap, alpha, alternative, method])
+  }, [visibleData, dataMap, alpha, alternative, method])
 
   if (!visibleData || visibleData.length === 0) return null
 

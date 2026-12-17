@@ -19,7 +19,11 @@ export function getPhenotypicAge(
   // mg/dL
   const gluc = parse(glucose) * 0.0555
   // mmol/L
-  const c_rp = Math.log(parse(crp) * 0.1)
+  const crpVal = parse(crp)
+  if (!Number.isFinite(crpVal) || crpVal <= 0) {
+    return NaN
+  }
+  const c_rp = Math.log(crpVal * 0.1)
   // Constants
   const b0 = -19.9067
   const bAlbumin = -0.0336
@@ -59,13 +63,20 @@ export function getPhenotypicAge(
   const gamma = -1.51714
   const lambda = 0.0076927
   const M = 1 - Math.exp((gamma * Math.exp(xb)) / lambda)
+  if (!Number.isFinite(M) || 1 - M <= 0) {
+    return NaN
+  }
 
   // Phenotypic Age calculation
   const alpha = 141.50225
   const beta = -0.00553
-  const phenoAge = alpha + Math.log(beta * Math.log(1 - M)) / 0.09165
+  const inner = beta * Math.log(1 - M)
+  if (!Number.isFinite(inner) || inner <= 0) {
+    return NaN
+  }
+  const phenoAge = alpha + Math.log(inner) / 0.09165
 
-  return phenoAge
+  return Number.isFinite(phenoAge) ? phenoAge : NaN
 }
 
 export function getPhenotypicAge2(
@@ -86,8 +97,8 @@ export function getPhenotypicAge2(
   const glucose_mmol_L = parse(glucose) * 0.0555
   const crpVal = parse(cReactiveProtein)
 
-  if (crpVal <= 0) {
-    throw new Error('C Reactive Protein must be positive for logarithmic conversion.')
+  if (!Number.isFinite(crpVal) || crpVal <= 0) {
+    return NaN
   }
   const crp_ln = Math.log(crpVal * 0.1)
 
@@ -131,18 +142,18 @@ export function getPhenotypicAge2(
   const t_months = 120
   const mort_score_part = 1 - Math.exp((-Math.exp(xb) * (Math.exp(gamma * t_months) - 1)) / gamma)
 
-  if (mort_score_part <= 0) {
-    throw new Error('Mortality score calculation part must be positive for logarithmic conversion.')
-  }
-
-  if (1 - mort_score_part <= 0) {
-    throw new Error('1 - MortScore must be positive for logarithmic conversion.')
+  if (!Number.isFinite(mort_score_part) || mort_score_part <= 0 || 1 - mort_score_part <= 0) {
+    return NaN
   }
 
   // Calculate Phenotypic Age using Mortality Score
-  const ptypic_age = 141.50225 + Math.log(-0.00553 * Math.log(1 - mort_score_part)) / 0.09165
+  const inner = -0.00553 * Math.log(1 - mort_score_part)
+  if (!Number.isFinite(inner) || inner <= 0) {
+    return NaN
+  }
+  const ptypic_age = 141.50225 + Math.log(inner) / 0.09165
 
   const dnam_phenoage = ptypic_age / (1 + 1.28047 * Math.exp(0.0344329 * (-182.344 + ptypic_age)))
 
-  return dnam_phenoage
+  return Number.isFinite(dnam_phenoage) ? dnam_phenoage : NaN
 }

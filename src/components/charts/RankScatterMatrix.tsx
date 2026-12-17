@@ -12,6 +12,8 @@ import type {
 import type { CallbackDataParams } from 'echarts/types/dist/shared'
 import { CHART_PALETTE } from '../../config/chartPalette'
 import { formattedLabels } from '../../data'
+import { escapeHtml } from '../../utils/escapeHtml'
+
 interface RankScatterMatrixProps {
   keys: string[]
 }
@@ -42,19 +44,25 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
 
     if (maxLen === 0) return null
 
+    const varMin = Array<number>(numVars).fill(Infinity)
+    const varMax = Array<number>(numVars).fill(-Infinity)
+
     for (let i = 0; i < maxLen; i++) {
-      let isValidRow = true
+      let validInRow = 0
       const row: (string | number)[] = [formattedLabels[i] || `Point ${i}`]
       for (let j = 0; j < numVars; j++) {
         const arr = rankArrays[j]
         const val = arr ? arr[i] : NaN
         if (Number.isNaN(val) || val === null || val === undefined) {
-          isValidRow = false
-          break
+          row.push('-')
+        } else {
+          validInRow++
+          if (val < varMin[j]) varMin[j] = val
+          if (val > varMax[j]) varMax[j] = val
+          row.push(val)
         }
-        row.push(val)
       }
-      if (isValidRow) {
+      if (validInRow >= 2) {
         datasetSource.push(row)
       }
     }
@@ -66,13 +74,16 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
     const yAxes: YAXisComponentOption[] = []
     const series: ScatterSeriesOption[] = []
 
-    // Matrix calculation
-    // Left padding: 50, right padding: 20
-    // Top padding: 50, bottom padding: 50
-    // Gap: 10%
-    const gap = numVars > 3 ? 5 : 10
-    const cellWidth = (100 - gap * (numVars - 1)) / numVars
-    const cellHeight = (100 - gap * (numVars - 1)) / numVars
+    // Reserve outer padding so bottom X-axis and left Y-axis labels/names are not clipped
+    const marginLeft = 8
+    const marginRight = 3
+    const marginTop = 3
+    const marginBottom = 8
+    const gap = numVars > 3 ? 4 : 7
+    const availWidth = 100 - marginLeft - marginRight
+    const availHeight = 100 - marginTop - marginBottom
+    const cellWidth = (availWidth - gap * (numVars - 1)) / numVars
+    const cellHeight = (availHeight - gap * (numVars - 1)) / numVars
 
     for (let i = 0; i < numVars; i++) {
       for (let j = 0; j < numVars; j++) {
@@ -80,19 +91,25 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
 
         // Calculate grid position using percentage
         grids.push({
-          left: `${j * (cellWidth + gap)}%`,
-          top: `${i * (cellHeight + gap)}%`,
+          left: `${marginLeft + j * (cellWidth + gap)}%`,
+          top: `${marginTop + i * (cellHeight + gap)}%`,
           width: `${cellWidth}%`,
           height: `${cellHeight}%`,
         })
 
         const showXLabel = i === numVars - 1
         const showYLabel = j === 0
+        const xMin = varMin[j] !== Infinity ? Math.max(0, Math.floor(varMin[j])) : 1
+        const xMax = varMax[j] !== -Infinity ? Math.ceil(varMax[j]) : 1
+        const yMin = varMin[i] !== Infinity ? Math.max(0, Math.floor(varMin[i])) : 1
+        const yMax = varMax[i] !== -Infinity ? Math.ceil(varMax[i]) : 1
 
         xAxes.push({
           gridIndex: gridIndex,
           type: 'value',
           scale: true,
+          min: xMin,
+          max: xMax,
           name: showXLabel ? keys[j] : '',
           nameLocation: 'middle',
           nameGap: 30,
@@ -106,6 +123,8 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           gridIndex: gridIndex,
           type: 'value',
           scale: true,
+          min: yMin,
+          max: yMax,
           name: showYLabel ? keys[i] : '',
           nameLocation: 'middle',
           nameGap: 30,
@@ -152,11 +171,11 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
             marker: string
           }
           if (params.value) {
-            const date = params.value[0]
-            const valX = params.value[params.encode.x[0]]
-            const valY = params.value[params.encode.y[0]]
-            const nameX = keys[params.encode.x[0] - 1]
-            const nameY = keys[params.encode.y[0] - 1]
+            const date = escapeHtml(params.value[0])
+            const valX = escapeHtml(params.value[params.encode.x[0]])
+            const valY = escapeHtml(params.value[params.encode.y[0]])
+            const nameX = escapeHtml(keys[params.encode.x[0] - 1])
+            const nameY = escapeHtml(keys[params.encode.y[0] - 1])
             return `<strong>${date}</strong><br/>${params.marker} ${nameX}: <strong>${valX}</strong><br/>${params.marker} ${nameY}: <strong>${valY}</strong>`
           }
           return ''

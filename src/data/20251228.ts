@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,8 +10,8 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '32.8', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.6', '%'],
     ['Độ phân bố HC (RDW-SD)', '46.8', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '126', 'G/'],
-    ['Thể tích trung bình TC (MPV)', '12.2', 'f'],
+    ['Số lượng tiểu cầu (PLT)', '126', 'G/L'],
+    ['Thể tích trung bình TC (MPV)', '12.2', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.154', ''],
     ['Số lượng tiểu cầu có KT lớn', '51', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '40.7', '%'],
@@ -38,7 +39,7 @@ export default {
     ['Creatinin máu', '86.79', 'µmol/L'],
     ['Uric acid máu', '280.35', 'µmol/L'],
     ['Triglyceride', '0.93', 'mmol/L'],
-    ['Cholesterol', '5.37', 'mmol/'],
+    ['Cholesterol', '5.37', 'mmol/L'],
     ['HDL-Cholesterol', '1.84', 'mmol/L'],
     ['LDL-Cholesterol', '3.11', 'mmol/L'],
     ['Alkaline Phosphatase', '50.55', 'U/L'],
@@ -70,4 +71,4 @@ export default {
     '',
   ],
   plan: ['+vitamin-c', '+tmg', '+theanine', '+magnesium-malate'],
-}
+} satisfies RawEntry

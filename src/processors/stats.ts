@@ -129,7 +129,7 @@ const calculatePearsonValue = (
   x: number[] | Float64Array | Int8Array,
   y: number[] | Float64Array | Int8Array,
 ) => {
-  const n = x.length
+  const n = Math.min(x.length, y.length)
   let sumX = 0
   let sumY = 0
   let sumXY = 0
@@ -152,7 +152,7 @@ const calculatePearsonValue = (
   const numerator = n * sumXY - sumX * sumY
   const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY))
 
-  if (denominator === 0) return 0
+  if (!Number.isFinite(denominator) || denominator === 0) return 0
   let r = numerator / denominator
   // Clamp r to [-1, 1] to avoid NaN due to floating point inaccuracies
   if (r > 1) return 1
@@ -160,23 +160,46 @@ const calculatePearsonValue = (
   return r
 }
 
-// Optimization: Inlined Pearson correlation logic to avoid the overhead of @stdlib/stats-pcorrtest
-// Argument parsing and memory allocations in hot loops are expensive
-function pcorrtest_manual(
+function computeCorrelationStats(
   x: number[] | Float64Array | Int8Array,
   y: number[] | Float64Array | Int8Array,
   options?: { alpha?: number; alternative?: 'two-sided' | 'less' | 'greater' },
-) {
+): {
+  pcorr: number
+  statistic: number
+  pValue: number
+  rejected: boolean
+  alpha: number
+  alternative: string
+} {
   const alpha = options?.alpha ?? 0.05
   const alternative = options?.alternative ?? 'two-sided'
-  const n = x.length
+  const n = Math.min(x.length, y.length)
+
+  if (n <= 2) {
+    return { pcorr: 0, statistic: 0, pValue: 1, rejected: false, alpha, alternative }
+  }
+
   const r = calculatePearsonValue(x, y)
 
   // calculate p-value
   const df = n - 2
 
   if (r === 1 || r === -1) {
-    return new CorrelationResult(r, r === 1 ? Infinity : -Infinity, 0, true, alpha, alternative)
+    let pValue = 0
+    if (alternative === 'less') {
+      pValue = r === -1 ? 0 : 1
+    } else if (alternative === 'greater') {
+      pValue = r === 1 ? 0 : 1
+    }
+    return {
+      pcorr: r,
+      statistic: r === 1 ? Infinity : -Infinity,
+      pValue,
+      rejected: pValue <= alpha,
+      alpha,
+      alternative,
+    }
   }
 
   const t = r * Math.sqrt(df / (1 - r * r))
@@ -190,7 +213,35 @@ function pcorrtest_manual(
     pValue = 1 - studentT_cdf(t, df)
   }
 
-  return new CorrelationResult(r, t, pValue, pValue <= alpha, alpha, alternative)
+  return { pcorr: r, statistic: t, pValue, rejected: pValue <= alpha, alpha, alternative }
+}
+
+// Optimization: Inlined Pearson correlation logic to avoid the overhead of @stdlib/stats-pcorrtest
+// Argument parsing and memory allocations in hot loops are expensive
+function pcorrtest_manual(
+  x: number[] | Float64Array | Int8Array,
+  y: number[] | Float64Array | Int8Array,
+  options?: { alpha?: number; alternative?: 'two-sided' | 'less' | 'greater' },
+) {
+  const s = computeCorrelationStats(x, y, options)
+  return new CorrelationResult(s.pcorr, s.statistic, s.pValue, s.rejected, s.alpha, s.alternative)
+}
+
+/**
+ * Parses a biomarker cell into a finite number, returning NaN for null, undefined,
+ * empty/whitespace strings, or non-numeric strings (e.g. '<0.15').
+ */
+export function parseFiniteNumber(val: unknown): number {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : NaN
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim()
+    if (trimmed === '') return NaN
+    const num = Number(trimmed)
+    return Number.isFinite(num) ? num : NaN
+  }
+  return NaN
 }
 
 /**
@@ -234,6 +285,34 @@ const _sharedIndices = new Int32Array(MAX_SHARED_ARRAY_SIZE)
  */
 export function rankData(arr: number[] | Float64Array): Float64Array {
   const n = arr.length
+  if (n === 0) return new Float64Array(0)
+
+  let hasNaN = false
+  for (let i = 0; i < n; i++) {
+    if (Number.isNaN(arr[i])) {
+      hasNaN = true
+      break
+    }
+  }
+
+  if (hasNaN) {
+    const validIdx: number[] = []
+    const validVals: number[] = []
+    for (let i = 0; i < n; i++) {
+      if (!Number.isNaN(arr[i])) {
+        validIdx.push(i)
+        validVals.push(arr[i])
+      }
+    }
+    const validRanks = rankData(validVals)
+    const ranks = new Float64Array(n)
+    ranks.fill(NaN)
+    for (let i = 0; i < validIdx.length; i++) {
+      ranks[validIdx[i]] = validRanks[i]
+    }
+    return ranks
+  }
+
   // Optimization: Use a pre-allocated shared indices buffer to avoid
   // heavy memory churn and garbage collection spikes when calculating
   // thousands of correlations in hot UI loops.
@@ -275,15 +354,16 @@ export function calculateSpearmanRanked(
   options: { alpha: number; alternative: 'two-sided' | 'less' | 'greater' },
 ) {
   // Spearman correlation is Pearson correlation on ranks
-  const result = pcorrtest_manual(rankedX, rankedY, options)
-  return new SpearmanResult(
-    result.pcorr,
-    result.statistic,
-    result.pValue,
-    result.rejected,
-    result.alpha,
-    (result as any).alternative || options.alternative,
-  )
+  const s = computeCorrelationStats(rankedX, rankedY, options)
+  return new SpearmanResult(s.pcorr, s.statistic, s.pValue, s.rejected, s.alpha, s.alternative)
+}
+
+export function calculateSpearman(
+  x: number[] | Float64Array,
+  y: number[] | Float64Array,
+  options: { alpha: number; alternative: 'two-sided' | 'less' | 'greater' },
+) {
+  return calculateSpearmanRanked(rankData(x), rankData(y), options)
 }
 
 export function calculatePearson(

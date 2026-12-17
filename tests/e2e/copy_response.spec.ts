@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 
-test('Copy AI response to clipboard', async ({ page }) => {
+test('Copy AI response to clipboard', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+
   // Mock the AI API
   await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
     const json = {

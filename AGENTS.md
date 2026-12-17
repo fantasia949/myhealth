@@ -45,6 +45,7 @@ src/
     gist.ts                # GitHub Gist IDs and note filename constants
   layout/                  # Top-level page chrome
     Nav.tsx
+    AnalyzeMenu.tsx        # Analyze popover and supplement correlation menu
     MobileMenuDrawer.tsx   # Mobile navigation slide-over drawer
     Table.tsx              # Filterable biomarker table
     table/                 # Table types, columns, and row/cell components

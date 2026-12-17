@@ -163,3 +163,130 @@ test('supplements popover button has accessible label', async ({ page }) => {
   // Verify it has the expected title
   await expect(popoverButton).toHaveAttribute('title', /^View \d+ supplements? taken on this date$/)
 })
+
+test('table row checkboxes have unique HTML ids across grouped tags', async ({ page }) => {
+  await page.goto('http://localhost:5173')
+  await page.waitForSelector('tbody tr input[type="checkbox"]')
+
+  const ids = await page
+    .locator('tbody tr input[type="checkbox"]')
+    .evaluateAll((els) => els.map((el) => el.id).filter(Boolean))
+
+  expect(ids.length).toBeGreaterThan(0)
+  expect(new Set(ids).size).toBe(ids.length)
+})
+
+test('mobile drawer exposes Calculate P-Value when two biomarkers are selected', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('http://localhost:5173/')
+  await page.waitForSelector('tbody tr input[type="checkbox"]')
+
+  const checkboxes = page.locator('tbody tr input[type="checkbox"]')
+  await checkboxes.nth(0).click()
+  await checkboxes.nth(1).click()
+
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const pValueButton = page.getByRole('dialog').getByRole('button', { name: /Calculate P-Value/ })
+  await expect(pValueButton).toBeVisible()
+  await expect(pValueButton).toBeEnabled()
+  await pValueButton.click()
+
+  await expect(page.getByText(/Spearman Rank Correlation|Pearson Correlation/).first()).toBeVisible(
+    { timeout: 10000 },
+  )
+})
+
+test('canonical aliases like Cortisol merge into a single row and DataCell uses inner button', async ({
+  page,
+}) => {
+  await page.goto('http://localhost:5173/')
+  await page.waitForSelector('tbody tr input[type="checkbox"]')
+
+  await page.getByLabel('Record range').selectOption('0')
+  await expect(page.locator('tbody tr input[type="checkbox"][name="Cortisol"]')).toHaveCount(1)
+
+  const cellWithButton = page
+    .locator('tbody td.cursor-pointer button[title="Copy to clipboard"]')
+    .first()
+  await expect(cellWithButton).toBeVisible()
+  const parentTdRole = await cellWithButton.evaluate((el) => el.closest('td')?.getAttribute('role'))
+  expect(parentTdRole).toBeNull()
+})
+
+test('Ask AI button keeps accessible name on mobile viewports', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('http://localhost:5173/')
+  await page.waitForSelector('header')
+
+  await expect(page.getByRole('button', { name: 'Ask AI' })).toBeVisible()
+})
+
+test('mobile drawer exposes accessible search input and Correlate supplement submenu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('http://localhost:5173/')
+  await page.waitForSelector('header')
+
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const drawer = page.getByRole('dialog')
+
+  const mobileSearch = drawer.getByRole('searchbox', { name: 'Search biomarkers' })
+  await expect(mobileSearch).toBeVisible()
+
+  const correlateSuppBtn = drawer.getByRole('button', { name: /Correlate supplement/ })
+  await expect(correlateSuppBtn).toBeVisible()
+  await expect(correlateSuppBtn).toHaveAttribute('aria-expanded', 'false')
+  await correlateSuppBtn.click()
+
+  await expect(correlateSuppBtn).toHaveAttribute('aria-expanded', 'true')
+  await expect(drawer.getByRole('button', { name: 'creatine' })).toBeVisible()
+})
+
+test('desktop controls expose search label, aria-pressed filters, dialog / guard, submenu focus, and latest v-bad styling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('http://localhost:5173/')
+  await page.waitForSelector('tbody tr')
+
+  // 1. Desktop search box accessible name
+  const desktopSearch = page.getByRole('searchbox', { name: 'Search biomarkers' })
+  await expect(desktopSearch).toBeVisible()
+
+  // 2. Category filter buttons expose aria-pressed
+  const allBtn = page.locator('header').getByRole('button', { name: 'All' }).last()
+  const rbcBtn = page.locator('header').getByRole('button', { name: 'RBC' }).last()
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(rbcBtn).toHaveAttribute('aria-pressed', 'false')
+
+  // 3. AnalyzeMenu submenu focus moves cleanly between trigger and Back
+  await page.getByRole('button', { name: 'Analyze' }).click()
+  const corrSuppBtn = page.getByRole('button', { name: /Correlate supplement/ })
+  await corrSuppBtn.click()
+  const backBtn = page.getByRole('button', { name: 'Back' })
+  await expect(backBtn).toBeFocused()
+  await backBtn.click()
+  await expect(page.getByRole('button', { name: /Correlate supplement/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // 4. '/' shortcut does not steal focus while a dialog is open
+  await page.getByRole('button', { name: 'Quick Notes' }).click()
+  await expect(page.getByRole('button', { name: 'Close note editor' })).toBeVisible()
+  await page.keyboard.press('/')
+  await expect(desktopSearch).not.toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // 5. Out-of-range cell in latest draw keeps red .v-bad highlight over .is-latest
+  const latestBadCell = page.locator('td.is-latest.v-bad').first()
+  if ((await latestBadCell.count()) > 0) {
+    const bg = await latestBadCell.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const rgbaMatch = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+    const srgbMatch = bg.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/)
+    const match = rgbaMatch ?? srgbMatch
+    expect(match).not.toBeNull()
+    expect(Number(match![1])).toBeGreaterThan(Number(match![2]))
+  }
+})

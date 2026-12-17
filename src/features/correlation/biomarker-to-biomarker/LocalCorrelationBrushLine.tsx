@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useCallback } from 'react'
+import { memo, useMemo, useState, useCallback, useRef } from 'react'
 import { useAtomValue } from 'jotai'
 import ReactECharts from 'echarts-for-react'
 import { dataMapAtom, rankedDataMapAtom, nonInferredDataAtom } from '../../../atom/dataAtom'
@@ -7,13 +7,15 @@ import {
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculateSpearmanRanked, calculatePearson } from '../../../processors/stats'
+import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
 import { formattedLabels } from '../../../data'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
+import { escapeHtml } from '../../../utils/escapeHtml'
+
 interface LocalCorrelationBrushLineProps {
   target: string
 }
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 
 export default memo(({ target }: LocalCorrelationBrushLineProps) => {
   const nonInferredData = useAtomValue(nonInferredDataAtom)
@@ -43,69 +45,72 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
     let bestName = candidateBiomarkers[0]
     let bestPVal = Infinity
 
-    if (method === 'pearson') {
-      const sourceVal = dataMap.get(target)?.[1]
-      if (!sourceVal) return candidateBiomarkers[0]
+    const sourceVal = dataMap.get(target)?.[1]
+    if (!sourceVal) return candidateBiomarkers[0]
 
-      const len = sourceVal.length
-      const parsedSource = new Float64Array(len)
-      const validIndices = new Int32Array(len)
-      let count = 0
-      for (let i = 0; i < len; i++) {
-        const v = sourceVal[i]
-        if (v !== null && !isNaN(Number(v))) {
-          parsedSource[i] = Number(v)
-          validIndices[count++] = i
+    const len = sourceVal.length
+    const parsedSource = new Float64Array(len)
+    const validIndices = new Int32Array(len)
+    let count = 0
+    for (let i = 0; i < len; i++) {
+      const vNum = parseFiniteNumber(sourceVal[i])
+      if (!Number.isNaN(vNum)) {
+        parsedSource[i] = vNum
+        validIndices[count++] = i
+      }
+    }
+
+    const x = new Float64Array(count)
+    const y = new Float64Array(count)
+
+    for (const name of candidateBiomarkers) {
+      const tVal = dataMap.get(name)?.[1]
+      if (!tVal) continue
+
+      let pairCount = 0
+      for (let j = 0; j < count; j++) {
+        const idx = validIndices[j]
+        const tNum = parseFiniteNumber(tVal[idx])
+        if (!Number.isNaN(tNum)) {
+          x[pairCount] = parsedSource[idx]
+          y[pairCount] = tNum
+          pairCount++
         }
       }
-
-      const x = new Float64Array(count)
-      const y = new Float64Array(count)
-
-      for (const name of candidateBiomarkers) {
-        const tVal = dataMap.get(name)?.[1]
-        if (!tVal) continue
-
-        let pairCount = 0
-        for (let j = 0; j < count; j++) {
-          const idx = validIndices[j]
-          const t = tVal[idx]
-          if (t !== null && !isNaN(Number(t))) {
-            x[pairCount] = parsedSource[idx]
-            y[pairCount] = Number(t)
-            pairCount++
-          }
-        }
-        if (pairCount < 4) continue
-        const res = calculatePearson(x.subarray(0, pairCount), y.subarray(0, pairCount), options)
-        if (res.pValue < bestPVal) {
-          bestPVal = res.pValue
-          bestName = name
-        }
-      }
-    } else {
-      const sourceRanks = rankedDataMap.get(target)
-      if (!sourceRanks) return candidateBiomarkers[0]
-
-      for (const name of candidateBiomarkers) {
-        const targetRanks = rankedDataMap.get(name)
-        if (!targetRanks) continue
-        const res = calculateSpearmanRanked(sourceRanks, targetRanks, options)
-        if (res.pValue < bestPVal) {
-          bestPVal = res.pValue
-          bestName = name
-        }
+      if (pairCount < 4) continue
+      const xSlice = x.subarray(0, pairCount)
+      const ySlice = y.subarray(0, pairCount)
+      const res =
+        method === 'pearson'
+          ? calculatePearson(xSlice, ySlice, options)
+          : calculateSpearman(xSlice, ySlice, options)
+      if (res.pValue < bestPVal) {
+        bestPVal = res.pValue
+        bestName = name
       }
     }
 
     return bestName
-  }, [candidateBiomarkers, target, method, alpha, alternative, dataMap, rankedDataMap])
+  }, [candidateBiomarkers, target, method, alpha, alternative, dataMap])
 
-  const [selectedSecondary, setSelectedSecondary] = useState<string>('')
-  const secondary = selectedSecondary || defaultSecondary
+  const [selectionState, setSelectionState] = useState<{ target: string; secondary: string }>({
+    target,
+    secondary: '',
+  })
+  const selectedSecondary = selectionState.target === target ? selectionState.secondary : ''
+  const secondary =
+    selectedSecondary && candidateBiomarkers.includes(selectedSecondary)
+      ? selectedSecondary
+      : defaultSecondary
 
   // Brush state: startIndex and endIndex in formattedLabels array
-  const [brushedRange, setBrushedRange] = useState<[number, number] | null>(null)
+  const [brushState, setBrushState] = useState<{
+    target: string
+    secondary: string
+    range: [number, number] | null
+  }>({ target, secondary: '', range: null })
+  const brushedRange =
+    brushState.target === target && brushState.secondary === secondary ? brushState.range : null
 
   // Align trajectories over formattedLabels
   const trajectoryData = useMemo(() => {
@@ -128,21 +133,23 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
       const r2 = secondaryRanks[i]
 
       // Determine valid data point based on raw values
-      const isValid1 = targetRaw && targetRaw[i] !== null && !isNaN(Number(targetRaw[i]))
-      const isValid2 = secondaryRaw && secondaryRaw[i] !== null && !isNaN(Number(secondaryRaw[i]))
+      const isValid1 = !Number.isNaN(parseFiniteNumber(targetRaw?.[i])) && !Number.isNaN(r1)
+      const isValid2 = !Number.isNaN(parseFiniteNumber(secondaryRaw?.[i])) && !Number.isNaN(r2)
 
       series1.push([dateLabel, isValid1 ? r1 : null])
       series2.push([dateLabel, isValid2 ? r2 : null])
     }
 
-    return { series1, series2, targetRaw, secondaryRaw, targetRanks, secondaryRanks }
+    return { series1, series2, targetRaw, secondaryRaw }
   }, [target, secondary, rankedDataMap, dataMap])
 
   // Compute local or overall correlation stats
   const stats = useMemo(() => {
     if (!trajectoryData || !target || !secondary) return null
 
-    const { targetRaw, secondaryRaw, targetRanks, secondaryRanks } = trajectoryData
+    const { targetRaw, secondaryRaw } = trajectoryData
+    if (!targetRaw || !secondaryRaw) return null
+
     const options = { alpha, alternative }
 
     const startIndex = brushedRange ? Math.max(0, brushedRange[0]) : 0
@@ -150,91 +157,66 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
       ? Math.min(formattedLabels.length - 1, brushedRange[1])
       : formattedLabels.length - 1
 
-    if (method === 'pearson') {
-      if (!targetRaw || !secondaryRaw) return null
-      const xVals: number[] = []
-      const yVals: number[] = []
+    const xVals: number[] = []
+    const yVals: number[] = []
 
-      for (let i = startIndex; i <= endIndex; i++) {
-        const v1 = targetRaw[i]
-        const v2 = secondaryRaw[i]
-        if (v1 !== null && v2 !== null && !isNaN(Number(v1)) && !isNaN(Number(v2))) {
-          xVals.push(Number(v1))
-          yVals.push(Number(v2))
-        }
+    for (let i = startIndex; i <= endIndex; i++) {
+      const v1 = parseFiniteNumber(targetRaw[i])
+      const v2 = parseFiniteNumber(secondaryRaw[i])
+      if (!Number.isNaN(v1) && !Number.isNaN(v2)) {
+        xVals.push(v1)
+        yVals.push(v2)
       }
+    }
 
-      if (xVals.length < 3) {
-        return {
-          pcorr: 0,
-          pValue: 1,
-          n: xVals.length,
-          isSignificant: false,
-          isBrushed: !!brushedRange,
-        }
-      }
-
-      const res = calculatePearson(new Float64Array(xVals), new Float64Array(yVals), options)
+    if (xVals.length < 4) {
       return {
-        pcorr: res.pcorr,
-        pValue: res.pValue,
+        pcorr: 0,
+        pValue: 1,
         n: xVals.length,
-        isSignificant: res.pValue <= alpha,
+        isSignificant: false,
         isBrushed: !!brushedRange,
       }
-    } else {
-      const xRanks: number[] = []
-      const yRanks: number[] = []
+    }
 
-      for (let i = startIndex; i <= endIndex; i++) {
-        const v1 = targetRaw?.[i]
-        const v2 = secondaryRaw?.[i]
-        if (v1 !== null && v2 !== null && !isNaN(Number(v1)) && !isNaN(Number(v2))) {
-          xRanks.push(targetRanks[i])
-          yRanks.push(secondaryRanks[i])
-        }
-      }
+    const xArr = new Float64Array(xVals)
+    const yArr = new Float64Array(yVals)
+    const res =
+      method === 'pearson'
+        ? calculatePearson(xArr, yArr, options)
+        : calculateSpearman(xArr, yArr, options)
 
-      if (xRanks.length < 3) {
-        return {
-          pcorr: 0,
-          pValue: 1,
-          n: xRanks.length,
-          isSignificant: false,
-          isBrushed: !!brushedRange,
-        }
-      }
-
-      const res = calculateSpearmanRanked(
-        new Float64Array(xRanks),
-        new Float64Array(yRanks),
-        options,
-      )
-      return {
-        pcorr: res.pcorr,
-        pValue: res.pValue,
-        n: xRanks.length,
-        isSignificant: res.pValue <= alpha,
-        isBrushed: !!brushedRange,
-      }
+    return {
+      pcorr: res.pcorr,
+      pValue: res.pValue,
+      n: xVals.length,
+      isSignificant: res.pValue <= alpha,
+      isBrushed: !!brushedRange,
     }
   }, [trajectoryData, target, secondary, method, alpha, alternative, brushedRange])
 
   // Handle brush event from ECharts
-  const onBrushSelected = useCallback((params: any) => {
-    const brushComponent = params.batch?.[0]
-    if (!brushComponent || !brushComponent.areas || brushComponent.areas.length === 0) {
-      setBrushedRange(null)
-      return
-    }
+  const onBrushSelected = useCallback(
+    (params: any) => {
+      const brushComponent = params.batch?.[0]
+      if (!brushComponent || !brushComponent.areas || brushComponent.areas.length === 0) {
+        setBrushState({ target, secondary, range: null })
+        return
+      }
 
-    const area = brushComponent.areas[0]
-    if (area && area.coordRange && area.coordRange.length >= 2) {
-      const startIdx = Math.round(area.coordRange[0])
-      const endIdx = Math.round(area.coordRange[1])
-      setBrushedRange([Math.min(startIdx, endIdx), Math.max(startIdx, endIdx)])
-    }
-  }, [])
+      const area = brushComponent.areas[0]
+      if (area && area.coordRange && area.coordRange.length >= 2) {
+        const startIdx = Math.round(area.coordRange[0])
+        const endIdx = Math.round(area.coordRange[1])
+        setBrushState({
+          target,
+          secondary,
+          range: [Math.min(startIdx, endIdx), Math.max(startIdx, endIdx)],
+        })
+      }
+    },
+    [target, secondary],
+  )
 
   const echartsEvents = useMemo(() => {
     return {
@@ -242,14 +224,18 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
     }
   }, [onBrushSelected])
 
+  const chartRef = useRef<ReactECharts | null>(null)
+
   // ECharts options
   const option = useMemo(() => {
     if (!trajectoryData) return {}
 
     const markAreaPoints = []
-    if (brushedRange && stats && stats.isSignificant) {
-      const startLabel = formattedLabels[brushedRange[0]]
-      const endLabel = formattedLabels[brushedRange[1]]
+    if (brushedRange && stats && stats.isSignificant && formattedLabels.length > 0) {
+      const clampedStart = Math.max(0, Math.min(formattedLabels.length - 1, brushedRange[0]))
+      const clampedEnd = Math.max(0, Math.min(formattedLabels.length - 1, brushedRange[1]))
+      const startLabel = formattedLabels[clampedStart]
+      const endLabel = formattedLabels[clampedEnd]
       markAreaPoints.push([
         {
           xAxis: startLabel,
@@ -276,12 +262,12 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
         textStyle: { color: '#f0f0f0' },
         formatter: (params: any) => {
           if (!Array.isArray(params) || params.length === 0) return ''
-          const dateStr = params[0].name
+          const dateStr = escapeHtml(params[0].name)
           let html = `<strong>${dateStr}</strong><br/>`
           for (const p of params) {
             const val = p.value?.[1]
             const displayVal = val !== null && val !== undefined ? Number(val).toFixed(2) : 'N/A'
-            html += `${p.marker} ${p.seriesName}: <strong>${displayVal}</strong><br/>`
+            html += `${p.marker} ${escapeHtml(p.seriesName)}: <strong>${displayVal}</strong><br/>`
           }
           return html
         },
@@ -391,7 +377,11 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
           <select
             id="secondary-biomarker-select"
             value={secondary}
-            onChange={(e) => setSelectedSecondary(e.target.value)}
+            onChange={(e) => {
+              const nextSecondary = e.target.value
+              setSelectionState({ target, secondary: nextSecondary })
+              setBrushState({ target, secondary: nextSecondary, range: null })
+            }}
             className="px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer max-w-[200px] truncate"
           >
             {candidateBiomarkers.map((b) => (
@@ -439,7 +429,10 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
         {brushedRange && (
           <button
             type="button"
-            onClick={() => setBrushedRange(null)}
+            onClick={() => {
+              setBrushState({ target, secondary, range: null })
+              chartRef.current?.getEchartsInstance()?.dispatchAction({ type: 'brush', areas: [] })
+            }}
             className="text-xs text-blue-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded px-1"
           >
             Clear Brush Selection
@@ -448,13 +441,21 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
       </div>
 
       <div className="relative border border-gray-800 rounded-lg p-2 bg-black/20">
-        <ReactECharts
-          option={option}
-          style={option.style}
-          theme="dark"
-          notMerge={true}
-          onEvents={echartsEvents}
-        />
+        {trajectoryData && option.style ? (
+          <ReactECharts
+            ref={chartRef}
+            key={`${target}::${secondary}`}
+            option={option}
+            style={option.style}
+            theme="dark"
+            notMerge={false}
+            onEvents={echartsEvents}
+          />
+        ) : (
+          <div className="flex h-64 items-center justify-center text-sm text-gray-400 italic">
+            Not enough paired measurements to display local correlation trajectory.
+          </div>
+        )}
       </div>
     </div>
   )

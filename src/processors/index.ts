@@ -42,6 +42,9 @@ export const processBiomarkers = (entries: Array<Entry>): BioMarker[] => {
         break
       }
     }
+    if (!sortTag) {
+      sortTag = tags[0]
+    }
     entry[3].sortTag = sortTag
 
     // Optimization: Pre-calculate displayTag and sortKey to avoid repetitive calculations in render loop

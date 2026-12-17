@@ -1,9 +1,10 @@
 import { atom } from 'jotai'
-import { atomWithStorage } from 'jotai/utils'
+import { atomWithStorage, unwrap } from 'jotai/utils'
 import { loadData } from '../data'
 import { processBiomarkers, processTime } from '../processors'
-import { rankData } from '../processors/stats'
+import { parseFiniteNumber, rankData } from '../processors/stats'
 import { BioMarker } from '../types/biomarker'
+import type { Notes } from '../types/notes'
 
 const sourceAtom = atom(() => loadData())
 
@@ -11,14 +12,11 @@ export const getBioMarkersAtom = atom((get) =>
   get(sourceAtom).then(([data]) => processBiomarkers(data)),
 )
 
-export const notesAtom = atom((get) => get(sourceAtom).then(([, notes]) => processTime(notes)))
+const asyncNotesAtom = atom((get) => get(sourceAtom).then(([, notes]) => processTime(notes)))
 
-export const noteValuesAtom = atom(async (get) => {
-  const notes = await get(notesAtom)
-  return Object.values(notes)
-})
+export const notesAtom = unwrap(asyncNotesAtom, () => ({}) as Notes)
 
-import { unwrap } from 'jotai/utils'
+export const noteValuesAtom = atom((get) => Object.values(get(notesAtom)))
 
 export const dataAtom = unwrap(getBioMarkersAtom, () => [] as BioMarker[])
 
@@ -38,29 +36,37 @@ export const rankedDataMapAtom = atom((get) => {
 
   if (data.length === 0) return map
 
-  // Optimization: Pre-allocate a single shared Float64Array buffer instead of creating
-  // a new one for every biomarker. Using .subarray() creates a zero-copy view, eliminating
-  // O(Biomarkers * N) array allocations and garbage collection overhead during data updates.
-  const maxLen = data[0][1].length
+  // Optimization: Pre-allocate shared buffers once instead of allocating per biomarker.
+  let maxLen = 0
+  for (let i = 0; i < data.length; i++) {
+    if (data[i][1].length > maxLen) maxLen = data[i][1].length
+  }
   const sharedBuffer = new Float64Array(maxLen)
+  const sharedValidIndices = new Int32Array(maxLen)
 
   for (let i = 0; i < data.length; i++) {
     const item = data[i]
     const rawValues = item[1]
     const len = rawValues.length
 
-    // Reset buffer up to len to avoid stale data from previous iteration
-    sharedBuffer.fill(0, 0, len)
-
+    let validCount = 0
     for (let j = 0; j < len; j++) {
-      const v = rawValues[j]
-      if (v !== null && v !== undefined && (v as any) !== '') {
-        sharedBuffer[j] = +v
+      const num = parseFiniteNumber(rawValues[j])
+      if (!Number.isNaN(num)) {
+        sharedBuffer[validCount] = num
+        sharedValidIndices[validCount] = j
+        validCount++
       }
     }
 
-    // Pass a zero-copy slice of the full length array to retain date alignment
-    map.set(item[0], rankData(sharedBuffer.subarray(0, len)))
+    const validRanks = rankData(sharedBuffer.subarray(0, validCount))
+    const alignedRanks = new Float64Array(len)
+    alignedRanks.fill(NaN)
+    for (let k = 0; k < validCount; k++) {
+      alignedRanks[sharedValidIndices[k]] = validRanks[k]
+    }
+
+    map.set(item[0], alignedRanks)
   }
   return map
 })

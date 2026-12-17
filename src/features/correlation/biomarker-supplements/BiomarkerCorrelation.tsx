@@ -4,17 +4,25 @@ import { XMarkIcon, ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom, dataMapAtom } from '../../../atom/dataAtom'
 import { correlationAlternativeAtom } from '../../../atom/correlationAtom'
-import { rankData, calculatePearson } from '../../../processors/stats'
+import { rankData, calculatePearson, parseFiniteNumber } from '../../../processors/stats'
 import { BiomarkerCorrelationProps, CorrelationResult } from '../types'
 import BiomarkerCorrelationGraph from './BiomarkerCorrelationGraph'
 import BiomarkerCorrelationBumpChart from './BiomarkerCorrelationBumpChart'
 
 const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorrelationProps) => {
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [copiedFor, setCopiedFor] = React.useState<string | null>(null)
+  const isCopied = !!biomarkerId && copiedFor === biomarkerId
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const noteValues = useAtomValue(noteValuesAtom)
   const dataMap = useAtomValue(dataMapAtom) // Access pre-calculated O(1) map
   const alpha = 0.05
   const alternative = useAtomValue(correlationAlternativeAtom)
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   const correlations = useMemo(() => {
     if (!biomarkerId) return []
@@ -40,7 +48,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
     const results: CorrelationResult[] = []
 
     // Optimization: Hoist invariant calculations outside the loop
-    // 1. Identify valid indices: where biomarker value > 0 AND note exists
+    // 1. Identify valid indices: where biomarker value is finite numeric AND note exists
     // Pre-allocate typed arrays to avoid Array.push() overhead in the hot loop
     const maxLen = rawValues.length
     const validIndicesArray = new Int32Array(maxLen)
@@ -48,14 +56,11 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
     let count = 0
 
     for (let index = 0; index < maxLen; index++) {
-      const val = rawValues[index]
-      if (val !== null && val !== undefined) {
-        const numVal = Number(val)
-        if (!isNaN(numVal) && numVal > 0 && index < noteValues.length) {
-          validIndicesArray[count] = index
-          filteredBiomarkerValuesArray[count] = numVal
-          count++
-        }
+      const numVal = parseFiniteNumber(rawValues[index])
+      if (!Number.isNaN(numVal) && index < noteValues.length) {
+        validIndicesArray[count] = index
+        filteredBiomarkerValuesArray[count] = numVal
+        count++
       }
     }
 
@@ -156,8 +161,6 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
     return results.sort((a, b) => a.pValue - b.pValue)
   }, [biomarkerId, noteValues, dataMap, alpha, alternative])
 
-  if (!biomarkerId) return null
-
   return (
     <Transition appear show={!!biomarkerId} as={Fragment}>
       <Dialog as="div" className="relative z-50" onClose={onClose}>
@@ -201,9 +204,14 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                                 `${item.name}\t${item.count}\t${item.pValue.toFixed(4)}\t${item.rho.toFixed(3)}`,
                             )
                             .join('\n')
-                          navigator.clipboard.writeText(header + rows)
-                          setIsCopied(true)
-                          setTimeout(() => setIsCopied(false), 2000)
+                          navigator.clipboard
+                            .writeText(header + rows)
+                            .then(() => {
+                              setCopiedFor(biomarkerId ?? null)
+                              if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                              copyTimerRef.current = setTimeout(() => setCopiedFor(null), 2000)
+                            })
+                            .catch((err) => console.error('Failed to copy to clipboard:', err))
                         }}
                         className={`px-2 py-1 border text-xs rounded flex items-center justify-center gap-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-w-[70px] ${
                           isCopied
@@ -238,13 +246,13 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                 </div>
 
                 <div className="overflow-y-auto flex-grow p-6 pt-0">
-                  {correlations.length > 0 && (
+                  {biomarkerId && correlations.length > 0 && (
                     <BiomarkerCorrelationGraph
                       biomarkerId={biomarkerId}
                       correlations={correlations}
                     />
                   )}
-                  {correlations.length >= 2 && (
+                  {biomarkerId && correlations.length >= 2 && (
                     <BiomarkerCorrelationBumpChart
                       targetBiomarker={biomarkerId}
                       correlations={correlations}
@@ -291,7 +299,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                           </td>
                           <td
                             className={`py-2 px-2 text-sm text-right font-mono whitespace-nowrap ${
-                              item.pValue < 0.05 ? 'text-green-400 font-bold' : 'text-gray-400'
+                              item.pValue <= 0.05 ? 'text-green-400 font-bold' : 'text-gray-400'
                             }`}
                           >
                             {item.pValue.toFixed(4)}
@@ -309,7 +317,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                             role="status"
                             aria-live="polite"
                           >
-                            No correlations found (p &le; 0.1, filtered &gt; 0).
+                            No correlations found (p &le; 0.1).
                           </td>
                         </tr>
                       )}

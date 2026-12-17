@@ -1,4 +1,5 @@
 import type { Entry, RawEntry } from '../types/biomarker'
+import { normalizeBiomarkerName } from './pre/convertName'
 
 export default (inputs: Array<RawEntry>): Entry[] => {
   // Optimization: Pre-compute a lookup Map of entries to avoid O(N) Array.find()
@@ -11,12 +12,16 @@ export default (inputs: Array<RawEntry>): Entry[] => {
     const info = inputs[index]
     const entries = info.entries
     for (let i = 0; i < entries.length; i++) {
-      const [name, value, unit, extra] = entries[i]
+      const [rawName, value, unit, extra] = entries[i]
+      const name = normalizeBiomarkerName(rawName)
       const strValue = typeof value === 'number' ? String(value) : value
       let matchedEntry = map.get(name)
 
       if (matchedEntry) {
         matchedEntry[1][index] = strValue
+        if (!matchedEntry[2] && unit) {
+          matchedEntry[2] = unit
+        }
       } else {
         // ⚡ Bolt Optimization: Replaced `Array.from<string>({ length: len })` with
         // `new Array<string>(len).fill(undefined as any)` to avoid closure allocation

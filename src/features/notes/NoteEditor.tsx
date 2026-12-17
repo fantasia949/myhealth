@@ -1,4 +1,4 @@
-import { Fragment, useState, useCallback } from 'react'
+import { Fragment, useState, useCallback, useRef, useEffect } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import {
   XMarkIcon,
@@ -25,58 +25,100 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const [status, setStatus] = useState<{
     type: 'success' | 'error' | 'info'
     message: string
+    action?: 'load' | 'save'
   } | null>(null)
+  const isMountedRef = useRef(true)
+  const loadRequestIdRef = useRef(0)
+  const saveRequestIdRef = useRef(0)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
+  const handleClose = useCallback(() => {
+    saveRequestIdRef.current++
+    setIsSaving(false)
+    onClose()
+  }, [onClose])
 
   const loadNote = useCallback(async () => {
+    const reqId = ++loadRequestIdRef.current
+    saveRequestIdRef.current++
+    setIsSaving(false)
     setIsLoading(true)
     setStatus(null)
     try {
       const content = await fetchQuickNote(gistToken)
+      if (!isMountedRef.current || reqId !== loadRequestIdRef.current) return
       setNoteContent(content)
     } catch (err: any) {
+      if (!isMountedRef.current || reqId !== loadRequestIdRef.current) return
       console.error('Error loading note:', err)
       setStatus({
         type: 'error',
         message: err.message || 'Failed to load note from Gist',
+        action: 'load',
       })
     } finally {
-      setIsLoading(false)
+      if (isMountedRef.current && reqId === loadRequestIdRef.current) {
+        setIsLoading(false)
+      }
     }
   }, [gistToken])
 
   const handleSave = async () => {
-    if (!gistToken) {
+    const trimmedToken = gistToken?.trim()
+    if (!trimmedToken) {
       setStatus({
         type: 'error',
         message:
           'Gist Token is missing. Please enter your Gist Token in the input field at the bottom of the page.',
+        action: 'save',
       })
       return
     }
 
+    const reqId = ++saveRequestIdRef.current
     setIsSaving(true)
     setStatus(null)
 
     try {
-      await saveQuickNote(noteContent, gistToken)
+      await saveQuickNote(noteContent, trimmedToken)
+      if (!isMountedRef.current || reqId !== saveRequestIdRef.current) return
       setStatus({
         type: 'success',
         message: 'Note saved to Gist successfully!',
       })
     } catch (err: any) {
+      if (!isMountedRef.current || reqId !== saveRequestIdRef.current) return
       console.error('Error saving note:', err)
       setStatus({
         type: 'error',
         message: err.message || 'Failed to save note to Gist',
+        action: 'save',
       })
     } finally {
-      setIsSaving(false)
+      if (isMountedRef.current && reqId === saveRequestIdRef.current) {
+        setIsSaving(false)
+      }
     }
   }
 
   return (
-    <Transition appear show={isOpen} as={Fragment} beforeEnter={loadNote}>
-      <Dialog as="div" className="relative z-50" onClose={onClose}>
+    <Transition
+      appear
+      show={isOpen}
+      as={Fragment}
+      beforeEnter={loadNote}
+      afterLeave={() => {
+        saveRequestIdRef.current++
+        setIsSaving(false)
+      }}
+    >
+      <Dialog as="div" className="relative z-50" onClose={handleClose}>
         {/* Dimming backdrop overlay */}
         <Transition.Child
           as={Fragment}
@@ -125,7 +167,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                       </a>
                       <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleClose}
                         className="p-1 text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors"
                         aria-label="Close note editor"
                         title="Close note editor"
@@ -149,7 +191,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                       {status.type === 'error' && (
                         <button
                           type="button"
-                          onClick={loadNote}
+                          onClick={status.action === 'save' ? handleSave : loadNote}
                           className="ml-2 underline text-red-200 hover:text-white"
                         >
                           Retry
@@ -172,8 +214,12 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                       </div>
                     ) : (
                       <textarea
+                        aria-label="Quick notes content"
                         value={noteContent}
-                        onChange={(e) => setNoteContent(e.target.value)}
+                        onChange={(e) => {
+                          setNoteContent(e.target.value)
+                          setStatus((prev) => (prev?.type === 'success' ? null : prev))
+                        }}
                         placeholder="Type your quick notes here..."
                         className="w-full flex-1 p-3 bg-gray-900/80 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-500 resize-none focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent font-mono leading-relaxed"
                       />
@@ -184,7 +230,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                   <div className="pt-3 border-t border-gray-700 flex items-center justify-end gap-3">
                     <button
                       type="button"
-                      onClick={onClose}
+                      onClick={handleClose}
                       className="px-4 py-2 text-xs font-medium text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg"
                     >
                       Close

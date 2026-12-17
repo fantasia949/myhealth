@@ -68,10 +68,8 @@ const range: Record<string, number[]> = {
   'SL TB non lớn': [0, 0.3],
   'RDW-SD': [35, 56],
   'SL tiểu cầu KT lớn': [8, 129],
-  'Tỉ lệ tiểu cầu có KT lớn': [5, 29],
-  'Neutropil / Lymphocite': [1.2, 2],
+  'Neutro / Lympho': [1.2, 2],
   'TG / HDL': [0, 1.1],
-  'Total Cholesterol / HDL': [1, 3],
   'HOMA-IR': [0, 2],
   'HOMA-S(%S)': [75, 250],
   'HOMA-B(%B)': [80, 120],
@@ -88,7 +86,6 @@ const range: Record<string, number[]> = {
   Clo: [96, 106],
   Calcium: [2.15, 2.5],
   Cortisol: [140, 690],
-  Phospho: [2.8, 4.0],
   FSH: [1.5, 12.4],
   LH: [1.7, 8.6],
   VLDL: [5, 40],
@@ -170,7 +167,7 @@ export default (entry: Entry, strict?: boolean): Entry => {
     const len = values.length
     const optimality = Array<boolean>(len)
     for (let i = 0; i < len; i++) {
-      optimality[i] = extra.isNotOptimal?.(parseFloat(values[i])) ?? false
+      optimality[i] = extra.isNotOptimal(values[i])
     }
     extra.optimality = optimality
   } else if (extra) {

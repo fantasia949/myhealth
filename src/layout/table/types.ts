@@ -6,6 +6,7 @@ export interface TableProps {
   showOrigColumns: boolean
   selected: string[]
   onSelect: (name: string) => void
+  onSelectMany?: (names: string[], checked: boolean) => void
   showRecords: number
   onClearFilters?: () => void
   setCorrelationSupplement?: (name: string | null) => void

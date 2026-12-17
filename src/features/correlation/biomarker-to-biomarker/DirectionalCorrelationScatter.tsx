@@ -3,16 +3,20 @@ import { InformationCircleIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
 import ReactECharts from 'echarts-for-react'
 import { dataMapAtom } from '../../../atom/dataAtom'
+import { CHART_PALETTE } from '../../../config/chartPalette'
+import { parseFiniteNumber } from '../../../processors/stats'
+import { escapeHtml } from '../../../utils/escapeHtml'
+
 interface DirectionalCorrelationScatterProps {
   target: string
   correlations: [string, number, number][] // [biomarker, pValue, coeff]
   alternative: 'less' | 'greater' | 'two-sided'
 }
-import { CHART_PALETTE } from '../../../config/chartPalette'
 
 export default React.memo(
   ({ target, correlations, alternative }: DirectionalCorrelationScatterProps) => {
     const dataMap = useAtomValue(dataMapAtom)
+    const [showInfo, setShowInfo] = useState(false)
 
     // Sort correlations by absolute coefficient to find the strongest ones
     const sortedCorrelations = useMemo(() => {
@@ -66,9 +70,9 @@ export default React.memo(
       const scatterData: [number, number][] = []
       const len = Math.min(targetValues.length, selectedValues.length)
       for (let i = 0; i < len; i++) {
-        const x = targetValues[i]
-        const y = selectedValues[i]
-        if (x != null && !Number.isNaN(x) && y != null && !Number.isNaN(y)) {
+        const x = parseFiniteNumber(targetValues[i])
+        const y = parseFiniteNumber(selectedValues[i])
+        if (!Number.isNaN(x) && !Number.isNaN(y)) {
           scatterData.push([x, y])
         }
       }
@@ -107,8 +111,8 @@ export default React.memo(
             const data = params.data as [number, number]
             return `
               <div style="font-weight:bold;margin-bottom:4px;">Observation</div>
-              ${target}: ${data[0].toFixed(2)}<br/>
-              ${actualSelectedBiomarker}: ${data[1].toFixed(2)}
+              ${escapeHtml(target)}: ${data[0].toFixed(2)}<br/>
+              ${escapeHtml(actualSelectedBiomarker)}: ${data[1].toFixed(2)}
             `
           },
         },
@@ -182,8 +186,23 @@ export default React.memo(
                 Analyzing boundaries for {alternative} hypothesis
               </span>
             </h3>
-            <InformationCircleIcon className="h-4 w-4 text-gray-400 cursor-help hover:text-gray-200 transition-colors" />
-            <div className="absolute left-0 top-6 z-10 w-72 rounded-md bg-gray-800 p-3 text-xs text-gray-300 shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 border border-gray-700 pointer-events-none">
+            <button
+              type="button"
+              aria-label="About directional profile scatter plot"
+              aria-expanded={showInfo}
+              onClick={() => setShowInfo((prev) => !prev)}
+              onBlur={() => setShowInfo(false)}
+              className="text-gray-400 hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full transition-colors cursor-pointer"
+            >
+              <InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div
+              className={`absolute left-0 top-6 z-10 w-72 rounded-md bg-gray-800 p-3 text-xs text-gray-300 shadow-xl transition-all duration-200 border border-gray-700 pointer-events-none ${
+                showInfo
+                  ? 'opacity-100 visible'
+                  : 'opacity-0 invisible group-hover:opacity-100 group-focus-within:opacity-100 group-hover:visible group-focus-within:visible'
+              }`}
+            >
               This chart visualizes asymmetric and boundary-conditional relationships. The X-axis
               represents the Target Biomarker and the Y-axis is the Selected Correlated Biomarker.
               <br />

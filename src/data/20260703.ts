@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,13 +10,13 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '32.5', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.6', '%'],
     ['Độ phân bố HC (RDW-SD)', '46.4', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '127', 'G/'],
+    ['Số lượng tiểu cầu (PLT)', '127', 'G/L'],
     ['Thể tích trung bình TC (MPV)', '11.6', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.147', ''],
     ['Số lượng tiểu cầu có KT lớn', '47', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '37.1', '%'],
     ['Độ phân bố TC (PDW)', '16.5', ''],
-    ['Số lượng bạch cầu (WBC)', '3.53', 'G/'],
+    ['Số lượng bạch cầu (WBC)', '3.53', 'G/L'],
     ['Tỷ lệ % bạch cầu trung tính', '57.1', '%'],
     ['Tỷ lệ % bạch cầu Lympho', '34.5', '%'],
     ['Tỷ lệ % bạch cầu Mono', '8.1', '%'],
@@ -30,7 +31,7 @@ export default {
     ['AST', '19.94', 'U/L'],
     ['ALT', '20.34', 'U/L'],
     ['Gamma GT', '24.42', 'U/L'],
-    ['Protein máu', '65.0', 'g/'],
+    ['Protein máu', '65.0', 'g/L'],
     ['Albumin máu', '36.66', 'g/L'],
     ['Glucose máu', '4.75', 'mmol/L'],
     ['Cystatin C', '0.9', 'mg/L'],
@@ -73,11 +74,11 @@ export default {
     '-cacao',
     '+inulin',
     '+cistanche',
-    '+fuicodan',
+    '+fucoidan',
     '+apigenin',
     '+gingseng',
     '+delphidin',
     '-nac',
     '+astragalus',
   ],
-}
+} satisfies RawEntry

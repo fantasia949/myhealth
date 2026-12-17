@@ -1,16 +1,19 @@
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import { InformationCircleIcon } from '@heroicons/react/24/outline'
 import ReactECharts from 'echarts-for-react'
 import { EChartsOption } from 'echarts'
 import { CallbackDataParams } from 'echarts/types/dist/shared'
+import { CHART_PALETTE } from '../../../config/chartPalette'
+import { escapeHtml } from '../../../utils/escapeHtml'
+
 interface CorrelationPolarScatterProps {
   target: string
   correlations: [string, number, number][] // [name, pValue, coeff]
   alpha: number
 }
-import { CHART_PALETTE } from '../../../config/chartPalette'
 
 export default React.memo(({ target, correlations, alpha }: CorrelationPolarScatterProps) => {
+  const [showInfo, setShowInfo] = useState(false)
   const chartOption = useMemo<EChartsOption>(() => {
     if (!correlations || correlations.length === 0) return {}
 
@@ -63,14 +66,14 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
           const data = params.data as { name: string; value: [number, number, number, number] }
           if (!data) return ''
 
-          const name = data.name
+          const name = escapeHtml(data.name)
           const coeff = data.value[2]
           const pVal = data.value[3]
           const radius = data.value[0]
           const angle = data.value[1]
 
           return `
-            <div style="font-weight:bold;margin-bottom:4px;">${name} (Target: ${target})</div>
+            <div style="font-weight:bold;margin-bottom:4px;">${name} (Target: ${escapeHtml(target)})</div>
             <div>Coefficient: <span style="color:${coeff >= 0 ? CHART_PALETTE[7] : CHART_PALETTE[0]}">${coeff.toFixed(4)}</span></div>
             <div>P-Value: ${pVal.toExponential(4)}</div>
             <div style="margin-top:4px;font-size:11px;color:#999;">
@@ -146,8 +149,23 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
         <h3 className="text-sm font-medium text-gray-200">
           Correlation Directionality: <span className="text-gray-400 font-normal">Polar View</span>
         </h3>
-        <InformationCircleIcon className="h-4 w-4 text-gray-400 cursor-help hover:text-gray-200 transition-colors" />
-        <div className="absolute left-0 top-6 z-10 w-80 rounded-md bg-gray-800 p-3 text-xs text-gray-300 shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 border border-gray-700 pointer-events-none">
+        <button
+          type="button"
+          aria-label="About correlation directionality polar plot"
+          aria-expanded={showInfo}
+          onClick={() => setShowInfo((prev) => !prev)}
+          onBlur={() => setShowInfo(false)}
+          className="text-gray-400 hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full transition-colors cursor-pointer"
+        >
+          <InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <div
+          className={`absolute left-0 top-6 z-10 w-80 rounded-md bg-gray-800 p-3 text-xs text-gray-300 shadow-xl transition-all duration-200 border border-gray-700 pointer-events-none ${
+            showInfo
+              ? 'opacity-100 visible'
+              : 'opacity-0 invisible group-hover:opacity-100 group-focus-within:opacity-100 group-hover:visible group-focus-within:visible'
+          }`}
+        >
           This polar scatter plot groups correlated biomarkers by their directionality and
           significance.
           <br />

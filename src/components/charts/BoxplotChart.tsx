@@ -1,9 +1,13 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { labels } from '../../data'
+import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
+import { escapeHtml } from '../../utils/escapeHtml'
+
 interface BoxplotChartProps {
   name: string
-  values: number[]
+  values: (number | string | null)[]
 }
 
 const echartsOptions = {
@@ -117,8 +121,6 @@ function prepareBoxplotData(data: number[][]) {
   return { boxData, outliers }
 }
 
-import { useMemo } from 'react'
-
 export default memo(({ name, values }: BoxplotChartProps) => {
   const { periods, data } = useMemo(() => {
     // Group values by 6-month period (H1/H2)
@@ -126,8 +128,8 @@ export default memo(({ name, values }: BoxplotChartProps) => {
 
     const len = values.length
     for (let index = 0; index < len; index++) {
-      const item = values[index]
-      if (item === null || item === undefined) continue
+      const item = parseFiniteNumber(values[index])
+      if (Number.isNaN(item)) continue
 
       const label = labels[index]
       if (!label || label.length < 6) continue
@@ -190,13 +192,13 @@ export default memo(({ name, values }: BoxplotChartProps) => {
         datasetIndex: 0,
         data: data.boxData,
         itemStyle: {
-          color: '#5470C688',
-          borderColor: '#5470C6',
+          color: CHART_PALETTE[7] + '88',
+          borderColor: CHART_PALETTE[7],
         },
         tooltip: {
           formatter: function (param: any) {
             return [
-              '<strong>' + name + ' Distribution</strong><br/>',
+              '<strong>' + escapeHtml(name) + ' Distribution</strong><br/>',
               'Max: ' + param.data[5].toFixed(2),
               'Q3: ' + param.data[4].toFixed(2),
               'Median: ' + param.data[3].toFixed(2),
@@ -212,11 +214,11 @@ export default memo(({ name, values }: BoxplotChartProps) => {
         datasetIndex: 1,
         data: data.outliers,
         itemStyle: {
-          color: '#CF6D6C',
+          color: CHART_PALETTE[6],
         },
         tooltip: {
           formatter: function (param: any) {
-            return `<strong>Outlier</strong><br/>Value: ${param.data[1]}`
+            return `<strong>Outlier</strong><br/>Value: ${escapeHtml(param.data[1])}`
           },
         },
       },

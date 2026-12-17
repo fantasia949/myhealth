@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -99,4 +100,4 @@ export default {
     'solanum lower hba1c?',
     'melatonin, theanine, tmg higher liver enzymes?',
   ],
-}
+} satisfies RawEntry

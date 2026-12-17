@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,8 +10,8 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '33.3', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.4', '%'],
     ['Độ phân bố HC (RDW-SD)', '45.9', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '123', 'G/'],
-    ['Thể tích trung bình TC (MPV)', '12.3', 'f'],
+    ['Số lượng tiểu cầu (PLT)', '123', 'G/L'],
+    ['Thể tích trung bình TC (MPV)', '12.3', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.151', ''],
     ['Số lượng tiểu cầu có KT lớn', '49', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '39.9', '%'],
@@ -33,7 +34,7 @@ export default {
     ['Bilirubin trực tiếp', '2.45', 'µmol/L'],
     ['Bilirubin gián tiếp', '3.14', 'µmol/L'],
     ['Gamma GT', '18.41', 'U/L'],
-    ['Protein máu', '63.5', 'g/'],
+    ['Protein máu', '63.5', 'g/L'],
     ['Albumin máu', '39.90', 'g/L'],
     ['Glucose máu', '4.40', 'mmol/L'],
     ['Cystatin C', '0.9', 'mg/L'],
@@ -61,7 +62,7 @@ export default {
     '+delphidin',
     '+cacao',
     '+incarin',
-    '+hmb',
+    '+HMB',
     '-fucoidan',
     '+ngoc-truc',
     '+sinh-dia',
@@ -87,4 +88,4 @@ export default {
     '+calcium-citrate',
     '++magesium',
   ],
-}
+} satisfies RawEntry

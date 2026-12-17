@@ -3,11 +3,12 @@ import ReactECharts from 'echarts-for-react'
 import { EChartsOption } from 'echarts'
 import { EChartsReactProps } from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
-import { nonInferredDataAtom, rankedDataMapAtom } from '../../../atom/dataAtom'
+import { nonInferredDataAtom } from '../../../atom/dataAtom'
 import { correlationMethodAtom } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearmanRanked } from '../../../processors/stats'
+import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface KeystoneCentralityScatterProps {
   target: string
@@ -18,10 +19,9 @@ export default React.memo(function KeystoneCentralityScatter({
 }: KeystoneCentralityScatterProps) {
   const [showOptimal, setShowOptimal] = useState(false)
   const data = useAtomValue(nonInferredDataAtom)
-  const rankedDataMap = useAtomValue(rankedDataMapAtom)
   const method = useAtomValue(correlationMethodAtom)
 
-  const chartData = useMemo(() => {
+  const baseData = useMemo(() => {
     if (!Array.isArray(data) || data.length === 0) return []
 
     const validData = data.filter((d) => !CORRELATION_EXCLUDED_BIOMARKERS.includes(d[0]))
@@ -29,15 +29,18 @@ export default React.memo(function KeystoneCentralityScatter({
 
     if (n < 2) return []
 
-    // 1. Calculate OOR Frequency for each valid biomarker
-    // 2. Calculate average absolute correlation for each valid biomarker
+    const results: { name: string; centrality: number; oorFrequency: number }[] = []
 
-    const results: { name: string; centrality: number; oorFrequency: number; isTarget: boolean }[] =
-      []
-
-    const maxLen = data.length > 0 ? data[0][1].length : 0
-    const xPearson = new Float64Array(maxLen)
-    const yPearson = new Float64Array(maxLen)
+    let maxLen = 0
+    for (let i = 0; i < n; i++) {
+      const len = validData[i][1].length
+      if (len > maxLen) maxLen = len
+    }
+    const parsedSource = new Float64Array(maxLen)
+    const validSourceIndices = new Int32Array(maxLen)
+    const xPair = new Float64Array(maxLen)
+    const yPair = new Float64Array(maxLen)
+    const corrOptions = { alpha: 0.05, alternative: 'two-sided' as const }
 
     for (let i = 0; i < n; i++) {
       const sourceItem = validData[i]
@@ -45,19 +48,20 @@ export default React.memo(function KeystoneCentralityScatter({
       const sourceValues = sourceItem[1]
       const extra = sourceItem[3]
 
-      // Compute OOR Frequency
+      // Un-ranged biomarkers have no reference bounds, so skip them from OOR frequency plot
+      if (!extra.range) continue
+
       let oorCount = 0
       const optimality = extra.optimality
       let totalValidOOR = 0
+      let validSourceCount = 0
 
-      if (optimality && optimality.length > 0) {
-        // Find how many valid data points there are (not null/undefined)
-        for (let k = 0; k < sourceValues.length; k++) {
-          if (
-            sourceValues[k] !== null &&
-            sourceValues[k] !== undefined &&
-            (sourceValues[k] as any) !== ''
-          ) {
+      for (let k = 0; k < sourceValues.length; k++) {
+        const num = parseFiniteNumber(sourceValues[k])
+        if (!Number.isNaN(num)) {
+          parsedSource[k] = num
+          validSourceIndices[validSourceCount++] = k
+          if (optimality && optimality.length > 0) {
             totalValidOOR++
             if (optimality[k]) {
               oorCount++
@@ -69,72 +73,39 @@ export default React.memo(function KeystoneCentralityScatter({
       if (totalValidOOR < 4) continue
 
       const oorFrequency = (oorCount / totalValidOOR) * 100
-      if (!showOptimal && oorFrequency === 0) continue
 
       // Compute Centrality
       let sumAbsCorr = 0
       let validCorrelations = 0
 
-      const sourceRanks = rankedDataMap.get(sourceName)
-
-      // Pre-parse the source values and record valid indices for Pearson
-      const validSourceIndices: number[] = []
-      if (method === 'pearson') {
-        for (let k = 0; k < sourceValues.length; k++) {
-          const v = sourceValues[k]
-          if (v !== null && v !== undefined && (v as any) !== '') {
-            validSourceIndices.push(k)
-          }
-        }
-      }
-
       for (let j = 0; j < n; j++) {
         if (i === j) continue // Exclude self
 
         const targetItem = validData[j]
-        const targetName = targetItem[0]
+        const targetValues = targetItem[1]
+        let count = 0
 
-        let absCorr = 0
-
-        if (method === 'pearson') {
-          const targetValues = targetItem[1]
-          let count = 0
-
-          for (let k = 0; k < validSourceIndices.length; k++) {
-            const idx = validSourceIndices[k]
-            const tv = targetValues[idx]
-            if (tv !== null && tv !== undefined && (tv as any) !== '') {
-              xPearson[count] = +sourceValues[idx]!
-              yPearson[count] = +tv
-              count++
-            }
+        for (let k = 0; k < validSourceCount; k++) {
+          const idx = validSourceIndices[k]
+          const tNum = parseFiniteNumber(targetValues[idx])
+          if (!Number.isNaN(tNum)) {
+            xPair[count] = parsedSource[idx]
+            yPair[count] = tNum
+            count++
           }
+        }
 
-          if (count >= 4) {
-            const result = calculatePearson(
-              xPearson.subarray(0, count),
-              yPearson.subarray(0, count),
-              { alpha: 0.05, alternative: 'two-sided' },
-            )
-            absCorr = Math.abs(result.statistic)
-            if (!isNaN(absCorr)) {
-              sumAbsCorr += absCorr
-              validCorrelations++
-            }
-          }
-        } else {
-          // Spearman
-          const targetRanks = rankedDataMap.get(targetName)
-          if (sourceRanks && targetRanks) {
-            const result = calculateSpearmanRanked(sourceRanks, targetRanks, {
-              alpha: 0.05,
-              alternative: 'two-sided',
-            })
-            absCorr = Math.abs(result.statistic)
-            if (!isNaN(absCorr)) {
-              sumAbsCorr += absCorr
-              validCorrelations++
-            }
+        if (count >= 4) {
+          const xSlice = xPair.subarray(0, count)
+          const ySlice = yPair.subarray(0, count)
+          const result =
+            method === 'pearson'
+              ? calculatePearson(xSlice, ySlice, corrOptions)
+              : calculateSpearman(xSlice, ySlice, corrOptions)
+          const absCorr = Math.abs(result.pcorr)
+          if (Number.isFinite(absCorr)) {
+            sumAbsCorr += absCorr
+            validCorrelations++
           }
         }
       }
@@ -145,12 +116,31 @@ export default React.memo(function KeystoneCentralityScatter({
         name: sourceName,
         centrality,
         oorFrequency,
-        isTarget: sourceName === target,
       })
     }
 
     return results
-  }, [data, rankedDataMap, method, target, showOptimal])
+  }, [data, method])
+
+  const chartData = useMemo(() => {
+    const filtered: {
+      name: string
+      centrality: number
+      oorFrequency: number
+      isTarget: boolean
+    }[] = []
+    for (let i = 0; i < baseData.length; i++) {
+      const item = baseData[i]
+      if (!showOptimal && item.oorFrequency === 0) continue
+      filtered.push({
+        name: item.name,
+        centrality: item.centrality,
+        oorFrequency: item.oorFrequency,
+        isTarget: item.name === target,
+      })
+    }
+    return filtered
+  }, [baseData, target, showOptimal])
 
   const option = useMemo<EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'>>(() => {
     if (chartData.length === 0) return {}
@@ -163,7 +153,7 @@ export default React.memo(function KeystoneCentralityScatter({
         formatter: (params: any) => {
           const data = params.data
           return `
-            <div style="font-weight:bold;margin-bottom:4px;">${data.name}</div>
+            <div style="font-weight:bold;margin-bottom:4px;">${escapeHtml(data.name)}</div>
             Centrality: ${data.value[0].toFixed(3)}<br/>
             Out-of-Range: ${data.value[1].toFixed(1)}%
           `
@@ -173,7 +163,7 @@ export default React.memo(function KeystoneCentralityScatter({
         textStyle: { color: '#f3f4f6' },
       },
       grid: {
-        top: 40,
+        top: 24,
         right: 40,
         bottom: 40,
         left: 50,
@@ -230,17 +220,17 @@ export default React.memo(function KeystoneCentralityScatter({
     }
   }, [chartData])
 
-  if (chartData.length === 0) {
+  if (baseData.length === 0) {
     return (
-      <div className="flex items-center justify-center h-[400px] text-gray-500 text-sm">
+      <div className="flex items-center justify-center h-[400px] text-gray-400 text-sm">
         Not enough data to compute centrality.
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col relative">
-      <div className="absolute top-0 right-4 z-10 flex items-center gap-2">
+    <div className="flex flex-col">
+      <div className="flex justify-end items-center gap-2 px-2 pb-1">
         <input
           type="checkbox"
           id="showOptimal"
@@ -252,12 +242,20 @@ export default React.memo(function KeystoneCentralityScatter({
           Show 100% Optimal Biomarkers
         </label>
       </div>
-      <ReactECharts
-        option={option}
-        style={{ height: '400px', width: '100%' }}
-        notMerge={true}
-        lazyUpdate={true}
-      />
+      {chartData.length === 0 ? (
+        <div className="flex items-center justify-center h-[360px] text-gray-400 text-sm">
+          All ranged biomarkers are 100% optimal. Enable &ldquo;Show 100% Optimal Biomarkers&rdquo;
+          to view them.
+        </div>
+      ) : (
+        <ReactECharts
+          option={option}
+          style={{ height: '400px', width: '100%' }}
+          theme="dark"
+          notMerge={true}
+          lazyUpdate={true}
+        />
+      )}
     </div>
   )
 })

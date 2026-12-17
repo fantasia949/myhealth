@@ -101,10 +101,31 @@ ${PROMPT.CONSTRAINS}`
       }),
     },
   )
-  const data = await response.json()
-  if (data.candidates?.[0]) {
-    return data.candidates[0].content.parts[0].text
-  } else {
-    throw new Error(data.error.message)
+  let data: any
+  try {
+    data = await response.json()
+  } catch {
+    throw new Error(`Gemini API request failed (${response.status} ${response.statusText})`)
   }
+
+  const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+    ? (data.candidates[0].content.parts as Array<{ text?: unknown; thought?: boolean }>)
+    : []
+  const answerParts = parts.filter((part) => typeof part?.text === 'string' && !part.thought)
+  const fallbackParts =
+    answerParts.length > 0 ? answerParts : parts.filter((part) => typeof part?.text === 'string')
+  const text =
+    fallbackParts.length > 0
+      ? fallbackParts.map((part) => part.text as string).join('\n')
+      : undefined
+  if (response.ok && typeof text === 'string' && text.length > 0) {
+    return text
+  }
+
+  const errorMessage =
+    data?.error?.message ||
+    (!response.ok
+      ? `Gemini API request failed (${response.status} ${response.statusText})`
+      : 'No analysis returned by Gemini API')
+  throw new Error(errorMessage)
 }

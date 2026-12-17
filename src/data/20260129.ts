@@ -1,3 +1,4 @@
+import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
@@ -9,13 +10,13 @@ export default {
     ['Nồng độ Hb trung bình HC (MCHC)', '32.6', 'g/dL'],
     ['Độ phân bố HC (RDW-CV)', '13.4', '%'],
     ['Độ phân bố HC (RDW-SD)', '45.6', 'fL'],
-    ['Số lượng tiểu cầu (PLT)', '126', 'G/'],
+    ['Số lượng tiểu cầu (PLT)', '126', 'G/L'],
     ['Thể tích trung bình TC (MPV)', '11.6', 'fL'],
     ['Thể tích khối tiểu cầu (PCT)', '0.146', ''],
     ['Số lượng tiểu cầu có KT lớn', '46', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '36.9', '%'],
     ['Độ phân bố TC (PDW)', '16.6', ''],
-    ['Số lượng bạch cầu (WBC)', '3.28', 'G/'],
+    ['Số lượng bạch cầu (WBC)', '3.28', 'G/L'],
     ['Tỷ lệ % bạch cầu trung tính', '52.8', '%'],
     ['Tỷ lệ % bạch cầu Lympho', '41.5', '%'],
     ['Tỷ lệ % bạch cầu Mono', '5.4', '%'],
@@ -34,7 +35,7 @@ export default {
     ['Albumin máu', '42.37', 'g/L'],
     ['Glucose máu', '4.55', 'mmol/L'],
     ['Cystatin C', '0.836', 'mg/L'],
-    ['Creatinin máu', '107.33', 'µmol/'],
+    ['Creatinin máu', '107.33', 'µmol/L'],
     ['Uric acid máu', '302.90', 'µmol/L'],
     ['Triglyceride', '0.70', 'mmol/L'],
     ['Cholesterol', '4.72', 'mmol/L'],
@@ -45,13 +46,13 @@ export default {
     ['eGFR (Creatinin-Cystatin C máu)', '95.0', 'ml/phút/1.73m²'],
     ['CRP-hs', '0.46', 'mg/L'],
     ['Ketone/Máu', '0.160', 'mmol/L'],
-    ['eGFR', '78.0', 'ml/phút/1.73m'],
+    ['eGFR', '78.0', 'ml/phút/1.73m2'],
     ['HOMA-B(%B)', '59.9', ''],
     ['HOMA1-IR', '0.6', ''],
     ['HOMA-S(%S)', '269.7', ''],
     ['Ferritin', '275.8', 'ng/mL'],
     ['Insulin', '2.77', 'µU/mL'],
-    ['Vitamin D Total', '53.03', 'ng/m'],
+    ['Vitamin D Total', '53.03', 'ng/ml'],
     ['HOMA2-IR', '0.37', ''],
     ['Testosterone', '27.69', 'nmol/L'],
     ['Định lượng Cortisol máu', '326.2', 'nmol/L'],
@@ -99,4 +100,4 @@ export default {
     '-gingseng',
     '+egg',
   ],
-}
+} satisfies RawEntry

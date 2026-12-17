@@ -14,15 +14,23 @@ export default (notes: Notes) => {
 
     for (let j = 0; j < noteItems.length; j++) {
       const item = noteItems[j]
-      const isExcluded = item.startsWith('-')
       const isTransient = /(~|\?)/.test(item)
       const isNote = /(\*)/.test(item)
 
       if (isNote) continue
 
-      const token = item.replaceAll(/^(\+|-|~)*/g, '')
-      if (isTransient) {
+      const strippedLeading = item.replace(/^(?:\+|~)+/, '')
+      const isExcluded = strippedLeading.startsWith('-')
+      const token = item.replace(/^(?:\+|-|~)+|\?+$/g, '')
+      if (!token) continue
+      const wasActive = supps.has(token)
+      if (isTransient && !isExcluded && !wasActive) {
         transients.push(token)
+      } else if (!isTransient && !isExcluded) {
+        const transientIdx = transients.indexOf(token)
+        if (transientIdx !== -1) {
+          transients.splice(transientIdx, 1)
+        }
       }
       if (isExcluded) {
         supps.delete(token)

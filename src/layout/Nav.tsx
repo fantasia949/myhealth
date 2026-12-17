@@ -1,6 +1,5 @@
-import React, { Fragment } from 'react'
+import React from 'react'
 import cn from 'classnames'
-import { Popover, Transition } from '@headlessui/react'
 import {
   Bars3Icon,
   XMarkIcon,
@@ -9,30 +8,25 @@ import {
   CalendarIcon,
   ChartBarIcon,
   ClockIcon,
-  ChevronDownIcon,
   BeakerIcon,
   SparklesIcon,
-  ArrowLeftIcon,
   DocumentTextIcon,
 } from '@heroicons/react/24/outline'
 import { tags } from '../processors'
 import { askBiomarkerAnalysis } from '../features/ai/askBiomarkerAnalysis'
 import { useAtom, useAtomValue } from 'jotai'
 import {
-  visibleDataAtom,
   dataAtom,
   aiKeyAtom,
   gistTokenAtom,
   aiModelAtom,
-  rankedDataMapAtom,
   nonInferredDataAtom,
-  noteValuesAtom,
   averageCountAtom,
 } from '../atom/dataAtom'
 import { Spinner } from '../components/ui/Spinner'
 import AskAIDrawer from '../features/ai/AskAIDrawer'
+import AnalyzeMenu from './AnalyzeMenu'
 import MobileMenuDrawer from './MobileMenuDrawer'
-import type { NoteRecord } from '../types/notes'
 
 type NavProps = {
   selected: string[]
@@ -86,35 +80,14 @@ export default React.memo<NavProps>(
     const key = useAtomValue(aiKeyAtom)
     const model = useAtomValue(aiModelAtom)
     const gistToken = useAtomValue(gistTokenAtom)
-    const data = useAtomValue(visibleDataAtom)
     const fullData = useAtomValue(dataAtom)
     const nonInferredData = useAtomValue(nonInferredDataAtom)
-    const noteValues = useAtomValue(noteValuesAtom) as NoteRecord[]
-    const rankedDataMap = useAtomValue(rankedDataMapAtom)
-
-    // Optimization: Pre-calculate unique supplements for the dropdown
-    const uniqueSupplements = React.useMemo(() => {
-      const supps = new Set<string>()
-      for (let i = 0; i < noteValues.length; i++) {
-        const note = noteValues[i]
-        if (note && note.supps) {
-          for (let j = 0; j < note.supps.length; j++) {
-            supps.add(note.supps[j])
-          }
-        }
-      }
-      const arr = new Array<string>(supps.size)
-      let idx = 0
-      for (const s of supps) {
-        arr[idx++] = s
-      }
-      return arr.sort()
-    }, [noteValues])
 
     const [show, setShow] = React.useState(false)
     const [isAsking, setIsAsking] = React.useState(false)
     const [isScrolled, setIsScrolled] = React.useState(false)
     const searchInputRef = React.useRef<HTMLInputElement>(null)
+    const askRequestIdRef = React.useRef(0)
 
     // Optimization: Memoize tag buttons to prevent re-rendering on every keystroke
     const tagElements = React.useMemo(() => {
@@ -128,6 +101,7 @@ export default React.memo<NavProps>(
             key={tag}
             type="button"
             data-tag={tag}
+            aria-pressed={isSelectedTag}
             onClick={onFilterByTag}
             className={cn(
               'px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap',
@@ -155,6 +129,7 @@ export default React.memo<NavProps>(
             key={tag}
             type="button"
             data-tag={tag}
+            aria-pressed={isSelectedTag}
             onClick={(e) => {
               onFilterByTag(e)
               setShow(false)
@@ -182,9 +157,6 @@ export default React.memo<NavProps>(
         : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800/50',
     )
 
-    // Submenu state for Analyze Popover
-    const [activeSubMenu, setActiveSubMenu] = React.useState<'main' | 'supplements'>('main')
-
     React.useEffect(() => {
       const handleScroll = () => {
         setIsScrolled(window.scrollY > 10)
@@ -195,17 +167,28 @@ export default React.memo<NavProps>(
 
     React.useEffect(() => {
       const handleKeyDown = (e: KeyboardEvent) => {
+        const activeEl = document.activeElement as HTMLElement | null
+        const tagName = activeEl?.tagName
+        const isEditable =
+          tagName === 'INPUT' ||
+          tagName === 'TEXTAREA' ||
+          tagName === 'SELECT' ||
+          !!activeEl?.isContentEditable
+        const hasOpenDialog = !!document.querySelector('[role="dialog"], dialog[open]')
+        const searchEl = searchInputRef.current
+        const isSearchVisible = !!searchEl && searchEl.offsetParent !== null
+
         if (
           e.key === '/' &&
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !['INPUT', 'TEXTAREA', 'SELECT'].includes(
-            (document.activeElement as HTMLElement)?.tagName,
-          )
+          !isEditable &&
+          !hasOpenDialog &&
+          isSearchVisible
         ) {
           e.preventDefault()
-          searchInputRef.current?.focus()
+          searchEl.focus()
         }
       }
       window.addEventListener('keydown', handleKeyDown)
@@ -213,32 +196,38 @@ export default React.memo<NavProps>(
     }, [])
 
     const [canvasText, setCanvasText] = React.useState<string | null>(null)
+    const [askedBiomarkers, setAskedBiomarkers] = React.useState<string[]>([])
 
     const onAskAI = React.useCallback(async () => {
       if (selected.length === 0) {
         return
       }
+      const requestedBiomarkers = [...selected]
+      const reqId = ++askRequestIdRef.current
       setIsAsking(true)
 
       try {
         const text = await askBiomarkerAnalysis({
-          selected,
-          visibleData: data,
+          selected: requestedBiomarkers,
           fullData,
           nonInferredData,
-          rankedDataMap,
           apiKey: key,
           model,
           filterTag,
         })
+        if (reqId !== askRequestIdRef.current) return
+        setAskedBiomarkers(requestedBiomarkers)
         setCanvasText(text)
       } catch (err) {
+        if (reqId !== askRequestIdRef.current) return
         console.error(err)
         alert(err)
       } finally {
-        setIsAsking(false)
+        if (reqId === askRequestIdRef.current) {
+          setIsAsking(false)
+        }
       }
-    }, [selected, data, filterTag, key, model, fullData, nonInferredData, rankedDataMap])
+    }, [selected, filterTag, key, model, fullData, nonInferredData])
 
     const [isGistViewerOpen, setIsGistViewerOpen] = React.useState(false)
     const [hasGistViewerMounted, setHasGistViewerMounted] = React.useState(false)
@@ -248,6 +237,7 @@ export default React.memo<NavProps>(
 
     const handleCloseAIDrawer = React.useCallback(() => {
       setCanvasText(null)
+      setAskedBiomarkers([])
     }, [])
 
     const handleOpenNoteEditor = React.useCallback(() => {
@@ -290,6 +280,7 @@ export default React.memo<NavProps>(
                 <button
                   type="button"
                   data-tag=""
+                  aria-pressed={isFilterTagNull}
                   onClick={onFilterByTag}
                   className={filterTagAllClasses}
                 >
@@ -301,7 +292,7 @@ export default React.memo<NavProps>(
                     type="button"
                     data-tag=""
                     onClick={onFilterByTag}
-                    className="px-3 py-1 text-xs font-medium text-gray-500 hover:text-accent transition-colors"
+                    className="px-3 py-1 text-xs font-medium text-gray-300 hover:text-white transition-colors"
                   >
                     Reset
                   </button>
@@ -315,6 +306,7 @@ export default React.memo<NavProps>(
                   </div>
                   <input
                     id="search-biomarkers"
+                    aria-label="Search biomarkers"
                     ref={searchInputRef}
                     type="search"
                     value={filterText}
@@ -323,7 +315,7 @@ export default React.memo<NavProps>(
                     className="block w-full bg-gray-900/50 border border-gray-700 rounded-lg py-1.5 pl-9 pr-12 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
                   />
                   <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                    <kbd className="hidden sm:inline-flex items-center px-1.5 font-sans text-[10px] font-medium text-gray-500 border border-gray-700 rounded bg-gray-800">
+                    <kbd className="hidden sm:inline-flex items-center px-1.5 font-sans text-[10px] font-medium text-gray-400 border border-gray-700 rounded bg-gray-800">
                       /
                     </kbd>
                   </div>
@@ -411,12 +403,13 @@ export default React.memo<NavProps>(
           </div>
 
           {/* Row 2: Context (Filters + Actions) */}
-          <div className="flex items-center justify-between px-6 py-2 border-t border-gray-800 h-12 bg-black/20 gap-4">
+          <div className="flex items-center justify-between px-4 md:px-6 py-2 border-t border-gray-800 h-12 bg-black/20 gap-2 md:gap-4">
             {/* Category Filters - Displayed in Row 2 only on desktop (>= md) */}
             <div className="hidden md:flex items-center gap-1 overflow-x-auto no-scrollbar mask-fade-right">
               <button
                 type="button"
                 data-tag=""
+                aria-pressed={isFilterTagNull}
                 onClick={onFilterByTag}
                 className={filterTagAllClasses}
               >
@@ -428,7 +421,7 @@ export default React.memo<NavProps>(
                   type="button"
                   data-tag=""
                   onClick={onFilterByTag}
-                  className="px-3 py-1 text-xs font-medium text-gray-500 hover:text-accent transition-colors"
+                  className="px-3 py-1 text-xs font-medium text-gray-300 hover:text-white transition-colors"
                 >
                   Reset
                 </button>
@@ -436,21 +429,21 @@ export default React.memo<NavProps>(
             </div>
 
             {/* Actions - Anchored to the right using ml-auto */}
-            <div className="flex items-center gap-3 ml-auto shrink-0">
+            <div className="flex items-center justify-end gap-2 sm:gap-3 ml-auto flex-1 md:flex-initial min-w-0">
               {selected.length > 0 && (
-                <div className="flex items-center gap-2 pr-3 border-r border-gray-800 mr-1">
-                  <div className="flex gap-1.5">
+                <div className="flex items-center gap-2 pr-2 sm:pr-3 border-r border-gray-800 mr-0.5 sm:mr-1 min-w-0">
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar min-w-0">
                     {selected.slice(0, 3).map((item) => (
                       <div
                         key={item}
-                        className="h-5 px-2 flex items-center bg-gray-800 border border-gray-700 rounded-md text-[10px] text-gray-400 animate-fade-in gap-1"
+                        className="h-5 px-2 flex items-center bg-gray-800 border border-gray-700 rounded-md text-[10px] text-gray-300 animate-fade-in gap-1 shrink-0"
                         title={item}
                       >
                         {item.length > 8 ? item.slice(0, 8) + '...' : item}
                         <button
                           type="button"
                           onClick={() => onSelect(item)}
-                          className="ml-1 text-gray-500 hover:text-accent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                          className="ml-1 text-gray-300 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                           aria-label={`Remove ${item}`}
                           title={`Remove ${item}`}
                         >
@@ -459,7 +452,7 @@ export default React.memo<NavProps>(
                       </div>
                     ))}
                     {selected.length > 3 && (
-                      <div className="h-5 px-1 flex items-center bg-gray-900 border border-gray-800 rounded-md text-[10px] text-gray-500">
+                      <div className="h-5 px-1.5 flex items-center bg-gray-900 border border-gray-800 rounded-md text-[10px] text-gray-300 shrink-0">
                         +{selected.length - 3}
                       </div>
                     )}
@@ -467,7 +460,7 @@ export default React.memo<NavProps>(
                   <button
                     type="button"
                     onClick={onClearSelection}
-                    className="p-1 text-gray-500 hover:text-red-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors"
+                    className="p-1 text-gray-400 hover:text-red-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors shrink-0"
                     title="Clear Selection"
                     aria-label="Clear all selected items"
                   >
@@ -476,222 +469,20 @@ export default React.memo<NavProps>(
                 </div>
               )}
 
-              {/* Analyze Popover with 2-Step Submenu Flow */}
-              <Popover className="relative">
-                {({ open, close }) => (
-                  <>
-                    <Popover.Button
-                      onClick={() => setActiveSubMenu('main')}
-                      className={cn(
-                        'flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
-                        'bg-accent text-white hover:bg-accent/90 shadow-sm shadow-accent/20',
-                        'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
-                      )}
-                    >
-                      Analyze
-                      <ChevronDownIcon
-                        className={cn('h-3.5 w-3.5 transition-transform', open ? 'rotate-180' : '')}
-                      />
-                    </Popover.Button>
-
-                    <Transition
-                      as={Fragment}
-                      enter="transition ease-out duration-100"
-                      enterFrom="transform opacity-0 scale-95"
-                      enterTo="transform opacity-100 scale-100"
-                      leave="transition ease-in duration-75"
-                      leaveFrom="transform opacity-100 scale-100"
-                      leaveTo="transform opacity-0 scale-95"
-                    >
-                      <Popover.Panel className="absolute right-0 mt-2 w-64 origin-top-right bg-gray-900 border border-gray-800 rounded-xl shadow-2xl focus:outline-none z-30 p-1.5">
-                        {(() => {
-                          if (activeSubMenu === 'main') {
-                            return (
-                              <div className="space-y-1">
-                                <div className="px-3 py-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
-                                  Selected Markers ({selected.length})
-                                </div>
-
-                                <button
-                                  onClick={() => {
-                                    onVisualize()
-                                    close()
-                                  }}
-                                  disabled={selected.length === 0}
-                                  className={cn(
-                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                    'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
-                                  )}
-                                >
-                                  <ChartBarIcon className="h-4 w-4 text-accent" />
-                                  Visualize Selection
-                                </button>
-
-                                <button
-                                  onClick={() => {
-                                    onPValue()
-                                    close()
-                                  }}
-                                  disabled={selected.length !== 2}
-                                  className={cn(
-                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                    'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
-                                  )}
-                                >
-                                  <BeakerIcon className="h-4 w-4 text-accent" />
-                                  Calculate P-Value
-                                </button>
-
-                                <div className="px-3 py-2 mt-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-t border-b border-gray-800/30">
-                                  Global Analysis
-                                </div>
-
-                                <button
-                                  onClick={() => {
-                                    onToggleMatrixView()
-                                    close()
-                                  }}
-                                  disabled={filterTag == null}
-                                  aria-pressed={isMatrixViewOpen}
-                                  className={cn(
-                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                    isMatrixViewOpen ? 'text-accent font-semibold' : '',
-                                    'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
-                                  )}
-                                >
-                                  <div
-                                    className={cn(
-                                      'h-1.5 w-1.5 rounded-full bg-accent transition-all',
-                                      isMatrixViewOpen
-                                        ? 'scale-100 opacity-100'
-                                        : 'scale-0 opacity-0',
-                                    )}
-                                  />
-                                  Correlation Matrix
-                                </button>
-
-                                <button
-                                  onClick={() => {
-                                    onToggleNetworkView()
-                                    close()
-                                  }}
-                                  aria-pressed={isNetworkViewOpen}
-                                  className={cn(
-                                    'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                    isNetworkViewOpen ? 'text-accent font-semibold' : '',
-                                  )}
-                                >
-                                  <div
-                                    className={cn(
-                                      'h-1.5 w-1.5 rounded-full bg-accent transition-all',
-                                      isNetworkViewOpen
-                                        ? 'scale-100 opacity-100'
-                                        : 'scale-0 opacity-0',
-                                    )}
-                                  />
-                                  Chord Diagram
-                                </button>
-
-                                {onToggleEvolutionView && (
-                                  <button
-                                    onClick={() => {
-                                      onToggleEvolutionView()
-                                      close()
-                                    }}
-                                    aria-pressed={!!isEvolutionViewOpen}
-                                    className={cn(
-                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                      isEvolutionViewOpen ? 'text-accent font-semibold' : '',
-                                    )}
-                                  >
-                                    <div
-                                      className={cn(
-                                        'h-1.5 w-1.5 rounded-full bg-accent transition-all',
-                                        isEvolutionViewOpen
-                                          ? 'scale-100 opacity-100'
-                                          : 'scale-0 opacity-0',
-                                      )}
-                                    />
-                                    Evolution Matrix
-                                  </button>
-                                )}
-
-                                {onOpenClustering && (
-                                  <button
-                                    onClick={() => {
-                                      onOpenClustering()
-                                      close()
-                                    }}
-                                    className={cn(
-                                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                      'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                    )}
-                                  >
-                                    <SparklesIcon className="h-4 w-4 text-purple-400" />
-                                    Detect Phases
-                                  </button>
-                                )}
-
-                                <div className="h-px bg-gray-800/40 my-1 mx-2" />
-
-                                <button
-                                  onClick={() => setActiveSubMenu('supplements')}
-                                  className={cn(
-                                    'flex w-full items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors text-left',
-                                    'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                                  )}
-                                >
-                                  <div className="flex items-center gap-2.5">
-                                    <SparklesIcon className="h-4 w-4 text-purple-400" />
-                                    Correlate supplement...
-                                  </div>
-                                  <ChevronDownIcon className="h-3 w-3 -rotate-90" />
-                                </button>
-                              </div>
-                            )
-                          }
-
-                          return (
-                            <div className="space-y-1">
-                              <button
-                                onClick={() => setActiveSubMenu('main')}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-400 hover:text-white transition-colors"
-                              >
-                                <ArrowLeftIcon className="h-3 w-3" />
-                                Back
-                              </button>
-
-                              <div className="px-3 py-1 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
-                                Select Supplement
-                              </div>
-
-                              <div className="max-h-56 overflow-y-auto no-scrollbar space-y-0.5">
-                                {uniqueSupplements.map((supp) => (
-                                  <button
-                                    key={supp}
-                                    onClick={() => {
-                                      onSupplementCorrelation(supp)
-                                      close()
-                                    }}
-                                    className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
-                                  >
-                                    {supp}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )
-                        })()}
-                      </Popover.Panel>
-                    </Transition>
-                  </>
-                )}
-              </Popover>
+              <AnalyzeMenu
+                selectedCount={selected.length}
+                filterTag={filterTag}
+                onVisualize={onVisualize}
+                onPValue={onPValue}
+                isMatrixViewOpen={isMatrixViewOpen}
+                onToggleMatrixView={onToggleMatrixView}
+                isNetworkViewOpen={isNetworkViewOpen}
+                onToggleNetworkView={onToggleNetworkView}
+                isEvolutionViewOpen={isEvolutionViewOpen}
+                onToggleEvolutionView={onToggleEvolutionView}
+                onOpenClustering={onOpenClustering}
+                onSupplementCorrelation={onSupplementCorrelation}
+              />
 
               {/* Ask AI - Text label hidden below md to save space */}
               <button
@@ -704,8 +495,13 @@ export default React.memo<NavProps>(
                   'disabled:opacity-30 disabled:cursor-not-allowed',
                 )}
                 title="Ask AI about selected biomarkers"
+                aria-label="Ask AI"
               >
-                {isAsking ? <Spinner /> : <SparklesIcon className="h-3.5 w-3.5 text-accent" />}
+                {isAsking ? (
+                  <Spinner />
+                ) : (
+                  <SparklesIcon className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                )}
                 <span className="hidden md:inline">Ask AI</span>
               </button>
 
@@ -750,7 +546,7 @@ export default React.memo<NavProps>(
 
         <AskAIDrawer
           canvasText={canvasText}
-          selected={selected}
+          selected={askedBiomarkers}
           gistToken={gistToken}
           onClose={handleCloseAIDrawer}
         />
@@ -765,6 +561,7 @@ export default React.memo<NavProps>(
           popupTagElements={popupTagElements}
           selectedCount={selected.length}
           onVisualize={onVisualize}
+          onPValue={onPValue}
           isMatrixViewOpen={isMatrixViewOpen}
           onToggleMatrixView={onToggleMatrixView}
           filterTag={filterTag}
@@ -773,6 +570,7 @@ export default React.memo<NavProps>(
           isEvolutionViewOpen={isEvolutionViewOpen}
           onToggleEvolutionView={onToggleEvolutionView}
           onOpenClustering={onOpenClustering}
+          onSupplementCorrelation={onSupplementCorrelation}
           onAskAI={onAskAI}
           isAsking={isAsking}
           onOpenNoteEditor={handleOpenNoteEditor}

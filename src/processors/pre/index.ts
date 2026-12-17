@@ -28,24 +28,24 @@ const setup = (entry: Entry): Entry => {
   return entry
 }
 
-const preProcessEntry = (entry: Entry): Entry => {
-  // Optimization: Unroll reduce loop and array allocation for better performance
-  // Avoids `reduce` overhead in a hot loop processing every single entry.
-  let result = setup(entry)
-  result = convertName(result)
-  result = convertUnit(result)
-  return result
+const preProcessEntry = (entry: Entry): Entry | null => {
+  if (excludes.includes(entry[0])) {
+    return null
+  }
+  const result = convertName(setup(entry))
+  if (excludes.includes(result[0])) {
+    return null
+  }
+  return convertUnit(result)
 }
 
 export default (entries: Entry[]): Entry[] => {
-  // Optimization: Consolidate chained .filter().map() into a single loop
-  // to avoid allocating intermediate arrays and reducing iterations.
   const result: Entry[] = []
   const len = entries.length
   for (let i = 0; i < len; i++) {
-    const entry = entries[i]
-    if (!excludes.includes(entry[0])) {
-      result.push(preProcessEntry(entry))
+    const processed = preProcessEntry(entries[i])
+    if (processed !== null) {
+      result.push(processed)
     }
   }
   return result

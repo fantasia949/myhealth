@@ -30,11 +30,23 @@ const DataCell = React.memo(
     displayValue: string | number | null
   }) => {
     const [copied, setCopied] = React.useState(false)
+    const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+    React.useEffect(() => {
+      return () => {
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      }
+    }, [])
 
     const handleInteraction = React.useCallback(async () => {
-      if (onCopy) await onCopy(rawValue)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      try {
+        if (onCopy) await onCopy(rawValue)
+        setCopied(true)
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = setTimeout(() => setCopied(false), 1500)
+      } catch (err) {
+        console.error('Failed to copy cell value:', err)
+      }
     }, [onCopy, rawValue])
 
     if (displayValue === null || displayValue === undefined || displayValue === '') {
@@ -50,32 +62,27 @@ const DataCell = React.memo(
     }
 
     return (
-      <td
-        className={cn(
-          className,
-          'relative group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm hover:bg-gray-600/30 transition-colors',
-        )}
-        onClick={handleInteraction}
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            handleInteraction()
+      <td className={cn(className, 'relative group')}>
+        <button
+          type="button"
+          onClick={handleInteraction}
+          className="w-full h-full text-right cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm hover:bg-gray-600/30 transition-colors"
+          aria-label={
+            typeof displayValue === 'string' || typeof displayValue === 'number'
+              ? `Copy ${displayValue}`
+              : 'Copy value'
           }
-        }}
-        role="button"
-        aria-label={
-          typeof displayValue === 'string' || typeof displayValue === 'number'
-            ? `Copy ${displayValue}`
-            : 'Copy value'
-        }
-        title="Copy to clipboard"
-      >
-        {displayValue}
+          title="Copy to clipboard"
+        >
+          {displayValue}
+        </button>
+        <span className="sr-only" aria-live="polite">
+          {copied ? 'Copied to clipboard' : ''}
+        </span>
         {copied && (
           <span
+            aria-hidden="true"
             className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 px-2 py-1 text-xs text-white bg-blue-600 rounded shadow-lg z-50 animate-fade-in-out pointer-events-none whitespace-nowrap"
-            aria-live="polite"
           >
             Copied!
           </span>
@@ -121,7 +128,7 @@ export const TableRow = React.memo(
   }: TableRowProps) => {
     const { name, values, visibleValues, visibleOptimality, visibleOriginValues, unit, extra } =
       entry
-    const safeNameId = String(name).replace(/[^a-zA-Z0-9-_]/g, '-')
+    const safeNameId = String(rowId).replace(/[^a-zA-Z0-9-_]/g, '-')
     const displayUnit = typeof unit === 'string' ? unit : ''
 
     const useOrigin = showOrigColumns && extra.hasOrigin
@@ -210,7 +217,7 @@ export const TableRow = React.memo(
           </td>
           <th
             scope="row"
-            className="p-2 border border-gray-700 whitespace-nowrap sticky-left bg-dark-table-row"
+            className="p-2 border border-gray-700 whitespace-nowrap sticky-left bg-dark-table-row-solid"
             title={extra.description}
           >
             <label

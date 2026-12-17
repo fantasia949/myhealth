@@ -2,6 +2,7 @@ import React, { useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { CorrelationResult } from '../types'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface GraphProps {
   biomarkerId: string
@@ -12,9 +13,10 @@ const BiomarkerCorrelationGraph = React.memo(({ biomarkerId, correlations }: Gra
   const options = useMemo(() => {
     if (!correlations || correlations.length === 0) return {}
 
+    const centerNodeId = `biomarker:${biomarkerId}`
     const nodes = [
       {
-        id: biomarkerId,
+        id: centerNodeId,
         name: biomarkerId,
         symbolSize: 40,
         itemStyle: {
@@ -27,6 +29,8 @@ const BiomarkerCorrelationGraph = React.memo(({ biomarkerId, correlations }: Gra
     const edges: {
       source: string
       target: string
+      sourceName: string
+      targetName: string
       value: number
       lineStyle: {
         width: number
@@ -65,12 +69,13 @@ const BiomarkerCorrelationGraph = React.memo(({ biomarkerId, correlations }: Gra
       const corr = topCorr[i]
       const isPositive = corr.rho > 0
       const absRho = Math.abs(corr.rho)
+      const targetNodeId = `supplement:${corr.name}`
       // Exaggerate node size scaling based on absRho (0 to 1) to make differences clearer
       // e.g., an absRho of 0.2 will be roughly 14, an absRho of 0.8 will be roughly 61
       const size = 10 + Math.pow(absRho, 2) * 80
 
       nodes.push({
-        id: corr.name,
+        id: targetNodeId,
         name: corr.name,
         symbolSize: size,
         itemStyle: {
@@ -80,8 +85,10 @@ const BiomarkerCorrelationGraph = React.memo(({ biomarkerId, correlations }: Gra
       })
 
       edges.push({
-        source: biomarkerId,
-        target: corr.name,
+        source: centerNodeId,
+        target: targetNodeId,
+        sourceName: biomarkerId,
+        targetName: corr.name,
         value: corr.rho,
         lineStyle: {
           // Exaggerate edge thickness as well for stronger visual cues
@@ -103,9 +110,11 @@ const BiomarkerCorrelationGraph = React.memo(({ biomarkerId, correlations }: Gra
         formatter: (params: any) => {
           if (params.dataType === 'edge') {
             const rho = (params.data.value as number).toFixed(3)
-            return `${params.data.source} ↔ ${params.data.target}<br/>Rho: <strong>${rho}</strong>`
+            const sourceLabel = escapeHtml(params.data.sourceName ?? params.data.source)
+            const targetLabel = escapeHtml(params.data.targetName ?? params.data.target)
+            return `${sourceLabel} ↔ ${targetLabel}<br/>Rho: <strong>${rho}</strong>`
           }
-          return params.name
+          return escapeHtml(params.name)
         },
       },
       series: [

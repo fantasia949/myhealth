@@ -1,6 +1,6 @@
 import { BioMarker } from '../types/biomarker'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
-import { calculateSpearmanRanked, rankData } from './stats'
+import { calculateSpearmanRanked, parseFiniteNumber, rankData } from './stats'
 
 interface LlmsTxtOptions {
   /** When true, include all earlier historical values beyond the previous draw. */
@@ -166,9 +166,16 @@ function computeSignificantCorrelations(
     }
   }
 
+  let maxLen = totalDates
+  for (let i = 0; i < eligible.length; i++) {
+    for (const idx of eligible[i].numericByIndex.keys()) {
+      if (idx + 1 > maxLen) maxLen = idx + 1
+    }
+  }
+
   const pairs: CorrelationPair[] = []
-  const xBuf = new Float64Array(totalDates)
-  const yBuf = new Float64Array(totalDates)
+  const xBuf = new Float64Array(maxLen)
+  const yBuf = new Float64Array(maxLen)
   const options = { alpha, alternative: 'two-sided' as const }
 
   for (let i = 0; i < eligible.length; i++) {
@@ -287,6 +294,7 @@ export function generateLlmsTxt(
     const originValues = extra?.originValues
 
     for (let j = 0; j < values.length; j++) {
+      if (extra?.inferredIndices?.[j]) continue
       const val = normalizeValue(values[j])
       if (val === null) continue
       const date = isoDates[j] ?? `Index ${j}`
@@ -312,7 +320,7 @@ export function generateLlmsTxt(
         const idx = sortedIndices[i]
         const m = rec.valuesByIndex.get(idx)!
         measurements[i] = m
-        const num = Number(m.value)
+        const num = parseFiniteNumber(m.value)
         if (!Number.isNaN(num)) {
           numericByIndex.set(idx, num)
         }

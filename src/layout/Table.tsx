@@ -31,6 +31,7 @@ export default React.memo(
     showOrigColumns,
     selected,
     onSelect,
+    onSelectMany,
     showRecords,
     onClearFilters,
     onCorrelation,
@@ -41,6 +42,11 @@ export default React.memo(
     const averageCountValue = useAtomValue(averageCountAtom)
     const notes = useAtomValue(notesAtom)
     const [correlationBiomarker, setCorrelationBiomarker] = React.useState<string | null>(null)
+    const [hasBiomarkerCorrMounted, setHasBiomarkerCorrMounted] = React.useState(false)
+    const handleOpenBiomarkerCorr = React.useCallback((name: string | null) => {
+      if (name) setHasBiomarkerCorrMounted(true)
+      setCorrelationBiomarker(name)
+    }, [])
     const filterText = useAtomValue(filterTextAtom)
     const tag = useAtomValue(tagAtom)
     const [expandedRowId, setExpandedRowId] = React.useState<string | null>(null)
@@ -198,15 +204,46 @@ export default React.memo(
       return state
     }, [showRecords, showOrigColumns])
 
-    const rowSelection = React.useMemo(() => {
-      // Optimization: Replace chained Array.map() and Object.fromEntries()
-      // with a single loop to reduce object allocation.
-      const state: Record<string, true> = {}
-      for (let i = 0; i < selected.length; i++) {
-        state[selected[i]] = true
+    const selectedSet = React.useMemo(() => new Set(selected), [selected])
+
+    const { uniqueDisplayedNames, allDisplayedSelected, rowSelection } = React.useMemo(() => {
+      const names: string[] = []
+      const seen = new Set<string>()
+      const selectionState: Record<string, true> = {}
+
+      for (let i = 0; i < displayedEntries.length; i++) {
+        const entry = displayedEntries[i]
+        if (!seen.has(entry.name)) {
+          seen.add(entry.name)
+          names.push(entry.name)
+        }
+        if (selectedSet.has(entry.name)) {
+          selectionState[entry.name + entry.tag] = true
+        }
       }
-      return state
-    }, [selected])
+
+      const allSelected = names.length > 0 && names.every((name) => selectedSet.has(name))
+
+      return {
+        uniqueDisplayedNames: names,
+        allDisplayedSelected: allSelected,
+        rowSelection: selectionState,
+      }
+    }, [displayedEntries, selectedSet])
+
+    const handleToggleAllRows = React.useCallback(() => {
+      if (onSelectMany) {
+        onSelectMany(uniqueDisplayedNames, !allDisplayedSelected)
+      } else {
+        for (let i = 0; i < uniqueDisplayedNames.length; i++) {
+          const name = uniqueDisplayedNames[i]
+          const isSelected = selectedSet.has(name)
+          if (allDisplayedSelected ? isSelected : !isSelected) {
+            onSelect(name)
+          }
+        }
+      }
+    }, [onSelectMany, onSelect, uniqueDisplayedNames, allDisplayedSelected, selectedSet])
 
     const [grouping, setGrouping] = React.useState<GroupingState>(['tag'])
     const [expanded, setExpanded] = React.useState<ExpandedState>(true)
@@ -217,6 +254,8 @@ export default React.memo(
       meta: {
         onOriginValueToggle,
         showOrigColumns,
+        allSelected: allDisplayedSelected,
+        onToggleAll: handleToggleAllRows,
       },
       data: displayedEntries,
       columns,
@@ -225,13 +264,6 @@ export default React.memo(
       onExpandedChange: setExpanded,
       autoResetExpanded: false,
       groupedColumnMode: false,
-      onRowSelectionChange: (updater) => {
-        const newState = typeof updater === 'function' ? updater(rowSelection) : updater
-        const selectedRow = Object.keys(newState)[0]
-        if (selectedRow) {
-          onSelect(selectedRow)
-        }
-      },
       state: {
         columnVisibility: columnState,
         rowSelection,
@@ -248,11 +280,6 @@ export default React.memo(
       return 'No records found'
     }, [filterText, tag])
 
-    // Optimization: Replace O(N) Array.includes with O(1) Set.has lookup
-    // inside the TableRow render loop.
-    // Impact: Reduces complexity of row selection from O(Rows * SelectedItems) to O(Rows + SelectedItems).
-    const selectedSet = React.useMemo(() => new Set(selected), [selected])
-
     return (
       <React.Suspense
         fallback={
@@ -268,7 +295,7 @@ export default React.memo(
         }
       >
         <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
-          <thead className="sticky top-[39px] z-10 bg-dark-table-header">
+          <thead className="sticky top-[calc(6.5rem+2px)] z-10 bg-dark-table-header-solid">
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
@@ -283,7 +310,7 @@ export default React.memo(
                           'text-right': meta?.isRecord,
                           'text-center': meta?.align === 'center',
                           'is-latest': meta?.isLatest,
-                          'sticky-left bg-dark-table-header': header.id === 'name',
+                          'sticky-left z-20 bg-dark-table-header-solid': header.id === 'name',
                           'w-1/4': meta?.placeholder,
                         },
                         meta?.className,
@@ -426,7 +453,7 @@ export default React.memo(
                     toggleExpand={toggleExpand}
                     onSelect={onSelect}
                     onCorrelation={onCorrelation}
-                    setCorrelationBiomarker={setCorrelationBiomarker}
+                    setCorrelationBiomarker={handleOpenBiomarkerCorr}
                     cellBaseClasses={cellBaseClasses}
                     showOrigColumns={showOrigColumns}
                     averageCountValue={averageCountValue}
@@ -449,7 +476,7 @@ export default React.memo(
                         'border border-gray-700 text-center relative p-0 h-full',
                         {
                           'is-latest': meta?.isLatest,
-                          'sticky-left bg-dark-table-row': header.id === 'name',
+                          'sticky-left bg-dark-table-row-solid': header.id === 'name',
                           'w-1/4': meta?.placeholder,
                         },
                         meta?.className,
@@ -468,7 +495,7 @@ export default React.memo(
             ))}
           </tfoot>
         </table>
-        {correlationBiomarker && (
+        {hasBiomarkerCorrMounted && (
           <BiomarkerCorrelation
             biomarkerId={correlationBiomarker}
             onClose={() => setCorrelationBiomarker(null)}

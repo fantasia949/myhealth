@@ -19,12 +19,30 @@ export default function AskAIDrawer({
   gistToken,
   onClose,
 }: AskAIDrawerProps) {
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [copiedFor, setCopiedFor] = React.useState<string | null>(null)
+  const isCopied = !!canvasText && copiedFor === canvasText
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const gistRequestIdRef = React.useRef(0)
+  const isMountedRef = React.useRef(true)
   const [gistUrl, setGistUrl] = React.useState<string | null>(null)
   const [gistError, setGistError] = React.useState<string | null>(null)
   const [isGistLoading, setIsGistLoading] = React.useState(false)
 
+  React.useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
   const handleClose = React.useCallback(() => {
+    gistRequestIdRef.current++
+    setCopiedFor(null)
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
     setGistUrl(null)
     setGistError(null)
     setIsGistLoading(false)
@@ -86,13 +104,18 @@ export default function AskAIDrawer({
                   </React.Suspense>
                 </div>
 
-                <div className="mt-4 flex gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(canvasText || '')
-                      setIsCopied(true)
-                      setTimeout(() => setIsCopied(false), 2000)
+                      navigator.clipboard
+                        .writeText(canvasText || '')
+                        .then(() => {
+                          setCopiedFor(canvasText || '')
+                          if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                          copyTimerRef.current = setTimeout(() => setCopiedFor(null), 2000)
+                        })
+                        .catch((err) => console.error('Failed to copy to clipboard:', err))
                     }}
                     className={`px-4 py-2 border rounded flex items-center justify-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent min-w-[160px] ${
                       isCopied
@@ -121,6 +144,7 @@ export default function AskAIDrawer({
                     title="Save analysis to Gist"
                     aria-live="polite"
                     onClick={async () => {
+                      const reqId = ++gistRequestIdRef.current
                       setIsGistLoading(true)
                       setGistError(null)
                       setGistUrl(null)
@@ -131,11 +155,15 @@ export default function AskAIDrawer({
                       }
                       try {
                         const url = await createGist(canvasText!, gistToken, selected.join('_'))
+                        if (!isMountedRef.current || reqId !== gistRequestIdRef.current) return
                         setGistUrl(url)
                       } catch (err: any) {
+                        if (!isMountedRef.current || reqId !== gistRequestIdRef.current) return
                         setGistError(err.message)
                       } finally {
-                        setIsGistLoading(false)
+                        if (isMountedRef.current && reqId === gistRequestIdRef.current) {
+                          setIsGistLoading(false)
+                        }
                       }
                     }}
                   >
@@ -148,7 +176,7 @@ export default function AskAIDrawer({
                     )}
                   </button>
                   {gistUrl && (
-                    <div className="mt-2">
+                    <div className="w-full mt-1">
                       <a
                         href={gistUrl}
                         target="_blank"
@@ -159,7 +187,7 @@ export default function AskAIDrawer({
                       </a>
                     </div>
                   )}
-                  {gistError && <div className="mt-2 text-red-500">{gistError}</div>}
+                  {gistError && <div className="w-full mt-1 text-red-500">{gistError}</div>}
                 </div>
               </Dialog.Panel>
             </Transition.Child>

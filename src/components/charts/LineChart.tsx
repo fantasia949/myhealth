@@ -1,13 +1,18 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
+import type { MarkAreaComponentOption } from 'echarts'
+import { useAtomValue } from 'jotai'
+import { dataMapAtom } from '../../atom/dataAtom'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { parseFiniteNumber } from '../../processors/stats'
+import { escapeHtml } from '../../utils/escapeHtml'
+
 interface LineChartProps {
   name: string
-  values: number[]
+  values: (number | string | null)[]
   rangeStr?: string
 }
-import type { MarkAreaComponentOption } from 'echarts'
 
 const echartsOptions = {
   style: { height: 300, width: '100%' },
@@ -43,31 +48,32 @@ const echartsOptions = {
   },
 }
 
-import { useMemo } from 'react'
-import { useAtomValue } from 'jotai'
-import { dataMapAtom } from '../../atom/dataAtom'
-
 export default memo(({ name, values, rangeStr }: LineChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
   const unit = dataMap.get(name)?.[2] || ''
 
-  // Map null/undefined values to '-' and pair them with labels
+  // Map null/undefined/non-numeric values to '-' and pair them with labels
   // Preserving missing points prevents misrepresenting data gaps (connectNulls: false by default)
-  const data = useMemo(() => {
-    // Optimization: Replace array map in the render loop with a classic for-loop.
-    // ⚡ Bolt Optimization: Avoid pre-allocating 'holey' arrays. Use push() to maintain dense arrays for V8.
-    // Also, wrap in useMemo so that the date formatting isn't re-run unneccessarily when
-    // other props (like rangeStr or parent component states) trigger a re-render.
+  const { data, dataMin, dataMax } = useMemo(() => {
     const numLabels = labels.length
     const result: [string, number | string][] = []
+    let minVal = Infinity
+    let maxVal = -Infinity
     for (let i = 0; i < numLabels; i++) {
-      const value = values[i]
-      result.push([
-        formattedLabels[i],
-        value !== null && value !== undefined && !Number.isNaN(value as number) ? value : '-',
-      ])
+      const num = parseFiniteNumber(values[i])
+      if (!Number.isNaN(num)) {
+        if (num < minVal) minVal = num
+        if (num > maxVal) maxVal = num
+        result.push([formattedLabels[i], num])
+      } else {
+        result.push([formattedLabels[i], '-'])
+      }
     }
-    return result
+    return {
+      data: result,
+      dataMin: minVal === Infinity ? undefined : minVal,
+      dataMax: maxVal === -Infinity ? undefined : maxVal,
+    }
   }, [values])
 
   const options = useMemo(() => {
@@ -94,23 +100,23 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
       const validMin = min !== undefined && !Number.isNaN(min)
       const validMax = max !== undefined && !Number.isNaN(max)
 
-      if (validMin || validMax) {
-        let areaStart: any = {}
-        let areaEnd: any = {}
-        if (validMin) {
-          areaStart = { yAxis: min }
-        }
-        if (validMax) {
-          areaEnd = { yAxis: max }
-        }
-
+      if (validMin && validMax) {
         markArea = {
-          itemStyle: {
-            color: 'rgba(84, 112, 198, 0.1)',
-          },
-          // Disable tooltip on markArea to prevent showing "undefined" when hovering the shaded region
+          itemStyle: { color: 'rgba(84, 112, 198, 0.1)' },
           tooltip: { show: false },
-          data: [[areaStart, areaEnd]],
+          data: [[{ yAxis: min }, { yAxis: max }]],
+        }
+      } else if (validMin && min !== undefined && (dataMax === undefined || dataMax >= min)) {
+        markArea = {
+          itemStyle: { color: 'rgba(84, 112, 198, 0.1)' },
+          tooltip: { show: false },
+          data: [[{ yAxis: min }, { yAxis: 'max' }]],
+        }
+      } else if (validMax && max !== undefined && (dataMin === undefined || dataMin <= max)) {
+        markArea = {
+          itemStyle: { color: 'rgba(84, 112, 198, 0.1)' },
+          tooltip: { show: false },
+          data: [[{ yAxis: 'min' }, { yAxis: max }]],
         }
       }
     }
@@ -125,6 +131,8 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
           if (!p || !p.value) {
             return ''
           }
+          const dateLabel = escapeHtml(p.value[0])
+          const seriesName = escapeHtml(p.seriesName)
           if (
             p.value[1] === '-' ||
             p.value[1] === '' ||
@@ -133,13 +141,10 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
             p.value[1] === undefined ||
             Number.isNaN(p.value[1])
           ) {
-            return `<strong>${p.value[0]}</strong><br/>${p.marker} ${p.seriesName}: <strong>No Data</strong>`
+            return `<strong>${dateLabel}</strong><br/>${p.marker} ${seriesName}: <strong>No Data</strong>`
           }
-          let unitStr = ''
-          if (unit) {
-            unitStr = ` ${unit}`
-          }
-          return `<strong>${p.value[0]}</strong><br/>${p.marker} ${p.seriesName}: <strong>${p.value[1]}${unitStr}</strong>`
+          const unitStr = unit ? ` ${escapeHtml(unit)}` : ''
+          return `<strong>${dateLabel}</strong><br/>${p.marker} ${seriesName}: <strong>${escapeHtml(p.value[1])}${unitStr}</strong>`
         },
       },
       title: {
@@ -161,7 +166,7 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
         },
       ],
     }
-  }, [rangeStr, name, data, unit])
+  }, [rangeStr, name, data, dataMin, dataMax, unit])
 
   return <ReactECharts option={options} style={echartsOptions.style} notMerge={true} theme="dark" />
 })
