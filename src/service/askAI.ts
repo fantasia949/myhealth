@@ -35,6 +35,8 @@ const PROMPT = {
 - **FILTERING:** If it isn't a Primary Target, it does not get a dedicated bullet point in Section 2.`,
 } as const
 
+export const ALLOWED_GEMINI_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-pro-preview'])
+
 export const askBioMarkers = async (
   pairs: string[],
   key: string | null,
@@ -42,24 +44,41 @@ export const askBioMarkers = async (
   tag: string | null,
   prevPairs: string[],
   relatedContext?: string,
+  prevLabel: string = 'Previous record',
+  signal?: AbortSignal,
 ) => {
-  if (!key) {
+  const trimmedKey = key?.trim()
+  if (!trimmedKey) {
     throw new Error('Missing Gemini key')
   }
 
-  const tagText = tag ? `(the analysis is in context of ${tagDescription[tag]})` : ''
+  const trimmedModel = model?.trim()
+  if (
+    !trimmedModel ||
+    !/^[a-zA-Z0-9._-]+$/.test(trimmedModel) ||
+    trimmedModel.includes('..') ||
+    !ALLOWED_GEMINI_MODELS.has(trimmedModel)
+  ) {
+    throw new Error(`Unsupported Gemini model: ${model}`)
+  }
+
+  const tagText =
+    tag && tagDescription[tag] ? ` (the analysis is in context of ${tagDescription[tag]})` : ''
 
   let content = `${PROMPT.ROLE}
 ${PROMPT.OBJECTIVE}
 ${PROMPT.CONTEXT}
 ${PROMPT.TASK}${tagText}.
+
+${PROMPT.RULES}
+
 ### DATA INPUT ###
 <primary_target> (ONLY analyze these values in the "Biomarker Breakdown" section):
   - Current: ${pairs.join(',')}`
 
   if (prevPairs.length) {
     content = `${content}
-  - In month ago: ${prevPairs.join(',')}`
+  - ${prevLabel}: ${prevPairs.join(',')}`
   }
 
   content += '\n</primary_target>'
@@ -76,56 +95,86 @@ ${PROMPT.REPORT_STRUCTURE}
 ---
 
 ${PROMPT.CONSTRAINS}`
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: content,
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          thinkingConfig: { thinkingLevel: 'HIGH' },
-        },
-        tools: [{ googleSearch: {} }],
-      }),
-    },
-  )
-  let data: any
+  const controller = new AbortController()
+  let timedOut = false
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, 60_000)
+
+  const handleExternalAbort = () => {
+    controller.abort()
+  }
+  if (signal?.aborted) {
+    controller.abort()
+  } else {
+    signal?.addEventListener('abort', handleExternalAbort, { once: true })
+  }
+
   try {
-    data = await response.json()
-  } catch {
-    throw new Error(`Gemini API request failed (${response.status} ${response.statusText})`)
-  }
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(trimmedModel)}:generateContent`,
+      {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': trimmedKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: content,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            thinkingConfig: { thinkingLevel: 'HIGH' },
+          },
+          tools: [{ googleSearch: {} }],
+        }),
+      },
+    )
+    let data: any
+    try {
+      data = await response.json()
+    } catch (jsonErr) {
+      if (jsonErr instanceof Error && jsonErr.name === 'AbortError') {
+        throw jsonErr
+      }
+      throw new Error(`Gemini API request failed (${response.status} ${response.statusText})`)
+    }
 
-  const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
-    ? (data.candidates[0].content.parts as Array<{ text?: unknown; thought?: boolean }>)
-    : []
-  const answerParts = parts.filter((part) => typeof part?.text === 'string' && !part.thought)
-  const fallbackParts =
-    answerParts.length > 0 ? answerParts : parts.filter((part) => typeof part?.text === 'string')
-  const text =
-    fallbackParts.length > 0
-      ? fallbackParts.map((part) => part.text as string).join('\n')
-      : undefined
-  if (response.ok && typeof text === 'string' && text.length > 0) {
-    return text
-  }
+    const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+      ? (data.candidates[0].content.parts as Array<{ text?: unknown; thought?: boolean }>)
+      : []
+    const answerParts = parts.filter((part) => typeof part?.text === 'string' && !part.thought)
+    const fallbackParts =
+      answerParts.length > 0 ? answerParts : parts.filter((part) => typeof part?.text === 'string')
+    const text =
+      fallbackParts.length > 0
+        ? fallbackParts.map((part) => part.text as string).join('\n')
+        : undefined
+    if (response.ok && typeof text === 'string' && text.length > 0) {
+      return text
+    }
 
-  const errorMessage =
-    data?.error?.message ||
-    (!response.ok
-      ? `Gemini API request failed (${response.status} ${response.statusText})`
-      : 'No analysis returned by Gemini API')
-  throw new Error(errorMessage)
+    const errorMessage =
+      data?.error?.message ||
+      (!response.ok
+        ? `Gemini API request failed (${response.status} ${response.statusText})`
+        : 'No analysis returned by Gemini API')
+    throw new Error(errorMessage)
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError' && timedOut) {
+      throw new Error('Gemini API request timed out. Please try again.')
+    }
+    throw err
+  } finally {
+    globalThis.clearTimeout(timeoutId)
+    signal?.removeEventListener('abort', handleExternalAbort)
+  }
 }

@@ -15,7 +15,7 @@ export const PasswordInput = React.memo(({ show, setShow, ...props }: PasswordIn
     <button
       type="button"
       onClick={() => setShow(!show)}
-      className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[24px] min-h-[24px] flex items-center justify-center text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
       aria-label={show ? 'Hide password' : 'Show password'}
       title={show ? 'Hide password' : 'Show password'}
     >

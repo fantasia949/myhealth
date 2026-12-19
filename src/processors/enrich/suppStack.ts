@@ -11,6 +11,7 @@ export default (notes: Notes) => {
 
     const noteItems = note.items
     const transients: string[] = []
+    const transientDeletes: string[] = []
 
     for (let j = 0; j < noteItems.length; j++) {
       const item = noteItems[j]
@@ -25,11 +26,17 @@ export default (notes: Notes) => {
       if (!token) continue
       const wasActive = supps.has(token)
       if (isTransient && !isExcluded && !wasActive) {
-        transients.push(token)
-      } else if (!isTransient && !isExcluded) {
+        if (!transients.includes(token)) transients.push(token)
+      } else if (isTransient && isExcluded && wasActive) {
+        if (!transientDeletes.includes(token)) transientDeletes.push(token)
+      } else if (!isTransient) {
         const transientIdx = transients.indexOf(token)
         if (transientIdx !== -1) {
           transients.splice(transientIdx, 1)
+        }
+        const transientDelIdx = transientDeletes.indexOf(token)
+        if (transientDelIdx !== -1) {
+          transientDeletes.splice(transientDelIdx, 1)
         }
       }
       if (isExcluded) {
@@ -43,6 +50,9 @@ export default (notes: Notes) => {
 
     for (let k = 0; k < transients.length; k++) {
       supps.delete(transients[k])
+    }
+    for (let k = 0; k < transientDeletes.length; k++) {
+      supps.add(transientDeletes[k])
     }
   }
 

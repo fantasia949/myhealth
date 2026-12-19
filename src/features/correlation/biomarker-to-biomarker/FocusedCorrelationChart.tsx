@@ -1,9 +1,10 @@
 import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface FocusedCorrelationChartProps {
-  correlations: Array<[string, number, number, number]> // name, N, pValue, coeff
+  correlations: Array<[string, number, number, number]> // name, statistic, pValue, coeff
   alpha: number
 }
 
@@ -14,60 +15,45 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
     const displayLen = isLarge ? 20 : len
 
     // ⚡ Bolt Optimization: Replace O(N log N) full array sort and [...correlations] spread
-    // with an O(N) single-pass loop that maintains bounded top/bottom 10 arrays.
-    // This significantly reduces time complexity and avoids intermediate array allocations.
+    // with an O(N) single-pass loop that maintains bounded top 20 strongest correlations by |coeff|.
     let displayCorrelations: typeof correlations = []
 
     if (isLarge) {
-      const bottom10: typeof correlations = []
-      const top10: typeof correlations = []
-
+      const topByStrength: typeof correlations = []
       for (let i = 0; i < len; i++) {
         const c = correlations[i]
-        const coeff = c[3]
-
-        if (bottom10.length < 10 || coeff < bottom10[bottom10.length - 1][3]) {
-          let insertIdx = bottom10.length
-          for (let j = 0; j < bottom10.length; j++) {
-            if (coeff < bottom10[j][3]) {
-              insertIdx = j
-              break
-            }
+        const absCoeff = Math.abs(c[3])
+        if (topByStrength.length < 20) {
+          topByStrength.push(c)
+          let k = topByStrength.length - 1
+          while (k > 0 && Math.abs(topByStrength[k][3]) < Math.abs(topByStrength[k - 1][3])) {
+            const tmp = topByStrength[k]
+            topByStrength[k] = topByStrength[k - 1]
+            topByStrength[k - 1] = tmp
+            k--
           }
-          bottom10.splice(insertIdx, 0, c)
-          if (bottom10.length > 10) {
-            bottom10.pop()
-          }
-        }
-
-        // Check if it should go into top 10 positive (using >= to match stable sort behavior on ties)
-        if (top10.length < 10 || coeff >= top10[top10.length - 1][3]) {
-          let insertIdx = top10.length
-          for (let j = 0; j < top10.length; j++) {
-            if (coeff >= top10[j][3]) {
-              insertIdx = j
-              break
-            }
-          }
-          top10.splice(insertIdx, 0, c)
-          if (top10.length > 10) {
-            top10.pop()
+        } else if (absCoeff > Math.abs(topByStrength[0][3])) {
+          topByStrength[0] = c
+          let k = 0
+          while (k < 19 && Math.abs(topByStrength[k][3]) > Math.abs(topByStrength[k + 1][3])) {
+            const tmp = topByStrength[k]
+            topByStrength[k] = topByStrength[k + 1]
+            topByStrength[k + 1] = tmp
+            k++
           }
         }
       }
-
-      for (let i = 0; i < bottom10.length; i++) {
-        displayCorrelations.push(bottom10[i])
-      }
-      for (let i = top10.length - 1; i >= 0; i--) {
-        displayCorrelations.push(top10[i])
-      }
+      displayCorrelations = topByStrength.sort((a, b) => a[3] - b[3])
     } else {
       displayCorrelations = [...correlations].sort((a, b) => a[3] - b[3])
     }
 
     const names: string[] = []
-    const values: { value: number; itemStyle: { color: string; opacity: number } }[] = []
+    const values: {
+      value: number
+      itemStyle: { color: string; opacity: number }
+      label: { position: 'inside' | 'left' | 'right' }
+    }[] = []
 
     for (let i = 0; i < displayLen; i++) {
       const c = displayCorrelations[i]
@@ -85,19 +71,22 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           color: c[3] > 0 ? CHART_PALETTE[7] : CHART_PALETTE[0], // Blue for positive, Red for negative
           opacity: opacity,
         },
+        label: {
+          position: Math.abs(c[3]) < 0.25 ? (c[3] >= 0 ? 'right' : 'left') : 'inside',
+        },
       })
     }
 
     return {
-      style: { height: Math.max(300, displayLen * 30), width: '100%' },
-      theme: 'dark',
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
+        confine: true,
         axisPointer: { type: 'shadow' },
         formatter: (params: any) => {
+          if (!Array.isArray(params) || params.length === 0) return ''
           const p = params[0]
-          return `${p.name}<br/>Correlation: <strong>${p.value.toFixed(4)}</strong>`
+          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${Number(p.value).toFixed(4)}</strong>`
         },
       },
       grid: {
@@ -127,8 +116,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           data: values,
           label: {
             show: true,
-            position: 'inside',
-            formatter: (params: any) => params.value.toFixed(2),
+            formatter: (params: any) => Number(params.value).toFixed(2),
           },
         },
       ],
@@ -137,5 +125,16 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
 
   if (correlations.length === 0) return null
 
-  return <ReactECharts option={options} style={options.style} theme="dark" notMerge={true} />
+  const chartHeight = Math.max(300, Math.min(correlations.length, 20) * 30)
+
+  return (
+    <div role="img" aria-label="Significant biomarker correlation coefficients bar chart">
+      <ReactECharts
+        option={options}
+        style={{ height: chartHeight, width: '100%' }}
+        theme="dark"
+        notMerge={true}
+      />
+    </div>
+  )
 })

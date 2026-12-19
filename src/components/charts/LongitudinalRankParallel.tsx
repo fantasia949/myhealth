@@ -202,10 +202,10 @@ const LongitudinalRankParallel = React.memo(() => {
     }
 
     return {
-      theme: 'dark',
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'item',
+        confine: true,
         backgroundColor: '#111111',
         borderColor: '#3a3a3a80',
         textStyle: { color: '#f0f0f0' },
@@ -220,21 +220,29 @@ const LongitudinalRankParallel = React.memo(() => {
           const bmObj = volatileMap.get(bmName)
           const unitStr = bmObj && bmObj.unit ? ` ${escapeHtml(bmObj.unit)}` : ''
 
-          let tooltipHtml = `<strong style="color: #2563eb">${escapeHtml(bmName || 'Biomarker')}</strong><br/>`
-
-          for (let idx = 0; idx < labels.length; idx++) {
+          const measuredRows: string[] = []
+          for (let idx = labels.length - 1; idx >= 0; idx--) {
             const label = labels[idx]
-            const dateStr = escapeHtml(formattedLabels[idx] || label)
             const val = valArray[idx]
+            if (val === '-' || val === null || val === undefined || Number.isNaN(val)) {
+              continue
+            }
+            const dateStr = escapeHtml(formattedLabels[idx] || label)
             const rawVal = bmObj ? bmObj.values[idx] : null
             const rawValStr =
               rawVal !== null && rawVal !== undefined ? `${rawVal.toFixed(2)}${unitStr}` : 'N/A'
+            measuredRows.push(`${dateStr}: <strong>${escapeHtml(val)}%</strong> (${rawValStr})`)
+          }
 
-            if (val === '-' || val === null || val === undefined || Number.isNaN(val)) {
-              tooltipHtml += `${dateStr}: <span style="color:#888">No Measurement</span><br/>`
-            } else {
-              tooltipHtml += `${dateStr}: <strong>${escapeHtml(val)}%</strong> (Value: ${rawValStr})<br/>`
-            }
+          let tooltipHtml = `<strong style="color: #60a5fa">${escapeHtml(bmName || 'Biomarker')}</strong><br/>`
+          if (measuredRows.length === 0) {
+            return `${tooltipHtml}<span style="color:#888">No Measurements</span>`
+          }
+          const maxRows = 10
+          const shown = measuredRows.slice(0, maxRows)
+          tooltipHtml += shown.join('<br/>')
+          if (measuredRows.length > maxRows) {
+            tooltipHtml += `<br/><span style="color:#888">…and ${measuredRows.length - maxRows} earlier dates</span>`
           }
           return tooltipHtml
         },
@@ -250,15 +258,17 @@ const LongitudinalRankParallel = React.memo(() => {
       },
       parallelAxis,
       parallel: {
-        left: '5%',
-        right: '5%',
-        bottom: '15%',
-        top: '12%',
+        left: '8%',
+        right: '8%',
+        bottom: '16%',
+        top: '14%',
         parallelAxisDefault: {
           type: 'value',
           nameTextStyle: {
             color: '#aaa',
             fontSize: 10,
+            width: 80,
+            overflow: 'truncate',
           },
           axisLine: {
             lineStyle: {
@@ -283,14 +293,18 @@ const LongitudinalRankParallel = React.memo(() => {
 
   if (volatileBiomarkers.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 text-gray-400">
+      <div
+        className="flex flex-col items-center justify-center p-12 text-gray-400"
+        role="status"
+        aria-live="polite"
+      >
         <span>No measured biomarkers found with sufficient historical records.</span>
       </div>
     )
   }
 
   return (
-    <div className="w-full h-[600px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative flex flex-col">
+    <div className="w-full h-[520px] sm:h-[600px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative flex flex-col">
       <div className="flex justify-between items-center px-4 py-2 bg-[#222222] border-b border-gray-700">
         <div>
           <h3 className="text-sm font-medium text-gray-200">Longitudinal Rank Inversion</h3>
@@ -300,13 +314,19 @@ const LongitudinalRankParallel = React.memo(() => {
           </p>
         </div>
       </div>
-      <div className="flex-grow min-h-0">
-        <ReactECharts
-          option={option}
-          style={{ height: '100%', width: '100%' }}
-          notMerge={true}
-          theme="dark"
-        />
+      <div className="flex-grow min-h-0 overflow-x-auto">
+        <div
+          className="h-full min-w-[640px] w-full"
+          role="img"
+          aria-label="Longitudinal Spearman rank percentile parallel coordinates chart"
+        >
+          <ReactECharts
+            option={option}
+            style={{ height: '100%', width: '100%' }}
+            notMerge={true}
+            theme="dark"
+          />
+        </div>
       </div>
     </div>
   )

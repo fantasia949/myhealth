@@ -12,7 +12,9 @@ export default (entries: BioMarker[]): BioMarker[] => {
         }
         const windowSize = Math.floor(num)
         if (windowSize <= 1) {
-          const all = values.map((v) => (v === null || v === undefined ? '-' : String(v)))
+          const all = values.map((v) =>
+            v === null || v === undefined || v === '' ? '-' : String(v),
+          )
           return count > 0 ? all.slice(-count) : all
         }
         const output: string[] = []
@@ -21,7 +23,7 @@ export default (entries: BioMarker[]): BioMarker[] => {
           let sum = 0
           for (let j = 0; j < windowSize; j++) {
             const idx = i - j
-            if (idx < 0) continue
+            if (idx < 0) break
             const parsed = parseFiniteNumber(values[idx])
             if (!Number.isNaN(parsed)) {
               sum += parsed
@@ -34,7 +36,7 @@ export default (entries: BioMarker[]): BioMarker[] => {
           // in the array on every iteration. Pushing and reversing at the end is O(N).
           output.push(actualNum > 0 ? (sum / actualNum).toFixed(2) : '-')
 
-          if (count && output.length >= count) {
+          if (count > 0 && output.length >= count) {
             break
           }
         }

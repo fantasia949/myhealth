@@ -203,3 +203,19 @@ test('includes statistically significant pairwise Spearman correlations with p-v
   expect(output).not.toContain('| % Eosinophil | SL Eosinophil |')
   expect(output).not.toContain('| RDW-CV | RDW-SD |')
 })
+
+test('bounds measurement loop when values exceed dates length without emitting undefined', () => {
+  const dates = ['2025/01/01', '2025/02/01']
+  const biomarkers: BioMarker[] = [
+    makeBiomarker('Glucose', ['90', '95', '99', '105'], 'mg/dL', {
+      tag: ['2-Metabolic'],
+      sortTag: '2-Metabolic',
+      range: '70 - 99',
+    }),
+  ]
+
+  const summary = generateLlmsTxt(biomarkers, dates)
+  expect(summary).toContain('Glucose')
+  expect(summary).not.toContain('undefined')
+  expect(summary).not.toContain('105')
+})

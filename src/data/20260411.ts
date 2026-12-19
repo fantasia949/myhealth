@@ -12,15 +12,15 @@ export default {
     ['Độ phân bố HC (RDW-SD)', '45.8', 'fL'],
     ['Số lượng tiểu cầu (PLT)', '110', 'G/L'],
     ['Thể tích trung bình TC (MPV)', '11.8', 'fL'],
-    ['Thể tích khối tiểu cầu (PCT)', '0.130', ''],
+    ['Thể tích khối tiểu cầu (PCT)', '0.130', '%'],
     ['Số lượng tiểu cầu có KT lớn', '43', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '38.9', '%'],
-    ['Độ phân bố TC (PDW)', '16.5', ''],
+    ['Độ phân bố TC (PDW)', '16.5', '%'],
     ['Số lượng bạch cầu (WBC)', '3.83', 'G/L'],
     ['Tỷ lệ % bạch cầu trung tính', '56.6', '%'],
     ['Tỷ lệ % bạch cầu Lympho', '38.1', '%'],
     ['Tỷ lệ % bạch cầu Mono', '5.2', '%'],
-    ['Tỷ lệ % bạch cầu ái toan', '0.0', ''],
+    ['Tỷ lệ % bạch cầu ái toan', '0.0', '%'],
     ['Tỷ lệ % bạch cầu ái kiềm', '0.1', '%'],
     ['Số lượng bạch cầu trung tính', '2.17', 'G/L'],
     ['Số lượng bạch cầu Lympho', '1.46', 'G/L'],
@@ -58,9 +58,6 @@ export default {
     ['Định lượng Cortisol máu', '291.7', 'nmol/L'],
     ['DHEA.SO4', '3.13', 'µg/mL'],
     ['SHBG', '49.90', 'nmol/L'],
-
-    // not test
-    ['Alkaline Phosphatase', '49.92', 'U/L'],
 
     ['Weight', 67.9],
     ['Sleep score', 84],

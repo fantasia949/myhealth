@@ -46,7 +46,10 @@ export default function App() {
   const [hasSupplementCorrelationMounted, setHasSupplementCorrelationMounted] =
     React.useState(false)
   const data = useAtomValue(getBioMarkersAtom)
-  const [selected, setSelect] = React.useState<string[]>([])
+  const [{ selected, isChartOpen }, setSelectionState] = React.useState<{
+    selected: string[]
+    isChartOpen: boolean
+  }>({ selected: [], isChartOpen: false })
   const [filterText, setFilterText] = useAtom(filterTextAtom)
   const [searchText, setSearchText] = React.useState(filterText)
   const [filterTag, setFilterTag] = useAtom(tagAtom)
@@ -55,7 +58,10 @@ export default function App() {
   const [gistToken, setGistToken] = useAtom(gistTokenAtom)
   const [showOrigColumns, setShowOrigColumns] = React.useState<boolean>(false)
   const [showRecords, setShowRecords] = React.useState<number>(5)
-  const [chartKeys, setChartKeys] = React.useState<string[] | null>(null)
+  const chartKeys = React.useMemo(
+    () => (isChartOpen && selected.length > 0 ? selected : null),
+    [isChartOpen, selected],
+  )
   const [comparedSourceTarget, setSourceTarget] = React.useState<BioMarker[] | null>(null)
   const [correlationKey, setCorrelationKey] = React.useState<string | null>(null)
   const [correlationSupplement, setCorrelationSupplement] = React.useState<string | null>(null)
@@ -113,88 +119,66 @@ export default function App() {
   const onFilterByTag = React.useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
       const nextTag = e.currentTarget.dataset.tag || null
-      React.startTransition(() => {
-        setFilterTag(nextTag)
-        setSearchText('')
-        setFilterText('')
-        setCorrelationKey(null)
-        setCorrelationSupplement(null)
-        setSelect([])
-        setChartKeys(null)
-        setSourceTarget(null)
-        if (nextTag === null) {
-          setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : prev))
-        }
-      })
+      setFilterTag(nextTag)
+      setSearchText('')
+      setCorrelationKey(null)
+      setCorrelationSupplement(null)
+      setSelectionState({ selected: [], isChartOpen: false })
+      setSourceTarget(null)
+      setActiveAnalysisView((prev) =>
+        nextTag === null || prev === 'network' || prev === 'evolution' ? 'none' : prev,
+      )
       setShowOrigColumns(false)
+      React.startTransition(() => {
+        setFilterText('')
+      })
     },
-    [setFilterTag, setFilterText, setCorrelationKey, setSelect, setSourceTarget],
+    [setFilterTag, setFilterText],
   )
 
-  // Optimization: use useRef to make onSelect stable across renders
-  // This prevents the Table component from re-rendering just because onSelect was recreated
-  // when `selected` changed.
-  const selectedRef = React.useRef(selected)
-  React.useEffect(() => {
-    selectedRef.current = selected
-  }, [selected])
-
   const onSelect = React.useCallback((name: string) => {
-    const values = selectedRef.current
-    const index = values.indexOf(name)
-    let newValues
-    if (index === -1) {
-      newValues = [...values, name]
-    } else {
-      newValues = values.toSpliced(index, 1)
-    }
-
-    setSelect(newValues)
-
-    setChartKeys((keys) => {
-      if (newValues.length === 0) {
-        return null
+    setSelectionState((prev) => {
+      const index = prev.selected.indexOf(name)
+      const nextSelected =
+        index === -1 ? [...prev.selected, name] : prev.selected.toSpliced(index, 1)
+      return {
+        selected: nextSelected,
+        isChartOpen: nextSelected.length === 0 ? false : prev.isChartOpen,
       }
-      if (keys) {
-        return newValues
-      }
-      return keys
     })
   }, [])
 
   const onSelectMany = React.useCallback((names: string[], checked: boolean) => {
-    const prev = selectedRef.current
-    let newValues: string[]
-    if (checked) {
-      const seen = new Set(prev)
-      newValues = [...prev]
-      for (let i = 0; i < names.length; i++) {
-        if (!seen.has(names[i])) {
-          seen.add(names[i])
-          newValues.push(names[i])
+    setSelectionState((prev) => {
+      let nextSelected: string[]
+      if (checked) {
+        const seen = new Set(prev.selected)
+        nextSelected = [...prev.selected]
+        for (let i = 0; i < names.length; i++) {
+          if (!seen.has(names[i])) {
+            seen.add(names[i])
+            nextSelected.push(names[i])
+          }
         }
+      } else {
+        const removeSet = new Set(names)
+        nextSelected = prev.selected.filter((name) => !removeSet.has(name))
       }
-    } else {
-      const removeSet = new Set(names)
-      newValues = prev.filter((name) => !removeSet.has(name))
-    }
-
-    setSelect(newValues)
-
-    setChartKeys((keys) => {
-      if (newValues.length === 0) {
-        return null
+      return {
+        selected: nextSelected,
+        isChartOpen: nextSelected.length === 0 ? false : prev.isChartOpen,
       }
-      if (keys) {
-        return newValues
-      }
-      return keys
     })
   }, [])
 
   const onVisualize = React.useCallback(() => {
-    setChartKeys((keys) => (!keys ? selected : null))
-  }, [selected])
+    if (selected.length === 0) return
+    setSelectionState((prev) => ({
+      selected: prev.selected,
+      isChartOpen: activeAnalysisView !== 'none' ? true : !prev.isChartOpen,
+    }))
+    setActiveAnalysisView('none')
+  }, [selected.length, activeAnalysisView])
 
   const onPValue = React.useCallback(() => {
     // ⚡ Bolt Optimization: Replace heavy Set, Map, and intermediate array allocations (.filter, .map)
@@ -254,8 +238,7 @@ export default function App() {
   }, [])
 
   const onClearSelection = React.useCallback(() => {
-    setSelect([])
-    setChartKeys(null)
+    setSelectionState({ selected: [], isChartOpen: false })
     setSourceTarget(null)
     setCorrelationKey(null)
     setCorrelationSupplement(null)
@@ -490,7 +473,7 @@ export default function App() {
               onChange={onAiKeyChange}
               id="gemini-key"
               placeholder="Gemini key"
-              autoComplete="gemini-key"
+              autoComplete="off"
               show={showAiKey}
               setShow={setShowAiKey}
             />
@@ -505,7 +488,7 @@ export default function App() {
               onChange={onGistTokenChange}
               id="gist-token"
               placeholder="Gist token"
-              autoComplete="gist-token"
+              autoComplete="off"
               show={showGistToken}
               setShow={setShowGistToken}
             />

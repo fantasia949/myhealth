@@ -5,7 +5,7 @@ import type { EChartsOption } from 'echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
 
 interface CorrelationVolcanoPlotProps {
-  correlations: Array<[string, number, number, number]> // name, N, pValue, coeff
+  correlations: Array<[string, number, number, number]> // name, statistic, pValue, coeff
   alpha: number
 }
 
@@ -22,6 +22,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
       }
     }
     const zeroLogPCap = Math.max(10, Math.ceil(maxNonZeroLogP) + 1)
+    let maxPlotLogP = maxNonZeroLogP
 
     // Optimization: Replace Array.map() with a classic for-loop and dense array push
     // to avoid closure allocation and function call overhead for each element.
@@ -32,6 +33,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
       const pValue = c[2]
       const coeff = c[3]
       const logPValue = pValue === 0 ? zeroLogPCap : -Math.log10(pValue)
+      if (logPValue > maxPlotLogP) maxPlotLogP = logPValue
 
       let color = '#888888' // Default Gray for insignificant
 
@@ -50,6 +52,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
     }
 
     const alphaThreshold = -Math.log10(alpha)
+    const yAxisMax = Number((Math.max(maxPlotLogP, alphaThreshold) * 1.1).toFixed(2))
 
     return {
       backgroundColor: 'transparent',
@@ -83,6 +86,8 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
         nameLocation: 'middle',
         nameGap: 40,
         type: 'value',
+        min: 0,
+        max: yAxisMax,
         splitLine: {
           lineStyle: { color: '#333', type: 'dashed' },
         },
@@ -107,5 +112,9 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
 
   if (correlations.length === 0) return null
 
-  return <ReactECharts option={options} style={CHART_STYLE} theme="dark" notMerge={true} />
+  return (
+    <div role="img" aria-label={`Correlation volcano plot at alpha ${alpha}`}>
+      <ReactECharts option={options} style={CHART_STYLE} theme="dark" notMerge={true} />
+    </div>
+  )
 })

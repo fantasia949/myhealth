@@ -8,22 +8,31 @@ export const converter: Record<string, (value: number) => number> = {
   Cholesterol: (value) => Math.round(value * 38.610039),
   HDL: (value) => Math.round(value * 38.610039),
   LDL: (value) => Math.round(value * 38.610039),
+  'TG / HDL': (value) => value / (0.0113 * 38.610039),
   Uric: (value) => value / 59.48,
   Creatinin: (value) => value / 88.42,
   Albumin: (value) => value / 10,
 }
 
+const parseStrictNumber = (raw: string): number => {
+  const trimmed = raw.trim()
+  if (!trimmed) return NaN
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? num : NaN
+}
+
 const valueMapper = (
   val: string | undefined,
-  unit: string,
+  rawUnit: string,
   name: string,
 ): [string | undefined, string | undefined, (string | undefined)?, string?] => {
   if (val === undefined || val === null || val === '') {
     return [undefined, undefined, undefined, undefined]
   }
 
-  let value: number | string = parseFloat(val)
-  if (isNaN(value)) {
+  let unit = rawUnit ? rawUnit.replace(/\u03bc/g, '\u00b5') : ''
+  let value = parseStrictNumber(String(val))
+  if (Number.isNaN(value)) {
     return [val, unit, undefined, undefined]
   }
 
@@ -55,7 +64,7 @@ const valueMapper = (
     originValue = value
     value = converter[name](value)
     originUnit = unit
-    unit = 'μg/dL'
+    unit = 'µg/dL'
   }
 
   if (unit === 'µmol/L' && name === 'Uric') {
@@ -86,10 +95,8 @@ const valueMapper = (
     unit = 'g/dL'
   }
 
-  let resultValue: string = val
-  if (typeof value === 'number') {
-    resultValue = value.toFixed(2)
-  }
+  // Only format values that were actually unit-converted; preserve original precision otherwise
+  const resultValue = originValue !== undefined ? value.toFixed(2) : String(val)
 
   return [
     resultValue,
@@ -107,20 +114,24 @@ export default ([name, values, unit, extra]: Entry): Entry => {
   // heavy garbage collection overhead on intermediate array allocations.
   const newValues = Array<string>(len)
   const originValues = Array<string | number | null>(len)
+  const perIndexUnits = Array.isArray(extra?.units) ? extra.units : undefined
 
   let newUnit: string | undefined = undefined
   let originUnit: string | undefined = undefined
   let hasOrigin = false
 
   for (let i = 0; i < len; i++) {
+    const entryUnit = perIndexUnits ? (perIndexUnits[i] ?? '') : unit
     const [mappedVal, mappedUnit, mappedOriginVal, mappedOriginUnit] = valueMapper(
       values[i],
-      unit,
+      entryUnit,
       name,
     )
     newValues[i] = mappedVal as string
 
-    if (newUnit === undefined && mappedUnit) {
+    if (mappedOriginUnit && mappedUnit) {
+      newUnit = mappedUnit
+    } else if (newUnit === undefined && mappedUnit) {
       newUnit = mappedUnit
     }
 

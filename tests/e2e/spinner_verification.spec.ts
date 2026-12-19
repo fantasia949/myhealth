@@ -35,7 +35,7 @@ test('Ask AI button shows spinner when clicked', async ({ page }) => {
   await askButton.click()
 
   // Verify the spinner SVG is present inside the Ask AI button and it is disabled while loading
-  const spinner = askButton.locator('svg.animate-spin')
+  const spinner = askButton.locator('svg[class*="animate-spin"]')
   await expect(spinner).toBeVisible()
   await expect(askButton).toBeDisabled()
 })

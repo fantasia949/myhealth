@@ -7,7 +7,7 @@ import { escapeHtml } from '../../utils/escapeHtml'
 
 interface BoxplotChartProps {
   name: string
-  values: (number | string | null)[]
+  values: (number | string | null | undefined)[]
 }
 
 const echartsOptions = {
@@ -26,9 +26,10 @@ const echartsOptions = {
     },
   },
   grid: {
-    left: '10%',
-    right: '10%',
-    bottom: '15%',
+    left: '4%',
+    right: '4%',
+    bottom: '10%',
+    containLabel: true,
   },
   xAxis: {
     type: 'category',
@@ -189,7 +190,6 @@ export default memo(({ name, values }: BoxplotChartProps) => {
       {
         name: 'boxplot',
         type: 'boxplot',
-        datasetIndex: 0,
         data: data.boxData,
         itemStyle: {
           color: CHART_PALETTE[7] + '88',
@@ -198,7 +198,7 @@ export default memo(({ name, values }: BoxplotChartProps) => {
         tooltip: {
           formatter: function (param: any) {
             return [
-              '<strong>' + escapeHtml(name) + ' Distribution</strong><br/>',
+              '<strong>' + escapeHtml(name) + ' Distribution</strong>',
               'Max: ' + param.data[5].toFixed(2),
               'Q3: ' + param.data[4].toFixed(2),
               'Median: ' + param.data[3].toFixed(2),
@@ -211,7 +211,6 @@ export default memo(({ name, values }: BoxplotChartProps) => {
       {
         name: 'outlier',
         type: 'scatter',
-        datasetIndex: 1,
         data: data.outliers,
         itemStyle: {
           color: CHART_PALETTE[6],
@@ -226,11 +225,14 @@ export default memo(({ name, values }: BoxplotChartProps) => {
   }
 
   return (
-    <ReactECharts
-      option={options}
-      style={echartsOptions.style}
-      theme="dark"
-      opts={{ renderer: 'canvas' }}
-    />
+    <div role="img" aria-label={`${name} boxplot distribution chart`}>
+      <ReactECharts
+        option={options}
+        style={echartsOptions.style}
+        notMerge={true}
+        theme="dark"
+        opts={{ renderer: 'canvas' }}
+      />
+    </div>
   )
 })

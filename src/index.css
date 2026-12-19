@@ -47,6 +47,10 @@
   .animate-fade-in-out {
     animation-duration: 0.01ms !important;
   }
+  .animate-spin,
+  .animate-pulse {
+    animation: none !important;
+  }
 }
 
 @utility no-scrollbar {
@@ -74,17 +78,23 @@ body {
 
 /* Custom Utilities that mimic what was in styles.css */
 
-.sticky-left {
-  position: sticky;
-  left: 0;
-  z-index: 1;
+@layer utilities {
+  @media (min-width: 640px) {
+    :where(.sticky-left) {
+      position: sticky;
+      z-index: 1;
+    }
+  }
 }
 
 .is-latest {
   background-color: #000e;
 }
-.is-latest:nth-child(even) {
+tbody tr:nth-child(even) td.is-latest:not(.v-bad) {
   background-color: #0007;
+}
+tbody tr[data-selected='true'] td.is-latest:not(.v-bad) {
+  background-color: color-mix(in srgb, var(--color-blue-900) 60%, #000c);
 }
 
 .v-bad,

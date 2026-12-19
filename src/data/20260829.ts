@@ -2,9 +2,6 @@ import type { RawEntry } from '../types/biomarker'
 import { UpdateNote } from '../types/notes'
 export default {
   entries: [
-    // not test
-    ['Alkaline Phosphatase', '49.92', 'U/L'],
-
     ['Số lượng hồng cầu (RBC)', '4.77', 'Tera/L'],
     ['Lượng huyết sắc tố (Hb)', '14.0', 'g/dL'],
     ['Thể tích khối hồng cầu (HCT)', '42.9', '%'],
@@ -15,15 +12,15 @@ export default {
     ['Độ phân bố HC (RDW-SD)', '46.0', 'fL'],
     ['Số lượng tiểu cầu (PLT)', '130', 'G/L'],
     ['Thể tích trung bình TC (MPV)', '11.7', 'fL'],
-    ['Thể tích khối tiểu cầu (PCT)', '0.152', ''],
+    ['Thể tích khối tiểu cầu (PCT)', '0.152', '%'],
     ['Số lượng tiểu cầu có KT lớn', '49', 'Giga/L'],
     ['Tỉ lệ tiểu cầu có KT lớn', '37.7', '%'],
-    ['Độ phân bố TC (PDW)', '16.8', ''],
+    ['Độ phân bố TC (PDW)', '16.8', '%'],
     ['Số lượng bạch cầu (WBC)', '3.35', 'G/L'],
-    ['Tỷ lệ % bạch cầu trung tính', '49.3', ''],
-    ['Tỷ lệ % bạch cầu Lympho', '44.1', ''],
+    ['Tỷ lệ % bạch cầu trung tính', '49.3', '%'],
+    ['Tỷ lệ % bạch cầu Lympho', '44.1', '%'],
     ['Tỷ lệ % bạch cầu Mono', '6.1', '%'],
-    ['Tỷ lệ % bạch cầu ái toan', '0.2', ''],
+    ['Tỷ lệ % bạch cầu ái toan', '0.2', '%'],
     ['Tỷ lệ % bạch cầu ái kiềm', '0.3', '%'],
     ['Số lượng bạch cầu trung tính', '1.65', 'G/L'],
     ['Số lượng bạch cầu Lympho', '1.48', 'G/L'],
@@ -87,6 +84,6 @@ export default {
     '-fucoidan',
     '+ngoc-truc',
     '+sinh-dia',
-    '++dhea',
+    '++DHEA',
   ],
 } satisfies RawEntry

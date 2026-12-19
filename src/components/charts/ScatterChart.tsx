@@ -13,8 +13,6 @@ interface ScatterChartProps {
 }
 
 const echartsOptions = {
-  style: { height: 400 },
-  theme: 'dark',
   backgroundColor: 'transparent',
   color: CHART_PALETTE,
   xAxis: {
@@ -24,6 +22,7 @@ const echartsOptions = {
   series: [] as ScatterSeriesOption[],
   tooltip: {
     trigger: 'axis',
+    confine: true,
     axisPointer: {
       type: 'cross',
     },
@@ -173,6 +172,11 @@ export default memo(({ keys }: ScatterChartProps) => {
     return result
   }, [dataMap, keys])
 
+  const hasAnyData = useMemo(
+    () => chartData.some((s) => Array.isArray(s.data) && s.data.length > 0),
+    [chartData],
+  )
+
   const options = useMemo(
     () => ({
       ...echartsOptions,
@@ -187,20 +191,31 @@ export default memo(({ keys }: ScatterChartProps) => {
       },
       grid: {
         top: 48,
-        left: Math.min(Math.max((leftAxesCount - 1) * axisStep + 80, 60), 200),
-        right: Math.min(Math.max((rightAxesCount - 1) * axisStep + 80, 60), 200),
+        left: Math.max(60, (leftAxesCount - 1) * axisStep + 65),
+        right: Math.max(60, (rightAxesCount - 1) * axisStep + 65),
+        containLabel: true,
       },
     }),
     [yAxes, chartData, keys, leftAxesCount, rightAxesCount, axisStep],
   )
 
-  if (keys.length === 0) {
+  if (keys.length === 0 || !hasAnyData) {
     return (
-      <div className="flex items-center justify-center h-[400px] w-full text-gray-500 italic border border-dashed border-[#3a3a3a80] rounded-lg">
-        No biomarkers selected.
+      <div
+        className="flex items-center justify-center h-[400px] w-full text-gray-400 italic border border-dashed border-[#3a3a3a80] rounded-lg"
+        role="status"
+        aria-live="polite"
+      >
+        {keys.length === 0
+          ? 'No biomarkers selected.'
+          : 'No numeric data available for selected biomarkers.'}
       </div>
     )
   }
 
-  return <ReactECharts option={options} style={options.style} notMerge={true} theme="dark" />
+  return (
+    <div role="img" aria-label={`Biomarker comparison scatter plot for ${keys.join(', ')}`}>
+      <ReactECharts option={options} style={{ height: 400 }} notMerge={true} theme="dark" />
+    </div>
+  )
 })

@@ -1,6 +1,7 @@
 import { getPhenotypicAge, getPhenotypicAge2 } from './phenoAge'
 import { labels } from '../../data'
 import { BioMarker } from '../../types/biomarker'
+import { parseFiniteNumber } from '../stats'
 
 type Recipe = [string, string[], (...args: number[]) => string, Partial<BioMarker[3]>?]
 
@@ -54,7 +55,7 @@ export default (entries: BioMarker[]): BioMarker[] => {
 
   // Optimization: Pre-compute a lookup map of entry values to avoid O(N) Array.find()
   // calls inside the nested periods loop. This reduces complexity from O(R*P*F*N) to O(N + R*P*F).
-  const entryMap = new Map<string, number[]>()
+  const entryMap = new Map<string, BioMarker[1]>()
   const entryExtraMap = new Map<string, BioMarker[3]>()
   for (let i = 0; i < entries.length; i++) {
     entryMap.set(entries[i][0], entries[i][1])
@@ -65,10 +66,11 @@ export default (entries: BioMarker[]): BioMarker[] => {
   // and multiple array allocations per recipe.
   const data: BioMarker[] = []
   for (let r = 0; r < recipes.length; r++) {
-    const [name, fields, func, extra = {}] = recipes[r]
+    const [name, fields, func, recipeExtra] = recipes[r]
+    const extra: Partial<BioMarker[3]> = { ...recipeExtra }
     // Look up required field arrays once per recipe
     const numFields = fields.length
-    const fieldArrays = Array<number[] | undefined>(numFields)
+    const fieldArrays = Array<BioMarker[1] | undefined>(numFields)
     let hasMissingField = false
     for (let f = 0; f < numFields; f++) {
       const pName = fields[f]
@@ -96,11 +98,11 @@ export default (entries: BioMarker[]): BioMarker[] => {
         const fieldValues = Array<number>(numFields)
         for (let j = 0; j < numFields; j++) {
           const v = fieldArrays[j]![i]
-          if ((v === null || v === undefined || (v as unknown) === '') && fields[j] !== name) {
+          if ((v === null || v === undefined || v === '') && fields[j] !== name) {
             missing = true
             break
           }
-          fieldValues[j] = v
+          fieldValues[j] = v as number
         }
 
         if (missing) {
@@ -116,6 +118,35 @@ export default (entries: BioMarker[]): BioMarker[] => {
       }
     }
 
+    if (name === 'TG / HDL') {
+      const tgOrig = entryExtraMap.get('Triglyceride')?.originValues
+      const hdlOrig = entryExtraMap.get('HDL')?.originValues
+      const originValues = Array<string | number | null>(periods).fill(null)
+      let hasOrig = false
+      for (let i = 0; i < periods; i++) {
+        if (values[i] === null) continue
+        const tgNum = parseFiniteNumber(tgOrig?.[i])
+        const hdlNum = parseFiniteNumber(hdlOrig?.[i])
+        if (Number.isFinite(tgNum) && Number.isFinite(hdlNum) && hdlNum !== 0) {
+          originValues[i] = (tgNum / hdlNum).toFixed(1)
+          hasOrig = true
+        } else {
+          const mgRatio = parseFiniteNumber(values[i])
+          if (Number.isFinite(mgRatio)) {
+            originValues[i] = (mgRatio * 0.0113 * 38.610039).toFixed(1)
+            hasOrig = true
+          }
+        }
+      }
+      if (hasOrig) {
+        extra.originValues = originValues
+        extra.originUnit = 'mmol/L'
+        extra.hasOrigin = true
+      } else {
+        extra.hasOrigin = false
+      }
+    }
+
     if (!extra.originValues) {
       extra.originValues = Array<string | number | null>(periods)
     }
@@ -125,10 +156,7 @@ export default (entries: BioMarker[]): BioMarker[] => {
       const existingExtra = entryExtraMap.get(name)
       if (arr) {
         for (let i = 0; i < periods; i++) {
-          if (
-            values[i] !== null &&
-            (arr[i] === null || arr[i] === undefined || (arr[i] as unknown) === '')
-          ) {
+          if (values[i] !== null && (arr[i] === null || arr[i] === undefined || arr[i] === '')) {
             arr[i] = values[i] as any
             if (existingExtra) {
               existingExtra.inferredIndices ??= []
@@ -138,7 +166,8 @@ export default (entries: BioMarker[]): BioMarker[] => {
         }
       }
     } else {
-      data.push([name, values as any, '', extra as any])
+      const unit = name === 'VLDL' ? 'mg/dL' : name === 'TIBC' ? 'µmol/L' : ''
+      data.push([name, values as any, unit, extra as any])
     }
   }
 

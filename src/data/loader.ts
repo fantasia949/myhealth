@@ -56,10 +56,10 @@ const loadNewData = (): Promise<RawEntry[]> =>
   Promise.all(
     addLabels.map((label) =>
       import(`./20${label}.ts`).then((module) => {
-        const record: RawEntry & { time?: string } = Array.isArray(module.default.entries)
+        const raw: RawEntry = Array.isArray(module.default.entries)
           ? module.default
           : { entries: module.default }
-        record.time = label
+        const record: RawEntry & { time?: string } = { ...raw, time: label }
         return record
       }),
     ),

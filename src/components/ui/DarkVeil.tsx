@@ -109,30 +109,38 @@ export default function DarkVeil({
 
     const gl = renderer.gl
     if (!gl) return
-    const geometry = new Triangle(gl)
+    let geometry: Triangle | null = null
+    let program: Program | null = null
+    let mesh: Mesh | null = null
 
-    const program = new Program(gl, {
-      vertex,
-      fragment,
-      uniforms: {
-        uTime: { value: 0 },
-        uResolution: { value: new Vec2() },
-        uHueShift: { value: hueShift },
-        uNoise: { value: noiseIntensity },
-        uScan: { value: scanlineIntensity },
-        uScanFreq: { value: scanlineFrequency },
-        uWarp: { value: warpAmount },
-      },
-    })
+    const initScene = () => {
+      geometry = new Triangle(gl)
 
-    const mesh = new Mesh(gl, { geometry, program })
+      program = new Program(gl, {
+        vertex,
+        fragment,
+        uniforms: {
+          uTime: { value: 0 },
+          uResolution: { value: new Vec2() },
+          uHueShift: { value: hueShift },
+          uNoise: { value: noiseIntensity },
+          uScan: { value: scanlineIntensity },
+          uScanFreq: { value: scanlineFrequency },
+          uWarp: { value: warpAmount },
+        },
+      })
 
-    const prefersReducedMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      mesh = new Mesh(gl, { geometry, program })
+    }
+
+    const reducedMotionQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null
+    let prefersReducedMotion = reducedMotionQuery?.matches ?? false
 
     const renderFrame = (timeSeconds: number) => {
-      if (gl.isContextLost()) return
+      if (gl.isContextLost() || !program || !mesh) return
       program.uniforms.uTime.value = timeSeconds * speed
       program.uniforms.uHueShift.value = hueShift
       program.uniforms.uNoise.value = noiseIntensity
@@ -143,38 +151,38 @@ export default function DarkVeil({
     }
 
     const cleanupGpu = () => {
-      geometry.remove()
-      if (program.program) {
+      if (geometry) {
+        geometry.remove()
+        geometry = null
+      }
+      if (program?.program) {
+        const shaders = gl.getAttachedShaders(program.program)
+        if (shaders) {
+          for (const shader of shaders) {
+            gl.deleteShader(shader)
+          }
+        }
         gl.deleteProgram(program.program)
       }
+      program = null
+      mesh = null
     }
 
-    const resize = () => {
-      const w = parent.clientWidth,
-        h = parent.clientHeight
-      renderer.setSize(w * resolutionScale, h * resolutionScale)
-      program.uniforms.uResolution.value.set(w, h)
-      if (prefersReducedMotion) {
-        renderFrame(0)
-      }
-    }
-
-    window.addEventListener('resize', resize)
-    resize()
-
-    if (prefersReducedMotion) {
-      renderFrame(0)
-      return () => {
-        window.removeEventListener('resize', resize)
-        cleanupGpu()
-      }
-    }
+    initScene()
 
     const start = performance.now()
     let frame = 0
+    let contextLost = false
+
+    const stopLoop = () => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+    }
 
     const loop = () => {
-      if (document.hidden) {
+      if (document.hidden || prefersReducedMotion || contextLost) {
         frame = 0
         return
       }
@@ -182,20 +190,81 @@ export default function DarkVeil({
       frame = requestAnimationFrame(loop)
     }
 
-    const handleVisibilityChange = () => {
-      if (!document.hidden && frame === 0) {
+    const startLoop = () => {
+      if (!document.hidden && !prefersReducedMotion && !contextLost && frame === 0) {
         frame = requestAnimationFrame(loop)
-      } else if (document.hidden && frame !== 0) {
-        cancelAnimationFrame(frame)
-        frame = 0
       }
     }
 
+    const resize = () => {
+      const w = parent.clientWidth,
+        h = parent.clientHeight
+      renderer.setSize(w * resolutionScale, h * resolutionScale)
+      if (program) {
+        program.uniforms.uResolution.value.set(
+          renderer.gl.drawingBufferWidth,
+          renderer.gl.drawingBufferHeight,
+        )
+      }
+      if (prefersReducedMotion && !contextLost) {
+        renderFrame(0)
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop()
+      } else {
+        startLoop()
+      }
+    }
+
+    const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+      prefersReducedMotion = e.matches
+      if (prefersReducedMotion) {
+        stopLoop()
+        renderFrame(0)
+      } else {
+        startLoop()
+      }
+    }
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault()
+      contextLost = true
+      stopLoop()
+    }
+
+    const handleContextRestored = () => {
+      contextLost = false
+      cleanupGpu()
+      initScene()
+      resize()
+      if (prefersReducedMotion) {
+        renderFrame(0)
+      } else {
+        startLoop()
+      }
+    }
+
+    window.addEventListener('resize', resize)
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    loop()
+    reducedMotionQuery?.addEventListener('change', handleReducedMotionChange)
+    canvas.addEventListener('webglcontextlost', handleContextLost)
+    canvas.addEventListener('webglcontextrestored', handleContextRestored)
+
+    resize()
+    if (prefersReducedMotion) {
+      renderFrame(0)
+    } else {
+      loop()
+    }
 
     return () => {
-      if (frame !== 0) cancelAnimationFrame(frame)
+      stopLoop()
+      canvas.removeEventListener('webglcontextlost', handleContextLost)
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored)
+      reducedMotionQuery?.removeEventListener('change', handleReducedMotionChange)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('resize', resize)
       cleanupGpu()

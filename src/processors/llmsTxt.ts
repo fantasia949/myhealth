@@ -293,7 +293,8 @@ export function generateLlmsTxt(
 
     const originValues = extra?.originValues
 
-    for (let j = 0; j < values.length; j++) {
+    const limit = Math.min(values.length, isoDates.length)
+    for (let j = 0; j < limit; j++) {
       if (extra?.inferredIndices?.[j]) continue
       const val = normalizeValue(values[j])
       if (val === null) continue

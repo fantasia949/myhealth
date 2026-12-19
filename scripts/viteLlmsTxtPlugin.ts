@@ -68,7 +68,11 @@ export function llmsTxtPlugin(): Plugin {
 
     handleHotUpdate({ file }) {
       const normalized = file.replaceAll('\\', '/')
-      if (normalized.includes('/src/data/') || normalized.includes('/src/processors/')) {
+      if (
+        normalized.includes('/src/data/') ||
+        normalized.includes('/src/processors/') ||
+        normalized.includes('/src/config/correlations.ts')
+      ) {
         cachedOutputs = null
       }
     },

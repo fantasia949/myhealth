@@ -1,17 +1,13 @@
 import { test, expect } from '@playwright/test'
 
 test('table has accessible chart toggle buttons', async ({ page }) => {
-  await page.goto('http://localhost:5173')
-
-  // Wait for table to load
-  await page.waitForSelector('table')
-  await page.waitForTimeout(2000)
+  await page.goto('/')
 
   // Look for ANY chart toggle button using title which is stable
   const toggleButton = page.locator('button[title^="Expand chart for"]').first()
 
-  // Check if it's visible
-  await expect(toggleButton).toBeVisible()
+  // Wait for it to be visible
+  await expect(toggleButton).toBeVisible({ timeout: 10000 })
 
   // Check ARIA attributes (initial state)
   // It should be expanded false initially
@@ -36,15 +32,11 @@ test('data cells show copied feedback on click', async ({ context, page }) => {
   // Grant clipboard permissions
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 
-  await page.goto('http://localhost:5173')
-
-  // Wait for table to load
-  await page.waitForSelector('table')
-  await page.waitForTimeout(2000)
+  await page.goto('/')
 
   // Find a data cell.
   const dataCell = page.locator('td.cursor-pointer').first()
-  await expect(dataCell).toBeVisible()
+  await expect(dataCell).toBeVisible({ timeout: 10000 })
 
   // Click it
   await dataCell.click()
@@ -60,19 +52,16 @@ test('data cells show copied feedback on click', async ({ context, page }) => {
 })
 
 test('search input has search icon', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Verify search input is present
   const searchInput = page.getByRole('searchbox', { name: 'Search biomarkers' })
   await expect(searchInput).toBeVisible()
 
-  // Verify it has padding-left (class pl-10)
-  // We can check if the class name contains pl-10
+  // Verify it has padding-left (class pl-9)
   await expect(searchInput).toHaveClass(/pl-9/)
 
   // Verify the icon is present (by looking for the svg with correct classes)
-  // The icon is inside the same container, so we can look for it nearby
-  // Or just check page for the specific svg
   const searchContainer = page.locator('div.relative:has(input[type="search"])')
   const icon = searchContainer.locator('svg.h-4.w-4').first()
   await expect(icon).toBeVisible()

@@ -141,6 +141,10 @@ export default React.memo(({ comparedSourceTarget, onClose }: PValueProps) => {
                     <button
                       type="button"
                       onClick={() => {
+                        if (!navigator.clipboard?.writeText) {
+                          console.error('Clipboard API unavailable')
+                          return
+                        }
                         const contentToCopy = text?.[0] || text?.[1] || ''
                         let prefix = ''
                         if (comparedSourceTarget) {
@@ -161,7 +165,6 @@ export default React.memo(({ comparedSourceTarget, onClose }: PValueProps) => {
                           : 'border-gray-600 text-gray-300 hover:bg-gray-700 hover:text-white'
                       }`}
                       title="Copy analysis to clipboard"
-                      aria-live="polite"
                     >
                       {isCopied ? (
                         <>
@@ -174,6 +177,9 @@ export default React.memo(({ comparedSourceTarget, onClose }: PValueProps) => {
                         </>
                       )}
                     </button>
+                    <span className="sr-only" aria-live="polite">
+                      {isCopied ? 'Analysis copied to clipboard' : ''}
+                    </span>
                   </div>
                 )}
               </Dialog.Panel>

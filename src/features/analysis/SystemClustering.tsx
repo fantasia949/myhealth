@@ -24,13 +24,13 @@ echarts.registerTransform(
     (ecStat as any).clustering,
 )
 
-const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'> = {
+const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style'> = {
   style: { height: 600, width: '100%' },
-  theme: 'dark',
   backgroundColor: 'transparent',
   color: CHART_PALETTE,
   tooltip: {
     position: 'top',
+    confine: true,
     backgroundColor: '#111111',
     borderColor: '#3a3a3a80',
     textStyle: { color: '#f0f0f0' },
@@ -84,6 +84,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
     // ⚡ Bolt Optimization: Replace nested data.forEach and tag.forEach with standard for-loops.
     // This avoids creating closures on every render when data dependencies change.
     for (let i = 0; i < data.length; i++) {
+      if (!data[i][3]?.range) continue
       const itemTags = data[i][3]?.tag
       if (itemTags) {
         for (let j = 0; j < itemTags.length; j++) {
@@ -227,8 +228,15 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
 
     if (timepoints.length < 3) return null
 
+    const uniqueCoords = new Set<string>()
+    for (let i = 0; i < timepoints.length; i++) {
+      uniqueCoords.add(`${timepoints[i][0]}:${timepoints[i][1]}`)
+    }
+    if (uniqueCoords.size < 2) return null
+
     // We cluster into 3 phases based on supplement regimes (simplification)
-    const clusterCount = Math.min(3, timepoints.length - 1)
+    const clusterCount =
+      uniqueCoords.size === 2 ? 2 : Math.min(3, timepoints.length - 1, uniqueCoords.size - 1)
 
     const dataset = [
       {
@@ -322,21 +330,20 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
               leaveTo="opacity-0 scale-95"
             >
               <Dialog.Panel className="w-full max-w-4xl transform overflow-hidden rounded-2xl bg-[#111111] border border-[#3a3a3a] p-6 text-left align-middle shadow-xl transition-all">
-                <Dialog.Title
-                  as="h3"
-                  className="text-lg font-medium leading-6 text-white mb-4 flex justify-between items-center"
-                >
-                  <span>Biological System Clustering</span>
+                <div className="mb-4 flex justify-between items-center gap-4">
+                  <Dialog.Title as="h3" className="text-lg font-medium leading-6 text-white">
+                    Biological System Clustering
+                  </Dialog.Title>
                   <button
                     type="button"
                     onClick={onClose}
-                    className="text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                    className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
                     aria-label="Close dialog"
                     title="Close dialog"
                   >
                     <XMarkIcon className="h-6 w-6" aria-hidden="true" />
                   </button>
-                </Dialog.Title>
+                </div>
 
                 <div className="mt-2 text-gray-400 mb-4 text-sm">
                   This chart plots the Optimality Index (percentage of markers in the optimal range)
@@ -399,12 +406,17 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                       Insufficient data to perform clustering.
                     </div>
                   ) : (
-                    <ReactECharts
-                      option={options}
-                      style={echartsOptions.style}
-                      notMerge={true}
-                      theme="dark"
-                    />
+                    <div
+                      role="img"
+                      aria-label="Biological system optimality phase clustering scatter plot"
+                    >
+                      <ReactECharts
+                        option={options}
+                        style={echartsOptions.style}
+                        notMerge={true}
+                        theme="dark"
+                      />
+                    </div>
                   )}
                 </div>
               </Dialog.Panel>

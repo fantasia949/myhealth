@@ -36,25 +36,33 @@ function getKeyFromTime(label: string) {
 export const columns: any[] = [
   columnHelper.display({
     id: 'selection',
+    meta: {
+      className: 'w-[40px] min-w-[40px] max-w-[40px]',
+    },
     header: ({ table }) => {
       const meta = table.options.meta as
         | { allSelected?: boolean; onToggleAll?: () => void }
         | undefined
       return (
-        <input
-          type="checkbox"
-          className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-          checked={!!meta?.allSelected}
-          onChange={() => meta?.onToggleAll?.()}
-          aria-label="Select all rows"
-          title="Select all rows"
-        />
+        <label className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center cursor-pointer">
+          <input
+            type="checkbox"
+            className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+            checked={!!meta?.allSelected}
+            onChange={() => meta?.onToggleAll?.()}
+            aria-label="Select all rows"
+            title="Select all rows"
+          />
+        </label>
       )
     },
   }),
   columnHelper.display({
     id: 'expand',
     header: '',
+    meta: {
+      className: 'w-[112px] min-w-[112px] max-w-[112px]',
+    },
   }),
   columnHelper.accessor('tag', {
     header: 'Tag',
@@ -62,7 +70,6 @@ export const columns: any[] = [
   }),
   columnHelper.accessor('name', {
     header: 'Name',
-    footer: 'Supp',
   }),
   ...(() => {
     // Optimization: Replace labels.map() with a classic for-loop and dense array.
@@ -94,7 +101,7 @@ export const columns: any[] = [
   })(),
   columnHelper.display({
     id: 'placeholder',
-    header: '',
+    header: 'Average',
     meta: {
       placeholder: true,
       className: 'hidden lg:table-cell',

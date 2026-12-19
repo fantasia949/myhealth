@@ -102,6 +102,7 @@ const tag: Record<string, string[]> = {
   '9-Mineral': [
     'Magnesium',
     'Calcium',
+    'Calci Ion',
     'Ferritin',
     'Tranferrin',
     'Serum iron',

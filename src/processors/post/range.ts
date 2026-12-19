@@ -39,6 +39,8 @@ const range: Record<string, number[]> = {
   Ure: [2.76, 8.07],
   Creatinin: [62, 106],
   eGFR: [90, MAX_VALUE],
+  'eGFR-Cystatinc-c': [90, MAX_VALUE],
+  'eGFR (Creatinin-Cystatin C máu)': [90, MAX_VALUE],
   BUN: [3.27, 10.56],
   RBC: [4.4, 4.9],
   Hb: [14, 16],
@@ -123,22 +125,37 @@ const strictRange: Record<string, number[]> = {
   // Testosterone: 500–900 ng/dL (
 }
 
+const CONVERTED_DISPLAY_UNITS: Record<string, string> = {
+  Albumin: 'g/dL',
+  Testosterone: 'ng/dL',
+  'Serum iron': 'µg/dL',
+  Glucose: 'mg/dL',
+  Triglyceride: 'mg/dL',
+  Cholesterol: 'mg/dL',
+  HDL: 'mg/dL',
+  LDL: 'mg/dL',
+  Uric: 'mg/dL',
+  Creatinin: 'mg/dL',
+}
+
 export default (entry: Entry, strict?: boolean): Entry => {
   const [name, values, _unit, extra] = entry
-  let appliedRange = { ...range }
-
-  if (strict) {
-    appliedRange = { ...appliedRange, ...strictRange }
-  }
+  const appliedRange = strict ? { ...range, ...strictRange } : range
 
   let rangeValues: (number | string)[] = appliedRange[name]
   if (rangeValues && extra) {
     const convert = converter[name]
+    const hasOpenMax = rangeValues.includes(MAX_VALUE)
 
     let min = rangeValues[0] as number
     let max = rangeValues[1] as number
 
-    if (extra.originUnit && convert) {
+    const shouldConvertRange =
+      !!convert &&
+      (Boolean(extra.originUnit) ||
+        (typeof _unit === 'string' && CONVERTED_DISPLAY_UNITS[name] === _unit))
+
+    if (shouldConvertRange) {
       if (min !== MAX_VALUE) min = +convert(min).toFixed(2)
       if (max !== MAX_VALUE) max = +convert(max).toFixed(2)
 
@@ -146,12 +163,12 @@ export default (entry: Entry, strict?: boolean): Entry => {
       const newRangeValues = Array<string | number>(rangeValues.length)
       for (let i = 0; i < rangeValues.length; i++) {
         const x = rangeValues[i]
-        newRangeValues[i] = x != MAX_VALUE ? convert(x as number).toFixed(2) : '-'
+        newRangeValues[i] = x !== MAX_VALUE ? convert(x as number).toFixed(2) : '-'
       }
       rangeValues = newRangeValues
     }
 
-    if (rangeValues.includes(MAX_VALUE)) {
+    if (hasOpenMax) {
       extra.range = '>=' + rangeValues[0]
     } else {
       extra.range = rangeValues.join(' - ')

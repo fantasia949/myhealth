@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { EChartsOption } from 'echarts'
-import { EChartsReactProps } from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
 import { nonInferredDataAtom } from '../../../atom/dataAtom'
 import { correlationMethodAtom } from '../../../atom/correlationAtom'
@@ -84,18 +83,27 @@ export default React.memo(function KeystoneCentralityScatter({
         const targetItem = validData[j]
         const targetValues = targetItem[1]
         let count = 0
+        let xMin = Infinity
+        let xMax = -Infinity
+        let yMin = Infinity
+        let yMax = -Infinity
 
         for (let k = 0; k < validSourceCount; k++) {
           const idx = validSourceIndices[k]
           const tNum = parseFiniteNumber(targetValues[idx])
           if (!Number.isNaN(tNum)) {
-            xPair[count] = parsedSource[idx]
+            const sNum = parsedSource[idx]
+            xPair[count] = sNum
             yPair[count] = tNum
+            if (sNum < xMin) xMin = sNum
+            if (sNum > xMax) xMax = sNum
+            if (tNum < yMin) yMin = tNum
+            if (tNum > yMax) yMax = tNum
             count++
           }
         }
 
-        if (count >= 4) {
+        if (count >= 4 && xMax > xMin && yMax > yMin) {
           const xSlice = xPair.subarray(0, count)
           const ySlice = yPair.subarray(0, count)
           const result =
@@ -142,14 +150,15 @@ export default React.memo(function KeystoneCentralityScatter({
     return filtered
   }, [baseData, target, showOptimal])
 
-  const option = useMemo<EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'>>(() => {
+  const option = useMemo<EChartsOption>(() => {
     if (chartData.length === 0) return {}
+    const metricSymbol = method === 'pearson' ? 'r' : 'ρ'
 
     return {
       backgroundColor: 'transparent',
-      theme: 'dark',
       tooltip: {
         trigger: 'item',
+        confine: true,
         formatter: (params: any) => {
           const data = params.data
           return `
@@ -171,7 +180,7 @@ export default React.memo(function KeystoneCentralityScatter({
       },
       xAxis: {
         type: 'value',
-        name: 'Centrality (Avg |r|)',
+        name: `Centrality (Avg |${metricSymbol}|)`,
         nameLocation: 'middle',
         nameGap: 30,
         splitLine: {
@@ -218,11 +227,15 @@ export default React.memo(function KeystoneCentralityScatter({
         },
       ],
     }
-  }, [chartData])
+  }, [chartData, method])
 
   if (baseData.length === 0) {
     return (
-      <div className="flex items-center justify-center h-[400px] text-gray-400 text-sm">
+      <div
+        className="flex items-center justify-center h-[400px] text-gray-400 text-sm"
+        role="status"
+        aria-live="polite"
+      >
         Not enough data to compute centrality.
       </div>
     )
@@ -243,18 +256,24 @@ export default React.memo(function KeystoneCentralityScatter({
         </label>
       </div>
       {chartData.length === 0 ? (
-        <div className="flex items-center justify-center h-[360px] text-gray-400 text-sm">
+        <div
+          className="flex items-center justify-center h-[360px] text-gray-400 text-sm"
+          role="status"
+          aria-live="polite"
+        >
           All ranged biomarkers are 100% optimal. Enable &ldquo;Show 100% Optimal Biomarkers&rdquo;
           to view them.
         </div>
       ) : (
-        <ReactECharts
-          option={option}
-          style={{ height: '400px', width: '100%' }}
-          theme="dark"
-          notMerge={true}
-          lazyUpdate={true}
-        />
+        <div role="img" aria-label={`Keystone centrality scatter plot for ${target}`}>
+          <ReactECharts
+            option={option}
+            style={{ height: '400px', width: '100%' }}
+            theme="dark"
+            notMerge={true}
+            lazyUpdate={true}
+          />
+        </div>
       )}
     </div>
   )

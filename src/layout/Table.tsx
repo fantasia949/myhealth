@@ -67,8 +67,10 @@ export default React.memo(
       setExpandedRowId((prev) => (prev === id ? null : id))
     }, [])
 
+    const effectiveShowRecords = showRecords ? Math.min(showRecords, labels.length) : 0
+
     const cellBaseClasses = React.useMemo(() => {
-      const count = showRecords || labels.length
+      const count = effectiveShowRecords || labels.length
       const result: string[] = []
       for (let index = 0; index < count; index++) {
         const dist = count - 1 - index
@@ -82,7 +84,7 @@ export default React.memo(
         )
       }
       return result
-    }, [showRecords])
+    }, [effectiveShowRecords])
 
     const { displayedEntries, hiddenCountPerGroup } = React.useMemo(() => {
       // Optimization: Pre-calculate visible values/optimality to avoid slicing in the render loop.
@@ -101,8 +103,9 @@ export default React.memo(
         const extra = entry[3]
         const processedTags = extra.processedTags!
 
+        const hasActiveFilterText = filterText.trim().length > 0
         const hasRecords =
-          !showRecords ||
+          !effectiveShowRecords ||
           (values &&
             values.length > 0 &&
             values[values.length - 1] !== null &&
@@ -115,8 +118,9 @@ export default React.memo(
           }
         }
 
-        // We check if hasRecords is true or if ANY of the tags for this biomarker have showHiddenPerGroup enabled
-        let shouldShow = hasRecords
+        // Show row in a group if it has latest records, user is searching by text,
+        // or that specific group's inactive toggle is enabled (avoiding cross-group leakage).
+        let shouldShow = hasRecords || hasActiveFilterText
         if (!shouldShow) {
           for (let j = 0; j < processedTags.length; j++) {
             if (showHiddenPerGroup[processedTags[j].tag]) {
@@ -136,9 +140,9 @@ export default React.memo(
           let visibleOptimality = extra.optimality ?? null
           let visibleOriginValues = extra.originValues
 
-          if (showRecords && values && values.length > 0) {
+          if (effectiveShowRecords && values && values.length > 0) {
             const valLen = values.length
-            const start = Math.max(0, valLen - showRecords)
+            const start = Math.max(0, valLen - effectiveShowRecords)
 
             visibleValues = []
             if (extra.optimality) visibleOptimality = []
@@ -158,6 +162,9 @@ export default React.memo(
           const tagsLen = processedTags.length
           for (let j = 0; j < tagsLen; j++) {
             const { tag: itemTag, displayTag, sortKey } = processedTags[j]
+            if (!hasRecords && !hasActiveFilterText && !showHiddenPerGroup[itemTag]) {
+              continue
+            }
             result.push({
               name,
               values,
@@ -183,15 +190,15 @@ export default React.memo(
         }),
         hiddenCountPerGroup: hiddenCounts,
       }
-    }, [convertedEntries, showRecords, showHiddenPerGroup])
+    }, [convertedEntries, effectiveShowRecords, showHiddenPerGroup, filterText])
 
     const columnState = React.useMemo(() => {
       // Optimization: Consolidate chained .filter().map() into a single loop
       // to avoid multiple array allocations and garbage collection overhead.
       const state: Record<string, boolean> = { tag: false }
 
-      if (showRecords) {
-        const limit = labels.length - showRecords
+      if (effectiveShowRecords) {
+        const limit = labels.length - effectiveShowRecords
         for (let i = 0; i < limit; i++) {
           state[labels[i]] = false
         }
@@ -202,7 +209,7 @@ export default React.memo(
       }
 
       return state
-    }, [showRecords, showOrigColumns])
+    }, [effectiveShowRecords, showOrigColumns])
 
     const selectedSet = React.useMemo(() => new Set(selected), [selected])
 
@@ -281,227 +288,256 @@ export default React.memo(
     }, [filterText, tag])
 
     return (
-      <React.Suspense
-        fallback={
+      <>
+        <React.Suspense
+          fallback={
+            <div
+              className="p-12 flex flex-col items-center justify-center gap-3 text-gray-400"
+              aria-busy="true"
+              role="status"
+              aria-live="polite"
+            >
+              <Spinner />
+              <span>Loading table...</span>
+            </div>
+          }
+        >
           <div
-            className="p-12 flex flex-col items-center justify-center gap-3 text-gray-400"
-            aria-busy="true"
-            role="status"
-            aria-live="polite"
+            className="w-full overflow-x-auto max-h-[calc(100dvh-7.5rem)] overflow-y-auto scroll-pt-12"
+            tabIndex={0}
+            role="region"
+            aria-label="Biomarker measurements table"
           >
-            <Spinner />
-            <span>Loading table...</span>
-          </div>
-        }
-      >
-        <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
-          <thead className="sticky top-[calc(6.5rem+2px)] z-10 bg-dark-table-header-solid">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>
-                {headerGroup.headers.map((header) => {
-                  const meta = header.column.columnDef.meta as TableColumnMeta | undefined
-                  return (
-                    <th
-                      key={header.id}
-                      title={notes[meta?.title as string]?.items?.join('\n')}
-                      className={cn(
-                        'p-2 border border-gray-700 relative whitespace-nowrap',
-                        {
-                          'text-right': meta?.isRecord,
-                          'text-center': meta?.align === 'center',
-                          'is-latest': meta?.isLatest,
-                          'sticky-left z-20 bg-dark-table-header-solid': header.id === 'name',
-                          'w-1/4': meta?.placeholder,
-                        },
-                        meta?.className,
-                      )}
+            <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
+              <thead className="sticky top-0 z-10 bg-dark-table-header-solid">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => {
+                      const meta = header.column.columnDef.meta as TableColumnMeta | undefined
+                      const isStickyCol =
+                        header.id === 'selection' || header.id === 'expand' || header.id === 'name'
+                      return (
+                        <th
+                          key={header.id}
+                          title={notes[meta?.title as string]?.items?.join('\n')}
+                          className={cn(
+                            'p-2 border border-gray-700 whitespace-nowrap',
+                            {
+                              relative: !isStickyCol,
+                              'text-right': meta?.isRecord,
+                              'text-center': meta?.align === 'center',
+                              'is-latest': meta?.isLatest,
+                              'sticky-left z-20 bg-dark-table-header-solid': isStickyCol,
+                              'left-0': header.id === 'selection',
+                              'left-[40px]': header.id === 'expand',
+                              'left-[152px]': header.id === 'name',
+                              'w-1/4': meta?.placeholder,
+                            },
+                            meta?.className,
+                          )}
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                        </th>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {table.getRowModel().rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={table.getVisibleLeafColumns().length}
+                      className="p-16 text-center border border-gray-700 bg-dark-bg"
                     >
-                      {flexRender(header.column.columnDef.header, header.getContext())}
-                    </th>
-                  )
-                })}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {table.getRowModel().rows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={table.getVisibleLeafColumns().length}
-                  className="p-16 text-center border border-gray-700 bg-dark-bg"
-                >
-                  <div className="flex flex-col items-center justify-center gap-4">
-                    <div className="bg-gray-800/50 rounded-full p-4 mb-2">
-                      {filterText || tag ? (
-                        <MagnifyingGlassIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
-                      ) : (
-                        <InboxIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
-                      )}
-                    </div>
-                    <div
-                      className="text-gray-300 text-lg font-medium"
-                      role="status"
-                      aria-live="polite"
-                    >
-                      {emptyStateMessage}
-                    </div>
-                    <p className="text-sm text-gray-400 max-w-sm mb-2">
-                      {filterText || tag
-                        ? 'Try adjusting your search or filters to find what you are looking for.'
-                        : 'Import some data to see your biomarker records here.'}
-                    </p>
-                    {(filterText || tag) && onClearFilters && (
-                      <button
-                        type="button"
-                        onClick={onClearFilters}
-                        className="mt-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
-                        aria-label="Clear all filters"
-                        title="Clear all filters"
-                      >
-                        Clear Filters
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              table.getRowModel().rows.map((row) => {
-                if (row.getIsGrouped()) {
-                  return (
-                    <tr key={row.id} className="bg-dark-accent font-bold">
-                      <td
-                        colSpan={table.getVisibleLeafColumns().length}
-                        className="p-2 border border-gray-700"
-                      >
-                        <div className="flex items-center justify-between w-full">
+                      <div className="flex flex-col items-center justify-center gap-4">
+                        <div className="bg-gray-800/50 rounded-full p-4 mb-2">
+                          {filterText || tag ? (
+                            <MagnifyingGlassIcon
+                              className="h-8 w-8 text-gray-400"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <InboxIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div
+                          className="text-gray-300 text-lg font-medium"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {emptyStateMessage}
+                        </div>
+                        <p className="text-sm text-gray-400 max-w-sm mb-2">
+                          {filterText || tag
+                            ? 'Try adjusting your search or filters to find what you are looking for.'
+                            : 'Import some data to see your biomarker records here.'}
+                        </p>
+                        {(filterText || tag) && onClearFilters && (
                           <button
                             type="button"
-                            {...{
-                              onClick: row.getToggleExpandedHandler(),
-                              style: {
-                                cursor: row.getCanExpand() ? 'pointer' : 'default',
-                              },
-                            }}
-                            className="flex items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
-                            aria-expanded={row.getIsExpanded()}
-                            aria-label={`Toggle group ${row.original.displayTag}`}
-                            title={`Toggle group ${row.original.displayTag}`}
+                            onClick={onClearFilters}
+                            className="mt-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
+                            aria-label="Clear all filters"
+                            title="Clear all filters"
                           >
-                            {row.getIsExpanded() ? (
-                              <ChevronDownIcon
-                                className="h-4 w-4 text-gray-400"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <ChevronRightIcon
-                                className="h-4 w-4 text-gray-400"
-                                aria-hidden="true"
-                              />
-                            )}
-                            {row.original.displayTag} ({row.subRows.length})
+                            Clear Filters
                           </button>
-                          {hiddenCountPerGroup[row.original.tag] > 0 &&
-                            (() => {
-                              const groupTag = row.original.tag
-                              const isHiddenShown = showHiddenPerGroup[groupTag]
-                              const hiddenCount = hiddenCountPerGroup[groupTag]
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  table.getRowModel().rows.map((row, rowIndex, allRows) => {
+                    if (row.getIsGrouped()) {
+                      return (
+                        <tr key={row.id} className="bg-dark-accent font-bold">
+                          <td
+                            colSpan={table.getVisibleLeafColumns().length}
+                            className="p-2 border border-gray-700"
+                          >
+                            <div className="flex items-center justify-between w-full">
+                              <button
+                                type="button"
+                                {...{
+                                  onClick: row.getToggleExpandedHandler(),
+                                  style: {
+                                    cursor: row.getCanExpand() ? 'pointer' : 'default',
+                                  },
+                                }}
+                                className="min-h-[24px] flex items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
+                                aria-expanded={row.getIsExpanded()}
+                                aria-label={`Toggle group ${row.original.displayTag}`}
+                                title={`Toggle group ${row.original.displayTag}`}
+                              >
+                                {row.getIsExpanded() ? (
+                                  <ChevronDownIcon
+                                    className="h-4 w-4 text-gray-400"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <ChevronRightIcon
+                                    className="h-4 w-4 text-gray-400"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                {row.original.displayTag} ({row.subRows.length})
+                              </button>
+                              {hiddenCountPerGroup[row.original.tag] > 0 &&
+                                (() => {
+                                  const groupTag = row.original.tag
+                                  const isHiddenShown = showHiddenPerGroup[groupTag]
+                                  const hiddenCount = hiddenCountPerGroup[groupTag]
 
-                              let ariaLabel = ''
-                              let buttonTitle = ''
-                              let buttonText = ''
+                                  let ariaLabel = ''
+                                  let buttonTitle = ''
+                                  let buttonText = ''
 
-                              if (isHiddenShown) {
-                                ariaLabel = `Hide ${hiddenCount} inactive biomarkers`
-                                buttonTitle = 'Hide inactive biomarkers'
-                                buttonText = 'Hide inactive'
-                              } else {
-                                ariaLabel = `Show ${hiddenCount} inactive biomarkers`
-                                buttonTitle = 'Show inactive biomarkers'
-                                buttonText = `Show ${hiddenCount} inactive`
-                              }
+                                  if (isHiddenShown) {
+                                    ariaLabel = `Hide ${hiddenCount} inactive biomarkers`
+                                    buttonTitle = 'Hide inactive biomarkers'
+                                    buttonText = 'Hide inactive'
+                                  } else {
+                                    ariaLabel = `Show ${hiddenCount} inactive biomarkers`
+                                    buttonTitle = 'Show inactive biomarkers'
+                                    buttonText = `Show ${hiddenCount} inactive`
+                                  }
 
-                              return (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    toggleShowHidden(groupTag)
-                                  }}
-                                  className="text-xs font-normal text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                                  aria-label={ariaLabel}
-                                  title={buttonTitle}
-                                >
-                                  {buttonText}
-                                </button>
-                              )
-                            })()}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                }
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        toggleShowHidden(groupTag)
+                                      }}
+                                      className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                      aria-label={ariaLabel}
+                                      title={buttonTitle}
+                                    >
+                                      {buttonText}
+                                    </button>
+                                  )
+                                })()}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    }
 
-                const isExpanded = expandedRowId === row.id
+                    const isExpanded = expandedRowId === row.id
+                    const isFirstRow =
+                      rowIndex === 0 || (rowIndex === 1 && allRows[0]?.getIsGrouped())
 
-                return (
-                  <TableRow
-                    key={row.id}
-                    entry={row.original}
-                    isSelected={selectedSet.has(row.original.name)}
-                    isExpanded={isExpanded}
-                    rowId={row.id}
-                    toggleExpand={toggleExpand}
-                    onSelect={onSelect}
-                    onCorrelation={onCorrelation}
-                    setCorrelationBiomarker={handleOpenBiomarkerCorr}
-                    cellBaseClasses={cellBaseClasses}
-                    showOrigColumns={showOrigColumns}
-                    averageCountValue={averageCountValue}
-                    visibleLeafColumnsCount={table.getVisibleLeafColumns().length}
-                    onCellClick={onCellClick}
-                  />
-                )
-              })
-            )}
-          </tbody>
-          <tfoot>
-            {table.getFooterGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>
-                {headerGroup.headers.map((header) => {
-                  const meta = header.column.columnDef.meta as TableColumnMeta | undefined
-                  return (
-                    <th
-                      key={header.id}
-                      className={cn(
-                        'border border-gray-700 text-center relative p-0 h-full',
-                        {
-                          'is-latest': meta?.isLatest,
-                          'sticky-left bg-dark-table-row-solid': header.id === 'name',
-                          'w-1/4': meta?.placeholder,
-                        },
-                        meta?.className,
-                      )}
-                    >
-                      {notes[meta?.title as string]?.supps ? (
-                        <SupplementsPopover
-                          supps={notes[meta?.title as string]?.supps ?? []}
-                          onSupplementClick={setCorrelationSupplement}
-                        />
-                      ) : null}
-                    </th>
-                  )
-                })}
-              </tr>
-            ))}
-          </tfoot>
-        </table>
+                    return (
+                      <TableRow
+                        key={row.id}
+                        entry={row.original}
+                        isSelected={selectedSet.has(row.original.name)}
+                        isExpanded={isExpanded}
+                        isFirstRow={isFirstRow}
+                        rowId={row.id}
+                        toggleExpand={toggleExpand}
+                        onSelect={onSelect}
+                        onCorrelation={onCorrelation}
+                        setCorrelationBiomarker={handleOpenBiomarkerCorr}
+                        cellBaseClasses={cellBaseClasses}
+                        showOrigColumns={showOrigColumns}
+                        averageCountValue={averageCountValue}
+                        visibleLeafColumnsCount={table.getVisibleLeafColumns().length}
+                        onCellClick={onCellClick}
+                      />
+                    )
+                  })
+                )}
+              </tbody>
+              <tfoot>
+                {table.getFooterGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => {
+                      const meta = header.column.columnDef.meta as TableColumnMeta | undefined
+                      const isStickyCol =
+                        header.id === 'selection' || header.id === 'expand' || header.id === 'name'
+                      return (
+                        <th
+                          key={header.id}
+                          className={cn(
+                            'border border-gray-700 text-center p-0 h-full',
+                            {
+                              relative: !isStickyCol,
+                              'is-latest': meta?.isLatest,
+                              'sticky-left z-10 bg-dark-table-row-solid': isStickyCol,
+                              'left-0': header.id === 'selection',
+                              'left-[40px]': header.id === 'expand',
+                              'left-[152px]': header.id === 'name',
+                              'w-1/4': meta?.placeholder,
+                            },
+                            meta?.className,
+                          )}
+                        >
+                          {notes[meta?.title as string]?.supps ? (
+                            <SupplementsPopover
+                              supps={notes[meta?.title as string]?.supps ?? []}
+                              onSupplementClick={setCorrelationSupplement}
+                            />
+                          ) : null}
+                        </th>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tfoot>
+            </table>
+          </div>
+        </React.Suspense>
         {hasBiomarkerCorrMounted && (
-          <BiomarkerCorrelation
-            biomarkerId={correlationBiomarker}
-            onClose={() => setCorrelationBiomarker(null)}
-          />
+          <React.Suspense fallback={null}>
+            <BiomarkerCorrelation
+              biomarkerId={correlationBiomarker}
+              onClose={() => setCorrelationBiomarker(null)}
+            />
+          </React.Suspense>
         )}
-      </React.Suspense>
+      </>
     )
   },
 )

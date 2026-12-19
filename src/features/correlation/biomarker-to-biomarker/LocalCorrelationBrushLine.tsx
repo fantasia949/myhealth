@@ -1,13 +1,18 @@
 import { memo, useMemo, useState, useCallback, useRef } from 'react'
 import { useAtomValue } from 'jotai'
 import ReactECharts from 'echarts-for-react'
-import { dataMapAtom, rankedDataMapAtom, nonInferredDataAtom } from '../../../atom/dataAtom'
+import { dataMapAtom, nonInferredDataAtom } from '../../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
+import {
+  calculatePearson,
+  calculateSpearman,
+  parseFiniteNumber,
+  rankData,
+} from '../../../processors/stats'
 import { formattedLabels } from '../../../data'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
@@ -20,7 +25,6 @@ interface LocalCorrelationBrushLineProps {
 export default memo(({ target }: LocalCorrelationBrushLineProps) => {
   const nonInferredData = useAtomValue(nonInferredDataAtom)
   const dataMap = useAtomValue(dataMapAtom)
-  const rankedDataMap = useAtomValue(rankedDataMapAtom)
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
@@ -112,36 +116,93 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
   const brushedRange =
     brushState.target === target && brushState.secondary === secondary ? brushState.range : null
 
-  // Align trajectories over formattedLabels
+  // Align trajectories over formattedLabels (z-scores for Pearson, pairwise complete-case ranks for Spearman)
   const trajectoryData = useMemo(() => {
     if (!target || !secondary) return null
 
-    const targetRanks = rankedDataMap.get(target)
-    const secondaryRanks = rankedDataMap.get(secondary)
     const targetRaw = dataMap.get(target)?.[1]
     const secondaryRaw = dataMap.get(secondary)?.[1]
 
-    if (!targetRanks || !secondaryRanks) return null
+    if (!targetRaw || !secondaryRaw) return null
 
     const len = formattedLabels.length
     const series1: [string, number | null][] = []
     const series2: [string, number | null][] = []
 
-    for (let i = 0; i < len; i++) {
-      const dateLabel = formattedLabels[i]
-      const r1 = targetRanks[i]
-      const r2 = secondaryRanks[i]
+    if (method === 'pearson') {
+      const computeZStats = (raw: (string | number | null | undefined)[]) => {
+        let sum = 0
+        let count = 0
+        for (let i = 0; i < len; i++) {
+          const v = parseFiniteNumber(raw[i])
+          if (!Number.isNaN(v)) {
+            sum += v
+            count++
+          }
+        }
+        const mean = count > 0 ? sum / count : 0
+        let sumSq = 0
+        for (let i = 0; i < len; i++) {
+          const v = parseFiniteNumber(raw[i])
+          if (!Number.isNaN(v)) {
+            const d = v - mean
+            sumSq += d * d
+          }
+        }
+        const sd = count > 1 ? Math.sqrt(sumSq / count) : 0
+        return { mean, sd }
+      }
 
-      // Determine valid data point based on raw values
-      const isValid1 = !Number.isNaN(parseFiniteNumber(targetRaw?.[i])) && !Number.isNaN(r1)
-      const isValid2 = !Number.isNaN(parseFiniteNumber(secondaryRaw?.[i])) && !Number.isNaN(r2)
+      const z1 = computeZStats(targetRaw)
+      const z2 = computeZStats(secondaryRaw)
 
-      series1.push([dateLabel, isValid1 ? r1 : null])
-      series2.push([dateLabel, isValid2 ? r2 : null])
+      for (let i = 0; i < len; i++) {
+        const dateLabel = formattedLabels[i]
+        const v1 = parseFiniteNumber(targetRaw[i])
+        const v2 = parseFiniteNumber(secondaryRaw[i])
+        series1.push([
+          dateLabel,
+          !Number.isNaN(v1) ? (z1.sd > 0 ? (v1 - z1.mean) / z1.sd : 0) : null,
+        ])
+        series2.push([
+          dateLabel,
+          !Number.isNaN(v2) ? (z2.sd > 0 ? (v2 - z2.mean) / z2.sd : 0) : null,
+        ])
+      }
+    } else {
+      const pairedIndices: number[] = []
+      const pairedTargetVals: number[] = []
+      const pairedSecondaryVals: number[] = []
+
+      for (let i = 0; i < len; i++) {
+        const v1 = parseFiniteNumber(targetRaw[i])
+        const v2 = parseFiniteNumber(secondaryRaw[i])
+        if (!Number.isNaN(v1) && !Number.isNaN(v2)) {
+          pairedIndices.push(i)
+          pairedTargetVals.push(v1)
+          pairedSecondaryVals.push(v2)
+        }
+      }
+
+      if (pairedIndices.length === 0) return null
+
+      const ranked1 = rankData(new Float64Array(pairedTargetVals))
+      const ranked2 = rankData(new Float64Array(pairedSecondaryVals))
+      const pairedRankByIndex = new Map<number, [number, number]>()
+      for (let k = 0; k < pairedIndices.length; k++) {
+        pairedRankByIndex.set(pairedIndices[k], [ranked1[k], ranked2[k]])
+      }
+
+      for (let i = 0; i < len; i++) {
+        const dateLabel = formattedLabels[i]
+        const pair = pairedRankByIndex.get(i)
+        series1.push([dateLabel, pair ? pair[0] : null])
+        series2.push([dateLabel, pair ? pair[1] : null])
+      }
     }
 
     return { series1, series2, targetRaw, secondaryRaw }
-  }, [target, secondary, rankedDataMap, dataMap])
+  }, [target, secondary, dataMap, method])
 
   // Compute local or overall correlation stats
   const stats = useMemo(() => {
@@ -195,24 +256,42 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
     }
   }, [trajectoryData, target, secondary, method, alpha, alternative, brushedRange])
 
-  // Handle brush event from ECharts
+  // Commit brushed window only once the brush drag ends to avoid calling setOption mid-drag
+  const onBrushEnd = useCallback(
+    (params: any) => {
+      const area = params.areas?.[0] ?? params.batch?.[0]?.areas?.[0]
+      if (!area || !area.coordRange || area.coordRange.length < 2) {
+        setBrushState((prev) =>
+          prev.target === target && prev.secondary === secondary && prev.range === null
+            ? prev
+            : { target, secondary, range: null },
+        )
+        return
+      }
+      if (formattedLabels.length === 0) return
+      const maxIdx = formattedLabels.length - 1
+      const clampIndex = (value: number) => Math.max(0, Math.min(maxIdx, Math.round(value)))
+      const startIdx = clampIndex(area.coordRange[0])
+      const endIdx = clampIndex(area.coordRange[1])
+      setBrushState({
+        target,
+        secondary,
+        range: [Math.min(startIdx, endIdx), Math.max(startIdx, endIdx)],
+      })
+    },
+    [target, secondary],
+  )
+
+  // Only clear state when user clicks the ECharts 'clear' brush button (areas becomes empty)
   const onBrushSelected = useCallback(
     (params: any) => {
       const brushComponent = params.batch?.[0]
       if (!brushComponent || !brushComponent.areas || brushComponent.areas.length === 0) {
-        setBrushState({ target, secondary, range: null })
-        return
-      }
-
-      const area = brushComponent.areas[0]
-      if (area && area.coordRange && area.coordRange.length >= 2) {
-        const startIdx = Math.round(area.coordRange[0])
-        const endIdx = Math.round(area.coordRange[1])
-        setBrushState({
-          target,
-          secondary,
-          range: [Math.min(startIdx, endIdx), Math.max(startIdx, endIdx)],
-        })
+        setBrushState((prev) =>
+          prev.target === target && prev.secondary === secondary && prev.range === null
+            ? prev
+            : { target, secondary, range: null },
+        )
       }
     },
     [target, secondary],
@@ -220,28 +299,30 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
 
   const echartsEvents = useMemo(() => {
     return {
+      brushEnd: onBrushEnd,
       brushSelected: onBrushSelected,
     }
-  }, [onBrushSelected])
+  }, [onBrushEnd, onBrushSelected])
 
   const chartRef = useRef<ReactECharts | null>(null)
 
   // ECharts options
   const option = useMemo(() => {
-    if (!trajectoryData) return {}
+    if (!trajectoryData) return null
 
     const markAreaPoints = []
-    if (brushedRange && stats && stats.isSignificant && formattedLabels.length > 0) {
+    if (brushedRange && formattedLabels.length > 0) {
       const clampedStart = Math.max(0, Math.min(formattedLabels.length - 1, brushedRange[0]))
       const clampedEnd = Math.max(0, Math.min(formattedLabels.length - 1, brushedRange[1]))
       const startLabel = formattedLabels[clampedStart]
       const endLabel = formattedLabels[clampedEnd]
+      const isSig = !!stats?.isSignificant
       markAreaPoints.push([
         {
           xAxis: startLabel,
           itemStyle: {
-            color: 'rgba(59, 130, 246, 0.25)', // Subtle blue highlight
-            borderColor: 'rgba(59, 130, 246, 0.6)',
+            color: isSig ? 'rgba(59, 130, 246, 0.25)' : 'rgba(156, 163, 175, 0.16)',
+            borderColor: isSig ? 'rgba(59, 130, 246, 0.6)' : 'rgba(156, 163, 175, 0.5)',
             borderWidth: 1,
           },
         },
@@ -252,11 +333,10 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
     }
 
     return {
-      style: { height: 380, width: '100%' },
-      theme: 'dark',
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
+        confine: true,
         backgroundColor: '#111111',
         borderColor: '#3a3a3a80',
         textStyle: { color: '#f0f0f0' },
@@ -305,7 +385,7 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
       },
       yAxis: {
         type: 'value',
-        name: 'Spearman Rank',
+        name: method === 'pearson' ? 'Standardized Value (Z-Score)' : 'Spearman Rank',
         nameLocation: 'middle',
         nameGap: 40,
         axisLine: { show: false },
@@ -337,11 +417,30 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
         },
       ],
     }
-  }, [trajectoryData, target, secondary, brushedRange, stats])
+  }, [trajectoryData, target, secondary, brushedRange, stats, method])
+
+  const dispatchBrushRange = useCallback((nextStart: number, nextEnd: number) => {
+    const instance = chartRef.current?.getEchartsInstance()
+    if (!instance) return
+    if (nextStart === 0 && nextEnd === formattedLabels.length - 1) {
+      instance.dispatchAction({ type: 'brush', areas: [] })
+    } else {
+      instance.dispatchAction({
+        type: 'brush',
+        areas: [
+          {
+            brushType: 'lineX',
+            coordRange: [nextStart, nextEnd],
+            xAxisIndex: 0,
+          },
+        ],
+      })
+    }
+  }, [])
 
   if (candidateBiomarkers.length === 0) {
     return (
-      <div className="p-4 text-center text-gray-400 text-sm">
+      <div className="p-4 text-center text-gray-400 text-sm" role="status" aria-live="polite">
         No additional biomarkers available for time-window correlation comparison.
       </div>
     )
@@ -352,7 +451,13 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
       {/* Introductory Guide Card */}
       <div className="p-3 bg-blue-950/20 border border-blue-800/40 rounded-lg text-xs text-gray-300 leading-relaxed">
         <div className="font-semibold text-blue-400 mb-1 flex items-center gap-1.5">
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -362,10 +467,10 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
           </svg>
           Longitudinal Time-Window Correlation Analysis
         </div>
-        This chart plots rank trajectories across time. Use the <strong>brush tool</strong> to
-        select a specific time window. Unlike static all-time averages, this reveals temporary
-        periods of strong physiological coupling (e.g., during acute illness or specific
-        interventions) that would otherwise be masked across multi-year spans.
+        This chart plots rank trajectories across time. Use the <strong>brush tool</strong> or date
+        window selectors below to analyze a specific time window. Unlike static all-time averages,
+        this reveals temporary periods of strong physiological coupling (e.g., during acute illness
+        or specific interventions) that would otherwise be masked across multi-year spans.
       </div>
 
       {/* Selector & Badge controls */}
@@ -415,7 +520,7 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
             </span>
             <span
               className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-sans font-bold ${
-                stats.isSignificant ? 'bg-green-800/80 text-green-200' : 'bg-gray-700 text-gray-400'
+                stats.isSignificant ? 'bg-green-800/80 text-green-200' : 'bg-gray-700 text-gray-200'
               }`}
             >
               {stats.isSignificant ? 'Significant' : 'Non-sig'}
@@ -424,35 +529,105 @@ export default memo(({ target }: LocalCorrelationBrushLineProps) => {
         )}
       </div>
 
-      <div className="text-xs text-gray-400 flex justify-between items-center px-1">
-        <span>Drag/brush horizontally on the chart to analyze a local time window.</span>
-        {brushedRange && (
-          <button
-            type="button"
-            onClick={() => {
-              setBrushState({ target, secondary, range: null })
-              chartRef.current?.getEchartsInstance()?.dispatchAction({ type: 'brush', areas: [] })
-            }}
-            className="text-xs text-blue-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded px-1"
-          >
-            Clear Brush Selection
-          </button>
-        )}
+      <div className="text-xs text-gray-400 flex flex-wrap justify-between items-center gap-2 px-1">
+        <span>Drag/brush horizontally on the chart or select dates to analyze a local window.</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {formattedLabels.length > 1 && (
+            <>
+              <label htmlFor="window-start-select" className="text-xs text-gray-400">
+                From:
+              </label>
+              <select
+                id="window-start-select"
+                value={brushedRange ? brushedRange[0] : 0}
+                onChange={(e) => {
+                  const nextStart = Number(e.target.value)
+                  const currentEnd = brushedRange ? brushedRange[1] : formattedLabels.length - 1
+                  const nextEnd = Math.max(nextStart, currentEnd)
+                  const isFull = nextStart === 0 && nextEnd === formattedLabels.length - 1
+                  setBrushState({
+                    target,
+                    secondary,
+                    range: isFull ? null : [nextStart, nextEnd],
+                  })
+                  dispatchBrushRange(nextStart, nextEnd)
+                }}
+                className="px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+              >
+                {formattedLabels.map((lbl, idx) => (
+                  <option key={`${lbl}-${idx}`} value={idx}>
+                    {lbl}
+                  </option>
+                ))}
+              </select>
+              <label htmlFor="window-end-select" className="text-xs text-gray-400">
+                To:
+              </label>
+              <select
+                id="window-end-select"
+                value={brushedRange ? brushedRange[1] : formattedLabels.length - 1}
+                onChange={(e) => {
+                  const nextEnd = Number(e.target.value)
+                  const currentStart = brushedRange ? brushedRange[0] : 0
+                  const nextStart = Math.min(currentStart, nextEnd)
+                  const isFull = nextStart === 0 && nextEnd === formattedLabels.length - 1
+                  setBrushState({
+                    target,
+                    secondary,
+                    range: isFull ? null : [nextStart, nextEnd],
+                  })
+                  dispatchBrushRange(nextStart, nextEnd)
+                }}
+                className="px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+              >
+                {formattedLabels.map((lbl, idx) => (
+                  <option key={`${lbl}-${idx}`} value={idx}>
+                    {lbl}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {brushedRange && (
+            <button
+              type="button"
+              onClick={() => {
+                setBrushState({ target, secondary, range: null })
+                chartRef.current?.getEchartsInstance()?.dispatchAction({ type: 'brush', areas: [] })
+              }}
+              className="text-xs text-blue-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded px-1"
+            >
+              Clear Brush Selection
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="relative border border-gray-800 rounded-lg p-2 bg-black/20">
-        {trajectoryData && option.style ? (
+      <div
+        className="relative border border-gray-800 rounded-lg p-2 bg-black/20"
+        role={trajectoryData && option ? 'img' : undefined}
+        aria-label={
+          trajectoryData && option
+            ? `Time-window correlation chart comparing ${target} and ${secondary}`
+            : undefined
+        }
+      >
+        {trajectoryData && option ? (
           <ReactECharts
             ref={chartRef}
             key={`${target}::${secondary}`}
             option={option}
-            style={option.style}
+            style={{ height: 380, width: '100%' }}
             theme="dark"
             notMerge={false}
             onEvents={echartsEvents}
           />
         ) : (
-          <div className="flex h-64 items-center justify-center text-sm text-gray-400 italic">
+          <div
+            className="flex h-64 items-center justify-center text-sm text-gray-400 italic"
+            role="status"
+            aria-live="polite"
+          >
             Not enough paired measurements to display local correlation trajectory.
           </div>
         )}

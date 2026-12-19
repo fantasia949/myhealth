@@ -9,11 +9,16 @@ import {
 } from '../../../atom/correlationAtom'
 import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 import { escapeHtml } from '../../../utils/escapeHtml'
 import type { GraphSeriesOption } from 'echarts'
 
 const CorrelationChordDiagram = React.memo(() => {
-  const visibleData = useAtomValue(nonInferredDataAtom)
+  const nonInferredData = useAtomValue(nonInferredDataAtom)
+  const visibleData = useMemo(
+    () => nonInferredData.filter((item) => !CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])),
+    [nonInferredData],
+  )
   const dataMap = useAtomValue(dataMapAtom)
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
@@ -99,6 +104,8 @@ const CorrelationChordDiagram = React.memo(() => {
         }
       }
     }
+
+    if (validPairs.length === 0) return null
 
     const degreeMap = new Map<string, number>()
 
@@ -192,16 +199,17 @@ const CorrelationChordDiagram = React.memo(() => {
     }
 
     return {
-      theme: 'dark',
       backgroundColor: 'transparent',
       tooltip: {
+        confine: true,
         backgroundColor: '#111111',
         borderColor: '#3a3a3a80',
         textStyle: { color: '#f0f0f0' },
         formatter: (params: any) => {
           if (params.dataType === 'edge') {
             const rho = (params.data.value as number).toFixed(3)
-            return `${escapeHtml(params.data.source)} ↔ ${escapeHtml(params.data.target)}<br/>Rho: <strong>${rho}</strong>`
+            const metricLabel = method === 'pearson' ? 'r' : 'Rho'
+            return `${escapeHtml(params.data.source)} ↔ ${escapeHtml(params.data.target)}<br/>${metricLabel}: <strong>${rho}</strong>`
           }
           return escapeHtml(params.name)
         },
@@ -239,8 +247,24 @@ const CorrelationChordDiagram = React.memo(() => {
 
   if (!visibleData || visibleData.length === 0) return null
 
+  if (!options) {
+    return (
+      <div
+        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/50 mt-4 flex items-center justify-center text-gray-400 text-sm italic"
+        role="status"
+        aria-live="polite"
+      >
+        No significant correlations found (p ≤ {alpha}) to display in chord diagram.
+      </div>
+    )
+  }
+
   return (
-    <div className="w-full h-[800px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative">
+    <div
+      className="w-full h-[800px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative"
+      role="img"
+      aria-label="Biomarker correlation network chord diagram"
+    >
       <ReactECharts
         option={options}
         style={{ height: '100%', width: '100%' }}

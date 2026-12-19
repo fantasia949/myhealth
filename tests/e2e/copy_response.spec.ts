@@ -26,7 +26,7 @@ test('Copy AI response to clipboard', async ({ context, page }) => {
     localStorage.setItem('key', '"dummy-key"') // atomWithStorage stores JSON strings
   })
 
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // Select a row (checkbox)
   // Need to find a checkbox. The first one in tbody.
@@ -47,11 +47,11 @@ test('Copy AI response to clipboard', async ({ context, page }) => {
   const copyButton = page.getByRole('button', { name: 'Copy Analysis' })
   await expect(copyButton).toBeVisible()
 
-  // Click it
-  // Since we can't easily verify clipboard content in headless mode without permissions,
-  // we rely on the UI feedback "Copied!" text.
   await copyButton.click()
 
-  // Check feedback
+  // Check UI feedback and verify clipboard contents directly
   await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('# AI Analysis\nThis is a mock analysis.')
 })

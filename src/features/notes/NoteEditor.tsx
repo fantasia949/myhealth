@@ -30,36 +30,55 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const isMountedRef = useRef(true)
   const loadRequestIdRef = useRef(0)
   const saveRequestIdRef = useRef(0)
+  const loadAbortRef = useRef<AbortController | null>(null)
+  const saveAbortRef = useRef<AbortController | null>(null)
+  const savedContentRef = useRef<string>('')
+  const latestContentRef = useRef<string>('')
+  const isDirtyRef = useRef(false)
 
   useEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
+      loadAbortRef.current?.abort()
+      saveAbortRef.current?.abort()
     }
   }, [])
 
   const handleClose = useCallback(() => {
+    loadRequestIdRef.current++
     saveRequestIdRef.current++
-    setIsSaving(false)
+    loadAbortRef.current?.abort()
+    loadAbortRef.current = null
+    saveAbortRef.current?.abort()
+    saveAbortRef.current = null
     onClose()
   }, [onClose])
 
   const loadNote = useCallback(async () => {
     const reqId = ++loadRequestIdRef.current
     saveRequestIdRef.current++
+    loadAbortRef.current?.abort()
+    saveAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
     setIsSaving(false)
     setIsLoading(true)
     setStatus(null)
     try {
-      const content = await fetchQuickNote(gistToken)
+      const content = await fetchQuickNote(gistToken, undefined, undefined, controller.signal)
       if (!isMountedRef.current || reqId !== loadRequestIdRef.current) return
+      savedContentRef.current = content
+      latestContentRef.current = content
+      isDirtyRef.current = false
       setNoteContent(content)
     } catch (err: any) {
+      if (err?.name === 'AbortError') return
       if (!isMountedRef.current || reqId !== loadRequestIdRef.current) return
       console.error('Error loading note:', err)
       setStatus({
         type: 'error',
-        message: err.message || 'Failed to load note from Gist',
+        message: err?.message || 'Failed to load note from Gist',
         action: 'load',
       })
     } finally {
@@ -68,6 +87,13 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
       }
     }
   }, [gistToken])
+
+  const handleBeforeEnter = useCallback(() => {
+    setStatus(null)
+    if (!isDirtyRef.current) {
+      void loadNote()
+    }
+  }, [loadNote])
 
   const handleSave = async () => {
     const trimmedToken = gistToken?.trim()
@@ -82,22 +108,29 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
     }
 
     const reqId = ++saveRequestIdRef.current
+    saveAbortRef.current?.abort()
+    const controller = new AbortController()
+    saveAbortRef.current = controller
     setIsSaving(true)
     setStatus(null)
 
     try {
-      await saveQuickNote(noteContent, trimmedToken)
+      const contentToSave = latestContentRef.current
+      await saveQuickNote(contentToSave, trimmedToken, undefined, undefined, controller.signal)
       if (!isMountedRef.current || reqId !== saveRequestIdRef.current) return
+      savedContentRef.current = contentToSave
+      isDirtyRef.current = latestContentRef.current !== contentToSave
       setStatus({
         type: 'success',
         message: 'Note saved to Gist successfully!',
       })
     } catch (err: any) {
+      if (err?.name === 'AbortError') return
       if (!isMountedRef.current || reqId !== saveRequestIdRef.current) return
       console.error('Error saving note:', err)
       setStatus({
         type: 'error',
-        message: err.message || 'Failed to save note to Gist',
+        message: err?.message || 'Failed to save note to Gist',
         action: 'save',
       })
     } finally {
@@ -112,10 +145,15 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
       appear
       show={isOpen}
       as={Fragment}
-      beforeEnter={loadNote}
+      beforeEnter={handleBeforeEnter}
       afterLeave={() => {
+        loadRequestIdRef.current++
         saveRequestIdRef.current++
+        loadAbortRef.current?.abort()
+        saveAbortRef.current?.abort()
+        setIsLoading(false)
         setIsSaving(false)
+        setStatus(null)
       }}
     >
       <Dialog as="div" className="relative z-50" onClose={handleClose}>
@@ -144,14 +182,14 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                 leaveFrom="translate-x-0"
                 leaveTo="translate-x-full"
               >
-                <Dialog.Panel className="pointer-events-auto flex flex-col w-screen max-w-md bg-[#222222] text-dark-text p-6 shadow-2xl h-screen border-l border-gray-700">
+                <Dialog.Panel className="pointer-events-auto flex flex-col w-screen max-w-md bg-[#222222] text-dark-text p-6 shadow-2xl h-dvh border-l border-gray-700">
                   {/* Header */}
                   <Dialog.Title
                     as="div"
-                    className="flex justify-between items-center text-lg font-bold pb-3 border-b border-gray-700"
+                    className="flex justify-between items-center text-lg font-bold pb-3 border-b border-gray-700 shrink-0"
                   >
                     <div className="flex items-center gap-2 text-white">
-                      <DocumentTextIcon className="h-5 w-5 text-accent" />
+                      <DocumentTextIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                       <span>Quick Notes</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -180,19 +218,19 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                   {/* Status Banner */}
                   {status && (
                     <div
-                      className={`mt-3 p-2.5 rounded text-xs flex items-center justify-between ${
+                      className={`mt-3 p-2.5 rounded text-xs flex items-center justify-between shrink-0 ${
                         status.type === 'error'
                           ? 'bg-red-900/30 border border-red-700 text-red-300'
                           : 'bg-green-900/30 border border-green-700 text-green-300'
                       }`}
-                      role="status"
+                      role={status.type === 'error' ? 'alert' : 'status'}
                     >
                       <span>{status.message}</span>
                       {status.type === 'error' && (
                         <button
                           type="button"
                           onClick={status.action === 'save' ? handleSave : loadNote}
-                          className="ml-2 underline text-red-200 hover:text-white"
+                          className="min-h-[24px] ml-2 underline text-red-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded px-2 py-1"
                         >
                           Retry
                         </button>
@@ -217,11 +255,14 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
                         aria-label="Quick notes content"
                         value={noteContent}
                         onChange={(e) => {
-                          setNoteContent(e.target.value)
+                          const nextVal = e.target.value
+                          latestContentRef.current = nextVal
+                          isDirtyRef.current = nextVal !== savedContentRef.current
+                          setNoteContent(nextVal)
                           setStatus((prev) => (prev?.type === 'success' ? null : prev))
                         }}
                         placeholder="Type your quick notes here..."
-                        className="w-full flex-1 p-3 bg-gray-900/80 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-500 resize-none focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent font-mono leading-relaxed"
+                        className="w-full flex-1 p-3 bg-gray-900/80 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-400 resize-none focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent font-mono leading-relaxed"
                       />
                     )}
                   </div>

@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
 import { dataMapAtom } from '../../../atom/dataAtom'
+import { correlationMethodAtom } from '../../../atom/correlationAtom'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { formattedLabels } from '../../../data'
 import { CorrelationResult } from '../types'
@@ -17,6 +18,7 @@ interface BumpChartProps {
 
 export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
+  const method = useAtomValue(correlationMethodAtom)
 
   const options = useMemo(() => {
     // Only proceed if we have a target biomarker and correlated supplements
@@ -51,10 +53,11 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     const rawValues = dataMap.get(targetBiomarker)?.[1]
     if (!rawValues) return {}
 
-    const validIndices = new Int32Array(formattedLabels.length)
-    const validRawValues = new Float64Array(formattedLabels.length)
+    const maxLen = Math.min(formattedLabels.length, rawValues.length, noteValues.length)
+    const validIndices = new Int32Array(maxLen)
+    const validRawValues = new Float64Array(maxLen)
     let validCount = 0
-    for (let i = 0; i < formattedLabels.length; i++) {
+    for (let i = 0; i < maxLen; i++) {
       const num = parseFiniteNumber(rawValues[i])
       if (!Number.isNaN(num)) {
         validIndices[validCount] = i
@@ -85,14 +88,14 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     }
 
     // Dynamic number of windows based on actual valid data points to ensure enough data per window
-    // Aim for 5 windows, but fallback to fewer if data is sparse. Require at least 2 points per window.
-    let numWindowsDynamic = 1
+    // Aim for 5 windows, but fallback to fewer if data is sparse. Require at least 2 windows (>= 4 points).
+    if (count < 4) return {}
+
+    let numWindowsDynamic = 2
     if (count >= 30) {
       numWindowsDynamic = 5
     } else if (count >= 10) {
       numWindowsDynamic = 3
-    } else if (count >= 4) {
-      numWindowsDynamic = 2
     }
     const windowLabelsDynamic: string[] = []
 
@@ -107,9 +110,6 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       windowedRanksMap.set(topCorrelations[i].name, [])
     }
 
-    // ⚡ Bolt Optimization: Hoist options object outside the loop to avoid recreating it
-    // on every iteration. This reduces memory allocations and garbage collection overhead.
-    const optionsObj = { alpha: 0.05, alternative: 'two-sided' } as const
     const validRawSlice = validRawValues.subarray(0, count)
 
     for (let w = 0; w < numWindowsDynamic; w++) {
@@ -120,27 +120,22 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       const windowValidIndices = validIndices.subarray(startIdxInValid, endIdxInValid)
       const windowCount = windowValidIndices.length
 
-      // Use the last date of the window for the label so we can see the time span
-
       // Map to a complex object with a unique value to bypass category duplication,
       // and use a formatter to display the clean label.
       windowLabelsDynamic.push(w.toString())
 
-      // Without variation in the binary supplement vector (e.g. they took it every day, or never),
-      // correlation is technically 0/undefined.
-      // But we still want to plot a line across windows even if data is sparse,
-      // otherwise ECharts won't connect the disjointed valid segments properly.
       if (windowCount < 2) {
-        // Fall back to previous rank so line stays flat (or 6 if first) so the line doesn't break
+        // Fall back to previous rank (or null if first window) so connectNulls bridges gaps without exceeding axis max
         for (let i = 0; i < topCorrelations.length; i++) {
           const currentRanks = windowedRanksMap.get(topCorrelations[i].name)!
-          const prevRank = w > 0 ? currentRanks[w - 1] : 6
+          const prevRank = w > 0 ? currentRanks[w - 1] : null
           currentRanks.push(prevRank)
         }
         continue
       }
 
-      const windowBiomarkerRanks = rankData(validRawSlice.subarray(startIdxInValid, endIdxInValid))
+      const windowRawSlice = validRawSlice.subarray(startIdxInValid, endIdxInValid)
+      const windowBiomarkerVec = method === 'pearson' ? windowRawSlice : rankData(windowRawSlice)
 
       const numCorrelations = topCorrelations.length
       const windowRhos: { name: string; rho: number }[] = []
@@ -165,7 +160,10 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         if (!hasSuppVariation) {
           windowRhos.push({ name: suppName, rho: 0 })
         } else {
-          const result = calculatePearson(windowBiomarkerRanks, suppVector, optionsObj)
+          const result = calculatePearson(windowBiomarkerVec, suppVector, {
+            alpha: 0.05,
+            alternative: 'two-sided',
+          })
           windowRhos.push({ name: suppName, rho: Math.abs(result.pcorr || 0) })
         }
       }
@@ -205,6 +203,18 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       }
     }
 
+    let hasAnyRank = false
+    for (const ranks of windowedRanksMap.values()) {
+      for (let i = 0; i < ranks.length; i++) {
+        if (typeof ranks[i] === 'number') {
+          hasAnyRank = true
+          break
+        }
+      }
+      if (hasAnyRank) break
+    }
+    if (!hasAnyRank) return {}
+
     // Optimization: Replace chained .map() with classic for-loop and push to avoid holey arrays
     const series = []
     const legendData = []
@@ -238,12 +248,11 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     }
 
     return {
-      style: { height: 350, width: '100%' },
-      theme: 'dark',
       backgroundColor: 'transparent',
       color: CHART_PALETTE,
       tooltip: {
         trigger: 'axis',
+        confine: true,
         backgroundColor: '#111111',
         borderColor: '#3a3a3a80',
         textStyle: { color: '#f0f0f0' },
@@ -253,23 +262,17 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
           const index = parseInt(pArray[0].axisValue, 10)
           const lIdx = getWindowLabelIdx(index)
           let tooltipStr = `<strong>${escapeHtml(formattedLabels[lIdx] || '')}</strong>`
-          // ⚡ Bolt Optimization: Replaced O(N log N) Array.sort() with a fast insertion sort
-          // Tooltip formatters are hot paths called repeatedly on mouse movement. For very small
-          // arrays (N <= 5), avoiding the closure allocation and standard sort reduces GC overhead.
-          for (let i = 1; i < pArray.length; i++) {
-            let j = i
-            while (j > 0 && pArray[j - 1].value > pArray[j].value) {
-              const temp = pArray[j]
-              pArray[j] = pArray[j - 1]
-              pArray[j - 1] = temp
-              j--
-            }
-          }
+          const rankedItems = []
           for (let i = 0; i < pArray.length; i++) {
             const p = pArray[i]
-            if (p.value !== undefined && p.value !== null && p.value <= 5) {
-              tooltipStr += `<br/>${p.marker} ${escapeHtml(p.seriesName)}: Rank <strong>${escapeHtml(p.value)}</strong>`
+            if (typeof p?.value === 'number' && Number.isFinite(p.value) && p.value <= 5) {
+              rankedItems.push(p)
             }
+          }
+          rankedItems.sort((a, b) => a.value - b.value)
+          for (let i = 0; i < rankedItems.length; i++) {
+            const p = rankedItems[i]
+            tooltipStr += `<br/>${p.marker} ${escapeHtml(p.seriesName)}: Rank <strong>${escapeHtml(p.value)}</strong>`
           }
           return tooltipStr
         },
@@ -281,9 +284,10 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       },
       grid: {
         top: 20,
-        left: 40,
-        right: 40,
+        left: 16,
+        right: 20,
         bottom: 60,
+        containLabel: true,
       },
       xAxis: {
         type: 'category',
@@ -310,11 +314,11 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       },
       series: series,
     }
-  }, [targetBiomarker, correlations, dataMap, noteValues])
+  }, [targetBiomarker, correlations, dataMap, noteValues, method])
 
   if (Object.keys(options).length === 0) {
     return (
-      <div className="w-full mt-8 text-center text-gray-400">
+      <div className="w-full mt-8 text-center text-gray-400" role="status" aria-live="polite">
         <h3 className="text-sm mb-2 uppercase tracking-wider">Correlation Ranking Over Time</h3>
         <p className="mt-4 text-sm italic">Insufficient data for timeline</p>
       </div>
@@ -326,7 +330,17 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       <h3 className="text-gray-400 text-sm mb-2 text-center uppercase tracking-wider">
         Correlation Ranking Over Time
       </h3>
-      <ReactECharts option={options} style={options.style} notMerge={true} theme="dark" />
+      <div
+        role="img"
+        aria-label={`Supplement correlation ranking over time for ${targetBiomarker}`}
+      >
+        <ReactECharts
+          option={options}
+          style={{ height: 350, width: '100%' }}
+          notMerge={true}
+          theme="dark"
+        />
+      </div>
     </div>
   )
 })

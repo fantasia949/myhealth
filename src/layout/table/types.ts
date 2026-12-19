@@ -14,8 +14,8 @@ export interface TableProps {
 
 export type DisplayedEntry = {
   name: string
-  values: number[]
-  visibleValues: number[]
+  values: BioMarker[1]
+  visibleValues: BioMarker[1]
   visibleOptimality: boolean[] | null
   visibleOriginValues: (number | string | null)[] | null | undefined
   unit: string

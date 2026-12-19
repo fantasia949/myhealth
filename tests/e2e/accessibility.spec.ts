@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('chart toggle button is accessible', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for the table to populate by waiting for the toggle button to be attached
   // We use first() because there are multiple buttons
@@ -29,7 +29,7 @@ test('chart toggle button is accessible', async ({ page }) => {
 })
 
 test('group header toggle button is accessible', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')
@@ -55,7 +55,7 @@ test('group header toggle button is accessible', async ({ page }) => {
 })
 
 test('p-value dialog close button has aria-label', async ({ page }) => {
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')
@@ -107,7 +107,7 @@ test('p-value dialog close button has aria-label', async ({ page }) => {
 })
 
 test('selected item chips in nav are accessible and removable', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')
@@ -142,7 +142,7 @@ test('selected item chips in nav are accessible and removable', async ({ page })
 })
 
 test('supplements popover button has accessible label', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')
@@ -165,7 +165,7 @@ test('supplements popover button has accessible label', async ({ page }) => {
 })
 
 test('table row checkboxes have unique HTML ids across grouped tags', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
   await page.waitForSelector('tbody tr input[type="checkbox"]')
 
   const ids = await page
@@ -180,7 +180,7 @@ test('mobile drawer exposes Calculate P-Value when two biomarkers are selected',
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
   await page.waitForSelector('tbody tr input[type="checkbox"]')
 
   const checkboxes = page.locator('tbody tr input[type="checkbox"]')
@@ -201,7 +201,7 @@ test('mobile drawer exposes Calculate P-Value when two biomarkers are selected',
 test('canonical aliases like Cortisol merge into a single row and DataCell uses inner button', async ({
   page,
 }) => {
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
   await page.waitForSelector('tbody tr input[type="checkbox"]')
 
   await page.getByLabel('Record range').selectOption('0')
@@ -217,7 +217,7 @@ test('canonical aliases like Cortisol merge into a single row and DataCell uses 
 
 test('Ask AI button keeps accessible name on mobile viewports', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
   await page.waitForSelector('header')
 
   await expect(page.getByRole('button', { name: 'Ask AI' })).toBeVisible()
@@ -227,7 +227,7 @@ test('mobile drawer exposes accessible search input and Correlate supplement sub
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
   await page.waitForSelector('header')
 
   await page.getByRole('button', { name: 'Open menu' }).click()
@@ -249,7 +249,7 @@ test('desktop controls expose search label, aria-pressed filters, dialog / guard
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
   await page.waitForSelector('tbody tr')
 
   // 1. Desktop search box accessible name

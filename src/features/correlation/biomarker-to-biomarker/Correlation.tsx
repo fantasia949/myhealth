@@ -51,10 +51,50 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     target: null,
     tab: 'chart',
   })
-  const activeTab: CorrelationTab = tabState.target === target ? tabState.tab : 'chart'
+  const rawActiveTab: CorrelationTab = tabState.target === target ? tabState.tab : 'chart'
+  const activeTab: CorrelationTab =
+    alternative === 'two-sided' &&
+    (rawActiveTab === 'directional' || rawActiveTab === 'directional-polar')
+      ? 'chart'
+      : rawActiveTab
   const setActiveTab = React.useCallback(
     (tab: CorrelationTab) => setTabState({ target: target ?? null, tab }),
     [target],
+  )
+  const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({})
+  const visibleTabs = React.useMemo<CorrelationTab[]>(
+    () =>
+      alternative !== 'two-sided'
+        ? [
+            'chart',
+            'significance',
+            'table',
+            'directional',
+            'prioritization',
+            'time-window',
+            'directional-polar',
+          ]
+        : ['chart', 'significance', 'table', 'prioritization', 'time-window'],
+    [alternative],
+  )
+
+  const handleTabKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, currentTab: CorrelationTab) => {
+      const idx = visibleTabs.indexOf(currentTab)
+      if (idx === -1) return
+      let nextIdx = -1
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % visibleTabs.length
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length
+      else if (e.key === 'Home') nextIdx = 0
+      else if (e.key === 'End') nextIdx = visibleTabs.length - 1
+      if (nextIdx !== -1) {
+        e.preventDefault()
+        const nextTab = visibleTabs[nextIdx]
+        setActiveTab(nextTab)
+        tabRefs.current[nextTab]?.focus()
+      }
+    },
+    [visibleTabs, setActiveTab],
   )
 
   const entries = React.useMemo(() => {
@@ -181,50 +221,54 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         </Dialog.Title>
                         <div className="ml-3 flex items-center gap-2 shrink-0">
                           {significantEntries.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const header = 'Biomarker\tP-Value\tCoeff\n'
-                                const rows = significantEntries
-                                  .map(
-                                    (entry) =>
-                                      `${entry[0]}\t${entry[2].toFixed(6)}\t${entry[3].toFixed(4)}`,
-                                  )
-                                  .join('\n')
-                                navigator.clipboard
-                                  .writeText(header + rows)
-                                  .then(() => {
-                                    setCopiedTarget(target ?? null)
-                                    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-                                    copyTimerRef.current = setTimeout(
-                                      () => setCopiedTarget(null),
-                                      2000,
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const header = 'Biomarker\tP-Value\tCoeff\n'
+                                  const rows = significantEntries
+                                    .map(
+                                      (entry) =>
+                                        `${entry[0]}\t${entry[2].toFixed(6)}\t${entry[3].toFixed(4)}`,
                                     )
-                                  })
-                                  .catch((err) =>
-                                    console.error('Failed to copy to clipboard:', err),
-                                  )
-                              }}
-                              className={`px-2 py-1 border text-xs rounded flex items-center justify-center gap-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-w-[70px] ${
-                                isCopied
-                                  ? 'border-green-600 text-green-400 bg-green-900/20'
-                                  : 'border-gray-600 text-gray-300 hover:bg-gray-700 hover:text-white'
-                              }`}
-                              title="Copy analysis to clipboard"
-                              aria-label="Copy analysis to clipboard"
-                              aria-live="polite"
-                            >
-                              {isCopied ? (
-                                <>
-                                  <CheckIcon className="h-4 w-4" aria-hidden="true" /> Copied!
-                                </>
-                              ) : (
-                                <>
-                                  <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />{' '}
-                                  Copy
-                                </>
-                              )}
-                            </button>
+                                    .join('\n')
+                                  navigator.clipboard
+                                    ?.writeText(header + rows)
+                                    .then(() => {
+                                      setCopiedTarget(target ?? null)
+                                      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                                      copyTimerRef.current = setTimeout(
+                                        () => setCopiedTarget(null),
+                                        2000,
+                                      )
+                                    })
+                                    .catch((err) =>
+                                      console.error('Failed to copy to clipboard:', err),
+                                    )
+                                }}
+                                className={`px-2 py-1 border text-xs rounded flex items-center justify-center gap-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-w-[70px] ${
+                                  isCopied
+                                    ? 'border-green-600 text-green-400 bg-green-900/20'
+                                    : 'border-gray-600 text-gray-300 hover:bg-gray-700 hover:text-white'
+                                }`}
+                                title="Copy analysis to clipboard"
+                                aria-label="Copy analysis to clipboard"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <CheckIcon className="h-4 w-4" aria-hidden="true" /> Copied!
+                                  </>
+                                ) : (
+                                  <>
+                                    <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />{' '}
+                                    Copy
+                                  </>
+                                )}
+                              </button>
+                              <span className="sr-only" aria-live="polite">
+                                {isCopied ? 'Correlation table copied to clipboard' : ''}
+                              </span>
+                            </>
                           )}
                           <button
                             type="button"
@@ -271,6 +315,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                               onChange={(e) => setAlpha(Number(e.target.value))}
                               className="w-24 px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs focus:border-blue-500 outline-none transition-colors text-white focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                             >
+                              <option value={0.1}>0.1</option>
                               <option value={0.05}>0.05</option>
                               <option value={0.01}>0.01</option>
                               <option value={0.005}>0.005</option>
@@ -309,38 +354,66 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-1 rounded-xl bg-gray-800/50 p-1 mb-4">
+                      <div
+                        role="tablist"
+                        aria-label="Correlation analysis views"
+                        className="flex flex-wrap gap-1 rounded-xl bg-gray-800/50 p-1 mb-4"
+                      >
                         <button
+                          ref={(el) => {
+                            tabRefs.current.chart = el
+                          }}
+                          id="corr-tab-chart"
                           type="button"
-                          aria-pressed={activeTab === 'chart'}
-                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          role="tab"
+                          aria-selected={activeTab === 'chart'}
+                          aria-controls="corr-tabpanel-chart"
+                          tabIndex={activeTab === 'chart' ? 0 : -1}
+                          onKeyDown={(e) => handleTabKeyDown(e, 'chart')}
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'chart'
-                              ? 'bg-blue-600/80 text-white shadow'
-                              : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                              ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                              : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                           }`}
                           onClick={() => setActiveTab('chart')}
                         >
                           Chart View
                         </button>
                         <button
+                          ref={(el) => {
+                            tabRefs.current.significance = el
+                          }}
+                          id="corr-tab-significance"
                           type="button"
-                          aria-pressed={activeTab === 'significance'}
-                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          role="tab"
+                          aria-selected={activeTab === 'significance'}
+                          aria-controls="corr-tabpanel-significance"
+                          tabIndex={activeTab === 'significance' ? 0 : -1}
+                          onKeyDown={(e) => handleTabKeyDown(e, 'significance')}
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'significance'
-                              ? 'bg-blue-600/80 text-white shadow'
-                              : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                              ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                              : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                           }`}
                           onClick={() => setActiveTab('significance')}
                         >
                           Significance View
                         </button>
                         <button
+                          ref={(el) => {
+                            tabRefs.current.table = el
+                          }}
+                          id="corr-tab-table"
                           type="button"
-                          aria-pressed={activeTab === 'table'}
-                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          role="tab"
+                          aria-selected={activeTab === 'table'}
+                          aria-controls="corr-tabpanel-table"
+                          tabIndex={activeTab === 'table' ? 0 : -1}
+                          onKeyDown={(e) => handleTabKeyDown(e, 'table')}
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'table'
-                              ? 'bg-blue-600/80 text-white shadow'
-                              : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                              ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                              : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                           }`}
                           onClick={() => setActiveTab('table')}
                         >
@@ -348,12 +421,20 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         </button>
                         {alternative !== 'two-sided' && (
                           <button
+                            ref={(el) => {
+                              tabRefs.current.directional = el
+                            }}
+                            id="corr-tab-directional"
                             type="button"
-                            aria-pressed={activeTab === 'directional'}
-                            className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                            role="tab"
+                            aria-selected={activeTab === 'directional'}
+                            aria-controls="corr-tabpanel-directional"
+                            tabIndex={activeTab === 'directional' ? 0 : -1}
+                            onKeyDown={(e) => handleTabKeyDown(e, 'directional')}
+                            className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                               activeTab === 'directional'
-                                ? 'bg-blue-600/80 text-white shadow'
-                                : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                                ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                                : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                             }`}
                             onClick={() => setActiveTab('directional')}
                           >
@@ -361,24 +442,40 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                           </button>
                         )}
                         <button
+                          ref={(el) => {
+                            tabRefs.current.prioritization = el
+                          }}
+                          id="corr-tab-prioritization"
                           type="button"
-                          aria-pressed={activeTab === 'prioritization'}
-                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          role="tab"
+                          aria-selected={activeTab === 'prioritization'}
+                          aria-controls="corr-tabpanel-prioritization"
+                          tabIndex={activeTab === 'prioritization' ? 0 : -1}
+                          onKeyDown={(e) => handleTabKeyDown(e, 'prioritization')}
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'prioritization'
-                              ? 'bg-blue-600/80 text-white shadow'
-                              : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                              ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                              : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                           }`}
                           onClick={() => setActiveTab('prioritization')}
                         >
                           Prioritization View
                         </button>
                         <button
+                          ref={(el) => {
+                            tabRefs.current['time-window'] = el
+                          }}
+                          id="corr-tab-time-window"
                           type="button"
-                          aria-pressed={activeTab === 'time-window'}
-                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                          role="tab"
+                          aria-selected={activeTab === 'time-window'}
+                          aria-controls="corr-tabpanel-time-window"
+                          tabIndex={activeTab === 'time-window' ? 0 : -1}
+                          onKeyDown={(e) => handleTabKeyDown(e, 'time-window')}
+                          className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                             activeTab === 'time-window'
-                              ? 'bg-blue-600/80 text-white shadow'
-                              : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                              ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                              : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                           }`}
                           onClick={() => setActiveTab('time-window')}
                         >
@@ -386,12 +483,20 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         </button>
                         {alternative !== 'two-sided' && (
                           <button
+                            ref={(el) => {
+                              tabRefs.current['directional-polar'] = el
+                            }}
+                            id="corr-tab-directional-polar"
                             type="button"
-                            aria-pressed={activeTab === 'directional-polar'}
-                            className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                            role="tab"
+                            aria-selected={activeTab === 'directional-polar'}
+                            aria-controls="corr-tabpanel-directional-polar"
+                            tabIndex={activeTab === 'directional-polar' ? 0 : -1}
+                            onKeyDown={(e) => handleTabKeyDown(e, 'directional-polar')}
+                            className={`flex-1 min-w-[110px] rounded-lg py-2 px-2 text-sm font-medium leading-5 border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
                               activeTab === 'directional-polar'
-                                ? 'bg-blue-600/80 text-white shadow'
-                                : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                                ? 'bg-blue-600/80 border-blue-300 text-white shadow'
+                                : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
                             }`}
                             onClick={() => setActiveTab('directional-polar')}
                           >
@@ -400,130 +505,146 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                         )}
                       </div>
 
-                      {activeTab === 'directional' && alternative !== 'two-sided' && (
-                        <div className="mb-8">
-                          <DirectionalCorrelationScatter
-                            target={target!}
-                            correlations={directionalCorrelations}
-                            alternative={alternative}
-                          />
-                        </div>
-                      )}
+                      <div
+                        id={`corr-tabpanel-${activeTab}`}
+                        role="tabpanel"
+                        aria-labelledby={`corr-tab-${activeTab}`}
+                        tabIndex={0}
+                        className="focus:outline-none"
+                      >
+                        {activeTab === 'directional' && alternative !== 'two-sided' && (
+                          <div className="mb-8">
+                            <DirectionalCorrelationScatter
+                              target={target!}
+                              correlations={directionalCorrelations}
+                              alternative={alternative}
+                            />
+                          </div>
+                        )}
 
-                      {activeTab === 'directional-polar' && alternative !== 'two-sided' && (
-                        <div className="mb-8">
-                          <CorrelationPolarScatter
-                            target={target!}
-                            correlations={directionalCorrelations}
-                            alpha={alpha}
-                          />
-                        </div>
-                      )}
-
-                      {activeTab === 'chart' && (
-                        <div className="mb-8">
-                          {significantEntries.length > 0 ? (
-                            <FocusedCorrelationChart
-                              correlations={significantEntries}
+                        {activeTab === 'directional-polar' && alternative !== 'two-sided' && (
+                          <div className="mb-8">
+                            <CorrelationPolarScatter
+                              target={target!}
+                              correlations={directionalCorrelations}
                               alpha={alpha}
                             />
-                          ) : (
-                            <div className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400">
-                              No significant correlations found for the selected criteria.
-                            </div>
-                          )}
-                        </div>
-                      )}
+                          </div>
+                        )}
 
-                      {activeTab === 'significance' && (
-                        <div className="mb-8">
-                          {entries && entries.length > 0 ? (
-                            <CorrelationVolcanoPlot correlations={entries} alpha={alpha} />
-                          ) : (
-                            <div className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400">
-                              Not enough overlapping data points to plot correlations.
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {activeTab === 'prioritization' && (
-                        <div className="mb-8">
-                          {target && <KeystoneCentralityScatter target={target} />}
-                        </div>
-                      )}
-
-                      {activeTab === 'time-window' && (
-                        <div className="mb-8">
-                          {target && <LocalCorrelationBrushLine key={target} target={target} />}
-                        </div>
-                      )}
-
-                      {activeTab === 'table' && (
-                        <table className="min-w-full mb-8">
-                          <thead>
-                            <tr className="border-b border-gray-800">
-                              <th
-                                scope="col"
-                                className="text-left text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-1"
-                              >
-                                Biomarker
-                              </th>
-                              <th
-                                scope="col"
-                                className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-1 w-24"
-                              >
-                                P-Value
-                              </th>
-                              <th
-                                scope="col"
-                                className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-1 w-20"
-                              >
-                                Coeff
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-gray-800">
+                        {activeTab === 'chart' && (
+                          <div className="mb-8">
                             {significantEntries.length > 0 ? (
-                              significantEntries.map((entry) => (
-                                <tr key={entry[0]} className="hover:bg-white/5 transition-colors">
+                              <FocusedCorrelationChart
+                                correlations={significantEntries}
+                                alpha={alpha}
+                              />
+                            ) : (
+                              <div
+                                className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400"
+                                role="status"
+                                aria-live="polite"
+                              >
+                                No significant correlations found for the selected criteria.
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {activeTab === 'significance' && (
+                          <div className="mb-8">
+                            {entries && entries.length > 0 ? (
+                              <CorrelationVolcanoPlot correlations={entries} alpha={alpha} />
+                            ) : (
+                              <div
+                                className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400"
+                                role="status"
+                                aria-live="polite"
+                              >
+                                Not enough overlapping data points to plot correlations.
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {activeTab === 'prioritization' && (
+                          <div className="mb-8">
+                            {target && <KeystoneCentralityScatter target={target} />}
+                          </div>
+                        )}
+
+                        {activeTab === 'time-window' && (
+                          <div className="mb-8">
+                            {target && <LocalCorrelationBrushLine key={target} target={target} />}
+                          </div>
+                        )}
+
+                        {activeTab === 'table' && (
+                          <table className="min-w-full mb-8">
+                            <thead>
+                              <tr className="border-b border-gray-800">
+                                <th
+                                  scope="col"
+                                  className="text-left text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-1"
+                                >
+                                  Biomarker
+                                </th>
+                                <th
+                                  scope="col"
+                                  className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-1 w-24"
+                                >
+                                  P-Value
+                                </th>
+                                <th
+                                  scope="col"
+                                  className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-1 w-20"
+                                >
+                                  Coeff
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-800">
+                              {significantEntries.length > 0 ? (
+                                significantEntries.map((entry) => (
+                                  <tr key={entry[0]} className="hover:bg-white/5 transition-colors">
+                                    <td
+                                      className="py-2 px-1 text-sm text-gray-200 truncate max-w-[200px]"
+                                      title={entry[0]}
+                                    >
+                                      {entry[0]}
+                                    </td>
+                                    <td
+                                      className={`py-2 px-1 text-right font-mono text-xs whitespace-nowrap ${entry[2] < 0.001 ? 'text-green-400' : 'text-gray-400'}`}
+                                    >
+                                      {entry[2].toFixed(6)}
+                                    </td>
+                                    <td
+                                      className={`py-2 px-1 text-right font-mono text-xs whitespace-nowrap ${Math.abs(entry[3]) > 0.7 ? 'text-blue-400 font-bold' : 'text-gray-400'}`}
+                                    >
+                                      {entry[3].toFixed(4)}
+                                    </td>
+                                  </tr>
+                                ))
+                              ) : (
+                                <tr>
                                   <td
-                                    className="py-2 px-1 text-sm text-gray-200 truncate max-w-[200px]"
-                                    title={entry[0]}
+                                    colSpan={3}
+                                    className="py-12 text-center text-sm text-gray-400 border border-dashed border-gray-700 rounded bg-white/5"
+                                    role="status"
+                                    aria-live="polite"
                                   >
-                                    {entry[0]}
-                                  </td>
-                                  <td
-                                    className={`py-2 px-1 text-right font-mono text-xs whitespace-nowrap ${entry[2] < 0.001 ? 'text-green-400' : 'text-gray-400'}`}
-                                  >
-                                    {entry[2].toFixed(6)}
-                                  </td>
-                                  <td
-                                    className={`py-2 px-1 text-right font-mono text-xs whitespace-nowrap ${Math.abs(entry[3]) > 0.7 ? 'text-blue-400 font-bold' : 'text-gray-400'}`}
-                                  >
-                                    {entry[3].toFixed(4)}
+                                    No significant correlations found.
+                                    <br />
+                                    <span className="text-xs mt-2 block text-gray-400">
+                                      Try increasing the Alpha threshold or changing the hypothesis.
+                                    </span>
                                   </td>
                                 </tr>
-                              ))
-                            ) : (
-                              <tr>
-                                <td
-                                  colSpan={3}
-                                  className="py-12 text-center text-sm text-gray-400 border border-dashed border-gray-700 rounded bg-white/5"
-                                  role="status"
-                                  aria-live="polite"
-                                >
-                                  No significant correlations found.
-                                  <br />
-                                  <span className="text-xs mt-2 block text-gray-400">
-                                    Try increasing the Alpha threshold or changing the hypothesis.
-                                  </span>
-                                </td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      )}
+                              )}
+                            </tbody>
+                          </table>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </Dialog.Panel>

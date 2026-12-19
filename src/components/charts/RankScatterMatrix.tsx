@@ -74,11 +74,11 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
     const yAxes: YAXisComponentOption[] = []
     const series: ScatterSeriesOption[] = []
 
-    // Reserve outer padding so bottom X-axis and left Y-axis labels/names are not clipped
-    const marginLeft = 8
-    const marginRight = 3
-    const marginTop = 3
-    const marginBottom = 8
+    // Reserve outer padding so bottom X-axis and left Y-axis labels/names are not clipped on small viewports
+    const marginLeft = 14
+    const marginRight = 4
+    const marginTop = 4
+    const marginBottom = 14
     const gap = numVars > 3 ? 4 : 7
     const availWidth = 100 - marginLeft - marginRight
     const availHeight = 100 - marginTop - marginBottom
@@ -108,13 +108,14 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           gridIndex: gridIndex,
           type: 'value',
           scale: true,
-          min: xMin,
-          max: xMax,
+          min: xMin === xMax ? xMin - 0.5 : xMin,
+          max: xMin === xMax ? xMax + 0.5 : xMax,
           name: showXLabel ? keys[j] : '',
           nameLocation: 'middle',
-          nameGap: 30,
+          nameGap: 24,
+          nameTextStyle: { fontSize: 10 },
           splitLine: { show: false },
-          axisLabel: { show: showXLabel },
+          axisLabel: { show: showXLabel, hideOverlap: true, fontSize: 10 },
           axisTick: { show: showXLabel },
           axisLine: { show: true, lineStyle: { color: '#666' } },
         })
@@ -123,13 +124,14 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           gridIndex: gridIndex,
           type: 'value',
           scale: true,
-          min: yMin,
-          max: yMax,
+          min: yMin === yMax ? yMin - 0.5 : yMin,
+          max: yMin === yMax ? yMax + 0.5 : yMax,
           name: showYLabel ? keys[i] : '',
           nameLocation: 'middle',
-          nameGap: 30,
+          nameGap: 24,
+          nameTextStyle: { fontSize: 10 },
           splitLine: { show: false },
-          axisLabel: { show: showYLabel },
+          axisLabel: { show: showYLabel, hideOverlap: true, fontSize: 10 },
           axisTick: { show: showYLabel },
           axisLine: { show: true, lineStyle: { color: '#666' } },
         })
@@ -155,10 +157,10 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
     }
 
     const opt = {
-      theme: 'dark',
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'item',
+        confine: true,
         backgroundColor: '#111111',
         borderColor: '#3a3a3a80',
         textStyle: {
@@ -196,11 +198,15 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
   if (!options) return null
 
   return (
-    <div className="w-full mt-8 px-8 py-4 border-t border-gray-800">
+    <div className="w-full mt-8 px-2 sm:px-8 py-4 border-t border-gray-800">
       <h3 className="text-gray-400 text-sm mb-4 text-center uppercase tracking-wider">
         Correlation Rank Scatter Matrix
       </h3>
-      <div className="relative w-full aspect-square max-h-[800px] mx-auto">
+      <div
+        className="relative w-full aspect-square max-h-[800px] mx-auto"
+        role="img"
+        aria-label={`Correlation rank scatter matrix for ${keys.join(', ')}`}
+      >
         <ReactECharts
           option={options}
           style={{ height: '100%', width: '100%' }}

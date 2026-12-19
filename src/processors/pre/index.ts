@@ -4,28 +4,7 @@ import excludes from './excludes'
 import type { Entry } from '../../types/biomarker'
 
 const setup = (entry: Entry): Entry => {
-  entry[3] = {}
-
-  // console.log(convertedEntries.reduce((result,  [name, values, unit, extra]) => {
-  //   let range = extra.range
-  //   if (typeof range === 'string') {
-  //     range = range.split('-')
-  //     if (range.length === 2) {
-  //       range = [parseFloat(range[0]) || range[0], parseFloat(range[1]|| range[1])]
-  //     }
-  //   }
-  //   result[name] = range
-  //   return result
-  // }, {}))
-
-  // console.log(
-  //   convertedEntries.reduce((result, [name, values, unit, extra]) => {
-  //     result[name] = extra.description;
-  //     return result;
-  //   }, {})
-  // );
-
-  return entry
+  return [entry[0], entry[1], entry[2], { ...entry[3] }]
 }
 
 const preProcessEntry = (entry: Entry): Entry | null => {

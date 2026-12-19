@@ -1,8 +1,9 @@
 import { atom } from 'jotai'
-import { atomWithStorage, unwrap } from 'jotai/utils'
+import { atomWithStorage, createJSONStorage, unwrap } from 'jotai/utils'
 import { loadData } from '../data'
 import { processBiomarkers, processTime } from '../processors'
 import { parseFiniteNumber, rankData } from '../processors/stats'
+import { ALLOWED_GEMINI_MODELS } from '../service/askAI'
 import { BioMarker } from '../types/biomarker'
 import type { Notes } from '../types/notes'
 
@@ -80,7 +81,7 @@ export const visibleDataAtom = atom((get) => {
   const tag = get(tagAtom)
   if (data && (filterText || tag)) {
     const lowerFilterText = filterText ? filterText.toLowerCase() : ''
-    const words = lowerFilterText.split(' ').filter(Boolean)
+    const words = lowerFilterText.split(/\s+/).filter(Boolean)
     const hasFilterText = !!filterText
 
     // Optimization: Hoist invariant check outside of filter loop.
@@ -123,8 +124,32 @@ export const visibleDataAtom = atom((get) => {
   return data
 })
 
+const DEFAULT_AI_MODEL = 'gemini-4-hydrogen'
+
+const sanitizeAiModel = (value: unknown): string =>
+  typeof value === 'string' && ALLOWED_GEMINI_MODELS.has(value) ? value : DEFAULT_AI_MODEL
+
+const baseAiModelStorage = createJSONStorage<string>()
+const validatedAiModelStorage = {
+  ...baseAiModelStorage,
+  getItem: (key: string, initialValue: string) =>
+    sanitizeAiModel(baseAiModelStorage.getItem(key, initialValue)),
+  setItem: (key: string, newValue: string) =>
+    baseAiModelStorage.setItem(key, sanitizeAiModel(newValue)),
+  ...(baseAiModelStorage.subscribe
+    ? {
+        subscribe: (key: string, callback: (value: string) => void, initialValue: string) =>
+          baseAiModelStorage.subscribe!(key, (val) => callback(sanitizeAiModel(val)), initialValue),
+      }
+    : {}),
+}
+
 export const aiKeyAtom = atomWithStorage<string | null>('key', null)
-export const aiModelAtom = atomWithStorage<string>('model', 'gemini-4-hydrogen')
+export const aiModelAtom = atomWithStorage<string>(
+  'model',
+  DEFAULT_AI_MODEL,
+  validatedAiModelStorage,
+)
 export const gistTokenAtom = atomWithStorage<string | null>('gistToken', null)
 export const averageCountAtom = atom('')
 

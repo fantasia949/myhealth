@@ -23,11 +23,13 @@ const DataCell = React.memo(
     rawValue,
     onCopy,
     displayValue,
+    showCopiedBelow = false,
   }: {
     className?: string
     rawValue: string
     onCopy?: (text: string) => Promise<void>
-    displayValue: string | number | null
+    displayValue: string | number | null | undefined
+    showCopiedBelow?: boolean
   }) => {
     const [copied, setCopied] = React.useState(false)
     const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -82,7 +84,10 @@ const DataCell = React.memo(
         {copied && (
           <span
             aria-hidden="true"
-            className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 px-2 py-1 text-xs text-white bg-blue-600 rounded shadow-lg z-50 animate-fade-in-out pointer-events-none whitespace-nowrap"
+            className={cn(
+              'absolute left-1/2 transform -translate-x-1/2 px-2 py-1 text-xs text-white bg-blue-600 rounded shadow-lg z-50 animate-fade-in-out pointer-events-none whitespace-nowrap',
+              showCopiedBelow ? 'top-full mt-1' : 'bottom-full mb-1',
+            )}
           >
             Copied!
           </span>
@@ -96,6 +101,7 @@ interface TableRowProps {
   entry: DisplayedEntry
   isSelected: boolean
   isExpanded: boolean
+  isFirstRow?: boolean
   rowId: string
   toggleExpand: (id: string) => void
   onSelect: (name: string) => void
@@ -115,6 +121,7 @@ export const TableRow = React.memo(
     entry,
     isSelected,
     isExpanded,
+    isFirstRow = false,
     rowId,
     toggleExpand,
     onSelect,
@@ -141,39 +148,55 @@ export const TableRow = React.memo(
     const correlationClass = isCorrelationExcluded
       ? 'text-gray-600 cursor-not-allowed opacity-50'
       : 'hover:text-blue-400'
+    const stickyBgClass = isSelected
+      ? 'bg-[#192848] group-hover/row:bg-[#1f3258]'
+      : 'bg-dark-table-row-solid group-odd/row:bg-[#2a2a2a] group-hover/row:bg-gray-700'
 
     return (
       <React.Fragment>
         <tr
+          data-selected={isSelected ? 'true' : undefined}
           className={cn(
-            'border-b border-gray-700 transition-colors',
+            'group/row border-b border-gray-700 transition-colors',
             isSelected
               ? 'bg-blue-900/40 hover:bg-blue-900/50'
               : 'hover:bg-gray-700 odd:bg-dark-accent',
           )}
         >
-          <td className="p-2 border border-gray-700 text-center">
-            <input
-              id={safeNameId}
-              type="checkbox"
-              className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-              name={name}
-              aria-label={`Select ${name}`}
-              title={`Select ${name}`}
-              onChange={() => onSelect(name)}
-              checked={isSelected}
-            />
+          <td
+            className={cn(
+              'p-2 border border-gray-700 text-center w-[40px] min-w-[40px] max-w-[40px] sticky-left left-0 transition-colors',
+              stickyBgClass,
+            )}
+          >
+            <label className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center cursor-pointer">
+              <input
+                id={safeNameId}
+                type="checkbox"
+                className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                name={name}
+                aria-label={`Select ${name}`}
+                title={`Select ${name}`}
+                onChange={() => onSelect(name)}
+                checked={isSelected}
+              />
+            </label>
           </td>
-          <td className="p-2 border border-gray-700 text-center align-middle">
-            <div className="flex items-center justify-center gap-2">
+          <td
+            className={cn(
+              'p-2 border border-gray-700 text-center align-middle w-[112px] min-w-[112px] max-w-[112px] sticky-left left-[40px] transition-colors',
+              stickyBgClass,
+            )}
+          >
+            <div className="flex items-center justify-center gap-1.5">
               <button
                 type="button"
                 onClick={() => toggleExpand(rowId)}
                 title={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
-                className="hover:text-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
+                className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center hover:text-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
                 aria-label={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
                 aria-expanded={isExpanded}
-                aria-controls={`expanded-chart-${safeNameId}`}
+                aria-controls={isExpanded ? `expanded-chart-${safeNameId}` : undefined}
               >
                 {isExpanded ? (
                   <MinusIcon className="h-5 w-5" aria-hidden="true" />
@@ -186,7 +209,7 @@ export const TableRow = React.memo(
                 disabled={isCorrelationExcluded}
                 onClick={() => onCorrelation(name)}
                 title={correlationTitle}
-                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${correlationClass}`}
+                className={`min-w-[24px] min-h-[24px] inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${correlationClass}`}
                 aria-label={correlationTitle}
               >
                 <ArrowsRightLeftIcon className="h-5 w-5" aria-hidden="true" />
@@ -200,7 +223,7 @@ export const TableRow = React.memo(
                     ? `${name} supplement correlation is excluded`
                     : `Correlate ${name} with supplements`
                 }
-                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${
+                className={`min-w-[24px] min-h-[24px] inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${
                   isCorrelationExcluded
                     ? 'text-gray-600 cursor-not-allowed opacity-50'
                     : 'hover:text-blue-400'
@@ -217,7 +240,10 @@ export const TableRow = React.memo(
           </td>
           <th
             scope="row"
-            className="p-2 border border-gray-700 whitespace-nowrap sticky-left bg-dark-table-row-solid"
+            className={cn(
+              'p-2 border border-gray-700 whitespace-nowrap sticky-left left-[152px] transition-colors',
+              stickyBgClass,
+            )}
             title={extra.description}
           >
             <label
@@ -227,7 +253,7 @@ export const TableRow = React.memo(
               {name}
             </label>
           </th>
-          {valuesToMap?.map((value: number | string | null, index: number) => {
+          {valuesToMap?.map((value: number | string | null | undefined, index: number) => {
             const baseClass = cellBaseClasses[index]
             const isBad = visibleOptimality && visibleOptimality[index]
             return (
@@ -238,6 +264,7 @@ export const TableRow = React.memo(
                 rawValue={value != null ? value.toString() : ''}
                 displayValue={value}
                 onCopy={onCellClick}
+                showCopiedBelow={isFirstRow}
               />
             )
           })}

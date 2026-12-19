@@ -26,13 +26,62 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
   const [error, setError] = useState<string | null>(null)
   const isMountedRef = useRef(true)
   const requestIdRef = useRef(0)
+  const abortControllerRef = useRef<AbortController | null>(null)
+  const rafIdsRef = useRef<Set<number>>(new Set())
+  const backButtonRef = useRef<HTMLButtonElement | null>(null)
+  const lastSelectedFilenameRef = useRef<string | null>(null)
+  const fileButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+
+  const cancelPendingRafs = () => {
+    for (const id of rafIdsRef.current) {
+      cancelAnimationFrame(id)
+    }
+    rafIdsRef.current.clear()
+  }
+
+  const scheduleRaf = (fn: () => void) => {
+    const id = requestAnimationFrame(() => {
+      rafIdsRef.current.delete(id)
+      fn()
+    })
+    rafIdsRef.current.add(id)
+  }
 
   useEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
+      abortControllerRef.current?.abort()
+      cancelPendingRafs()
     }
   }, [])
+
+  const handleClose = () => {
+    requestIdRef.current++
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    cancelPendingRafs()
+    onClose()
+  }
+
+  const handleSelectFile = (file: GistFile) => {
+    lastSelectedFilenameRef.current = file.filename
+    setSelectedFile(file)
+    scheduleRaf(() => {
+      backButtonRef.current?.focus()
+    })
+  }
+
+  const handleBackToList = () => {
+    const prevFilename = lastSelectedFilenameRef.current
+    lastSelectedFilenameRef.current = null
+    setSelectedFile(null)
+    scheduleRaf(() => {
+      if (prevFilename) {
+        fileButtonRefs.current.get(prevFilename)?.focus()
+      }
+    })
+  }
 
   const getTimestamp = (filename: string): number => {
     const match = filename.match(/^(?:biomarker_)?.*_(\d+)\.md$/)
@@ -54,16 +103,20 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
 
   const loadFiles = async () => {
     const reqId = ++requestIdRef.current
+    abortControllerRef.current?.abort()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     setIsLoading(true)
     setError(null)
     try {
-      const fetchedFiles = await getGistFiles(gistToken)
+      const fetchedFiles = await getGistFiles(gistToken, controller.signal)
       if (!isMountedRef.current || reqId !== requestIdRef.current) return
 
       // Sort by parsed timestamp descending (newest first)
       fetchedFiles.sort((a, b) => getTimestamp(b.filename) - getTimestamp(a.filename))
       setFiles(fetchedFiles)
     } catch (err: any) {
+      if (err?.name === 'AbortError') return
       if (!isMountedRef.current || reqId !== requestIdRef.current) return
       setError(err.message || 'Failed to load Gist files')
     } finally {
@@ -120,7 +173,7 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
           <button
             type="button"
             onClick={loadFiles}
-            className="mt-2 text-sm text-blue-400 hover:text-blue-300 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+            className="mt-2 min-h-[24px] py-1 px-2 inline-flex items-center text-sm text-blue-400 hover:text-blue-300 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
           >
             Try again
           </button>
@@ -145,7 +198,14 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
               <button
                 type="button"
                 key={file.filename}
-                onClick={() => setSelectedFile(file)}
+                ref={(el) => {
+                  if (el) {
+                    fileButtonRefs.current.set(file.filename, el)
+                  } else {
+                    fileButtonRefs.current.delete(file.filename)
+                  }
+                }}
+                onClick={() => handleSelectFile(file)}
                 className="text-left p-3 rounded bg-[#333333] hover:bg-[#444444] transition-colors border border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 <div className="font-medium text-blue-400 mb-1 line-clamp-2">{keys}</div>
@@ -176,7 +236,7 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
         </p>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           className="px-4 py-2 bg-gray-700 text-white text-sm font-medium rounded hover:bg-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
         >
           Return to Dashboard
@@ -191,9 +251,12 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
       show={isOpen}
       as={Fragment}
       beforeEnter={loadFiles}
-      afterLeave={() => setSelectedFile(null)}
+      afterLeave={() => {
+        setSelectedFile(null)
+        setIsLoading(false)
+      }}
     >
-      <Dialog as="div" className="relative z-50" onClose={onClose}>
+      <Dialog as="div" className="relative z-50" onClose={handleClose}>
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-300"
@@ -217,17 +280,18 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
               leaveFrom="translate-x-0"
               leaveTo="translate-x-full"
             >
-              <Dialog.Panel className="flex flex-col w-full max-w-3xl transform overflow-hidden bg-[#222222] text-dark-text p-6 text-left align-middle shadow-xl transition-all h-screen ml-auto border-l border-gray-700">
+              <Dialog.Panel className="flex flex-col w-full max-w-3xl transform overflow-hidden bg-[#222222] text-dark-text p-6 text-left align-middle shadow-xl transition-all h-dvh ml-auto border-l border-gray-700">
                 <Dialog.Title
                   as="div"
-                  className="flex justify-between items-center text-lg font-medium leading-6 mb-4 pb-2 border-b border-gray-700"
+                  className="flex justify-between items-center text-lg font-medium leading-6 mb-4 pb-2 border-b border-gray-700 shrink-0"
                 >
                   <div className="flex items-center gap-2">
                     {selectedFile && (
                       <button
+                        ref={backButtonRef}
                         type="button"
-                        onClick={() => setSelectedFile(null)}
-                        className="text-gray-400 hover:text-white mr-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                        onClick={handleBackToList}
+                        className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white mr-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
                         aria-label="Back to list"
                         title="Back to list"
                       >
@@ -238,8 +302,8 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
                   </div>
                   <button
                     type="button"
-                    onClick={onClose}
-                    className="text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                    onClick={handleClose}
+                    className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
                     aria-label="Close dialog"
                     title="Close dialog"
                   >

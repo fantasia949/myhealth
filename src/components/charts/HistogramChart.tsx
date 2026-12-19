@@ -10,7 +10,7 @@ echarts.registerTransform((ecStat as any).transform.histogram)
 
 interface HistogramChartProps {
   name: string
-  values: (number | string | null)[]
+  values: (number | string | null | undefined)[]
 }
 
 const echartsOptions = {
@@ -42,6 +42,7 @@ const echartsOptions = {
   yAxis: {
     type: 'value',
     name: 'Frequency',
+    minInterval: 1,
   },
 }
 
@@ -160,12 +161,14 @@ export default memo(({ name, values }: HistogramChartProps) => {
       }
 
   return (
-    <ReactECharts
-      option={options}
-      style={echartsOptions.style}
-      notMerge={true}
-      theme="dark"
-      opts={{ renderer: 'canvas' }}
-    />
+    <div role="img" aria-label={`${name} value distribution histogram`}>
+      <ReactECharts
+        option={options}
+        style={echartsOptions.style}
+        notMerge={true}
+        theme="dark"
+        opts={{ renderer: 'canvas' }}
+      />
+    </div>
   )
 })

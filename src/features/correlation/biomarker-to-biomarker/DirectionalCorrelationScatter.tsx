@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { InformationCircleIcon } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
 import ReactECharts from 'echarts-for-react'
@@ -17,6 +17,32 @@ export default React.memo(
   ({ target, correlations, alternative }: DirectionalCorrelationScatterProps) => {
     const dataMap = useAtomValue(dataMapAtom)
     const [showInfo, setShowInfo] = useState(false)
+    const tooltipId = useId()
+    const tooltipContainerRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+      if (!showInfo) return
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          setShowInfo(false)
+        }
+      }
+      const handlePointerDown = (e: PointerEvent) => {
+        if (
+          tooltipContainerRef.current &&
+          !tooltipContainerRef.current.contains(e.target as Node)
+        ) {
+          setShowInfo(false)
+        }
+      }
+      document.addEventListener('keydown', handleKeyDown, true)
+      document.addEventListener('pointerdown', handlePointerDown)
+      return () => {
+        document.removeEventListener('keydown', handleKeyDown, true)
+        document.removeEventListener('pointerdown', handlePointerDown)
+      }
+    }, [showInfo])
 
     // Sort correlations by absolute coefficient to find the strongest ones
     const sortedCorrelations = useMemo(() => {
@@ -170,7 +196,11 @@ export default React.memo(
 
     if (!correlations || correlations.length === 0) {
       return (
-        <div className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400">
+        <div
+          className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400"
+          role="status"
+          aria-live="polite"
+        >
           No significant directional correlations found for the selected criteria.
         </div>
       )
@@ -178,8 +208,8 @@ export default React.memo(
 
     return (
       <div className="flex flex-col space-y-4 rounded-xl border border-gray-700 bg-gray-900/50 p-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2 relative group">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div ref={tooltipContainerRef} className="flex items-center space-x-2 relative">
             <h3 className="text-sm font-medium text-gray-200">
               Directional Profile:{' '}
               <span className="text-gray-400 font-normal">
@@ -190,27 +220,27 @@ export default React.memo(
               type="button"
               aria-label="About directional profile scatter plot"
               aria-expanded={showInfo}
+              aria-describedby={showInfo ? tooltipId : undefined}
               onClick={() => setShowInfo((prev) => !prev)}
-              onBlur={() => setShowInfo(false)}
               className="text-gray-400 hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full transition-colors cursor-pointer"
             >
               <InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
             </button>
-            <div
-              className={`absolute left-0 top-6 z-10 w-72 rounded-md bg-gray-800 p-3 text-xs text-gray-300 shadow-xl transition-all duration-200 border border-gray-700 pointer-events-none ${
-                showInfo
-                  ? 'opacity-100 visible'
-                  : 'opacity-0 invisible group-hover:opacity-100 group-focus-within:opacity-100 group-hover:visible group-focus-within:visible'
-              }`}
-            >
-              This chart visualizes asymmetric and boundary-conditional relationships. The X-axis
-              represents the Target Biomarker and the Y-axis is the Selected Correlated Biomarker.
-              <br />
-              <br />
-              Average reference lines divide the data into quadrants, helping identify if a
-              biomarker only affects another when crossing a specific threshold (e.g. only when
-              above average).
-            </div>
+            {showInfo && (
+              <div
+                id={tooltipId}
+                role="tooltip"
+                className="absolute right-0 sm:right-auto sm:left-0 top-6 z-20 w-72 max-w-[calc(100vw-3rem)] rounded-md bg-gray-800 p-3 text-xs text-gray-200 shadow-xl border border-gray-700"
+              >
+                This chart visualizes asymmetric and boundary-conditional relationships. The X-axis
+                represents the Target Biomarker and the Y-axis is the Selected Correlated Biomarker.
+                <br />
+                <br />
+                Average reference lines divide the data into quadrants, helping identify if a
+                biomarker only affects another when crossing a specific threshold (e.g. only when
+                above average).
+              </div>
+            )}
           </div>
           <div className="flex items-center space-x-2">
             <label htmlFor="biomarker-select" className="text-xs text-gray-400">
@@ -227,11 +257,16 @@ export default React.memo(
           </div>
         </div>
 
-        <div className="h-80 w-full">
+        <div
+          className="h-80 w-full"
+          role="img"
+          aria-label={`Directional scatter plot of ${target} versus ${actualSelectedBiomarker ?? 'selected biomarker'}`}
+        >
           {actualSelectedBiomarker && (
             <ReactECharts
               option={chartOption}
               style={{ height: '100%', width: '100%' }}
+              notMerge={true}
               theme="dark"
               opts={{ renderer: 'svg' }}
             />

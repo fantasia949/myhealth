@@ -18,6 +18,7 @@ interface BioMarkerExtra {
   tag: string[]
   inferred?: boolean
   inferredIndices?: boolean[]
+  units?: string[]
   originValues?: (string | number | null)[]
   hasOrigin?: boolean
   range?: string
@@ -38,4 +39,4 @@ export type Entry = [
   extra?: Partial<BioMarkerExtra> & Record<string, unknown>,
 ]
 
-export type BioMarker = [string, number[], string, BioMarkerExtra]
+export type BioMarker = [string, (number | string | null | undefined)[], string, BioMarkerExtra]

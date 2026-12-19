@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('PValue view shows Spearman details', async ({ page }) => {
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // Wait for table to load
   await expect(page.locator('table')).toBeVisible()
@@ -11,11 +11,7 @@ test('PValue view shows Spearman details', async ({ page }) => {
   await rows.first().waitFor({ state: 'visible', timeout: 10000 })
   const rowCount = await rows.count()
 
-  // Need at least 2 rows
-  if (rowCount < 2) {
-    console.log('Not enough rows to test P-Value view')
-    return
-  }
+  expect(rowCount).toBeGreaterThanOrEqual(2)
 
   // Select first two rows
   await rows.nth(0).locator('input[type="checkbox"]').check()

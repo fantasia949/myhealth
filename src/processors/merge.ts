@@ -19,6 +19,9 @@ export default (inputs: Array<RawEntry>): Entry[] => {
 
       if (matchedEntry) {
         matchedEntry[1][index] = strValue
+        if (matchedEntry[3]?.units) {
+          matchedEntry[3].units[index] = unit ?? ''
+        }
         if (!matchedEntry[2] && unit) {
           matchedEntry[2] = unit
         }
@@ -27,8 +30,10 @@ export default (inputs: Array<RawEntry>): Entry[] => {
         // `new Array<string>(len).fill(undefined as any)` to avoid closure allocation
         // and iteration overhead during pre-allocation in this hot loop.
         const values = new Array<string>(len).fill(undefined as any)
+        const units = new Array<string>(len).fill('')
         values[index] = strValue
-        matchedEntry = [name, values, (unit ?? '') as string, extra]
+        units[index] = unit ?? ''
+        matchedEntry = [name, values, (unit ?? '') as string, { ...extra, units }]
         map.set(name, matchedEntry)
       }
     }

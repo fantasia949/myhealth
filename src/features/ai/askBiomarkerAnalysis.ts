@@ -1,3 +1,5 @@
+import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../config/correlations'
+import { formattedLabels } from '../../data'
 import { calculateSpearman, parseFiniteNumber } from '../../processors/stats'
 import { askBioMarkers } from '../../service/askAI'
 import type { BioMarker } from '../../types/biomarker'
@@ -9,6 +11,22 @@ interface AskBiomarkerAnalysisParams {
   apiKey: string | null
   model: string
   filterTag: string | null
+  signal?: AbortSignal
+}
+
+function getLatestRecordedValue(
+  entry: BioMarker,
+): { value: string | number; index: number } | null {
+  const values = entry[1]
+  const inferredIndices = entry[3]?.inferredIndices
+  for (let i = values.length - 1; i >= 0; i--) {
+    if (inferredIndices?.[i]) continue
+    const val = values[i]
+    if (val !== null && val !== undefined && String(val).trim() !== '') {
+      return { value: val, index: i }
+    }
+  }
+  return null
 }
 
 function buildRelatedContext(
@@ -30,9 +48,12 @@ function buildRelatedContext(
     const d = nonInferredData[i]
     if (
       !selectedSet.has(d[0]) &&
+      !CORRELATION_EXCLUDED_BIOMARKERS.includes(d[0]) &&
+      d[0] !== 'Pheno age' &&
       !d[0].startsWith('HOMA') &&
       !d[0].startsWith('eGFR') &&
-      !d[0].startsWith('SL ')
+      !d[0].startsWith('SL ') &&
+      getLatestRecordedValue(d) !== null
     ) {
       candidates.push(d)
     }
@@ -67,12 +88,16 @@ function buildRelatedContext(
 
       const res = calculateSpearman(xBuf.subarray(0, count), yBuf.subarray(0, count), options)
       if (res.pValue <= 0.05 && Math.abs(res.pcorr) >= 0.4) {
-        const val = target[1][target[1].length - 1]
-        if (val === null || val === undefined || (val as unknown) === '') continue
+        const latest = getLatestRecordedValue(target)
+        if (!latest) continue
         const unit = target[2] || ''
+        const dateNote =
+          latest.index < target[1].length - 1 && formattedLabels[latest.index]
+            ? ` on ${formattedLabels[latest.index]}`
+            : ''
         related.set(
           target[0],
-          `- ${target[0]}: ${val} ${unit} (Correlation: ${res.pcorr.toFixed(2)}, P-Value: ${res.pValue.toFixed(4)})`,
+          `- ${target[0]}: ${latest.value}${unit ? ` ${unit}` : ''}${dateNote} (Correlation: ${res.pcorr.toFixed(2)}, P-Value: ${res.pValue.toFixed(4)})`,
         )
       }
     }
@@ -91,11 +116,16 @@ export async function askBiomarkerAnalysis({
   apiKey,
   model,
   filterTag,
+  signal,
 }: AskBiomarkerAnalysisParams): Promise<string> {
   const selectedSet = new Set(selected)
   const pairs: string[] = []
   const prevPairs: string[] = []
   const seenSelected = new Set<string>()
+  const prevLabel =
+    formattedLabels.length >= 2
+      ? `Previous draw (${formattedLabels[formattedLabels.length - 2]})`
+      : 'Previous draw'
 
   for (let i = 0; i < fullData.length; i++) {
     const entry = fullData[i]
@@ -104,21 +134,38 @@ export async function askBiomarkerAnalysis({
       seenSelected.add(key)
       const values = entry[1]
       const unit = entry[2] || ''
-      const latest = values[values.length - 1]
-      if (latest !== null && latest !== undefined && String(latest).trim() !== '') {
-        pairs.push(`${key} ${latest} ${unit}`.trim())
+      const latest = getLatestRecordedValue(entry)
+      if (latest) {
+        const dateNote =
+          latest.index < values.length - 1 && formattedLabels[latest.index]
+            ? ` (${formattedLabels[latest.index]})`
+            : ''
+        pairs.push(`${key} ${latest.value}${unit ? ` ${unit}` : ''}${dateNote}`.trim())
+        // Find most recent prior recorded value before `latest.index`
+        for (let p = latest.index - 1; p >= 0; p--) {
+          if (entry[3]?.inferredIndices?.[p]) continue
+          const prev = values[p]
+          if (prev !== null && prev !== undefined && String(prev).trim() !== '') {
+            const prevDate = formattedLabels[p] ? ` (${formattedLabels[p]})` : ''
+            prevPairs.push(`${key} ${prev}${unit ? ` ${unit}` : ''}${prevDate}`.trim())
+            break
+          }
+        }
       } else {
         pairs.push(`${key} N/A`)
-      }
-      if (values.length > 1) {
-        const prev = values[values.length - 2]
-        if (prev !== null && prev !== undefined && String(prev).trim() !== '') {
-          prevPairs.push(`${key} ${prev} ${unit}`.trim())
-        }
       }
     }
   }
 
   const relatedContext = buildRelatedContext(selectedSet, fullData, nonInferredData)
-  return askBioMarkers(pairs, apiKey, model, filterTag, prevPairs, relatedContext)
+  return askBioMarkers(
+    pairs,
+    apiKey,
+    model,
+    filterTag,
+    prevPairs,
+    relatedContext,
+    prevLabel,
+    signal,
+  )
 }

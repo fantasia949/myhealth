@@ -17,7 +17,7 @@ const description: Record<string, string> = {
   eGFR: 'crcl: (140 - Age) * Weight * 1 / ( 72 * creatinine )',
   BUN: 'Blood Urea Nitrogen',
   RBC: 'Số lượng hồng cầu',
-  Hb: 'Hemoblobin',
+  Hb: 'Hemoglobin',
   HCT: 'Hematocrit: Hb * 3',
   MCV: 'Mean Corpuscular Volume: HCT / RBC',
   MCH: 'Mean Corpuscular Hemoglobin: Hb / RBC',

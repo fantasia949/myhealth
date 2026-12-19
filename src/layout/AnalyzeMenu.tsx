@@ -86,7 +86,7 @@ export default React.memo(function AnalyzeMenu({
               setActiveSubMenu('main')
             }}
             className={cn(
-              'flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
+              'min-h-[24px] flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
               'bg-accent text-white hover:bg-accent/90 shadow-sm shadow-accent/20',
               'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
             )}
@@ -109,11 +109,12 @@ export default React.memo(function AnalyzeMenu({
             <Popover.Panel className="absolute right-0 mt-2 w-64 origin-top-right bg-gray-900 border border-gray-800 rounded-xl shadow-2xl focus:outline-none z-30 p-1.5">
               {activeSubMenu === 'main' ? (
                 <div className="space-y-1">
-                  <div className="px-3 py-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
+                  <div className="px-3 py-2 mb-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-800/30">
                     Selected Markers ({selectedCount})
                   </div>
 
                   <button
+                    type="button"
                     onClick={() => {
                       onVisualize()
                       close()
@@ -125,11 +126,12 @@ export default React.memo(function AnalyzeMenu({
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
                     )}
                   >
-                    <ChartBarIcon className="h-4 w-4 text-accent" />
+                    <ChartBarIcon className="h-4 w-4 text-blue-400" aria-hidden="true" />
                     Visualize Selection
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => {
                       onPValue()
                       close()
@@ -141,15 +143,16 @@ export default React.memo(function AnalyzeMenu({
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
                     )}
                   >
-                    <BeakerIcon className="h-4 w-4 text-accent" />
+                    <BeakerIcon className="h-4 w-4 text-blue-400" aria-hidden="true" />
                     Calculate P-Value
                   </button>
 
-                  <div className="px-3 py-2 mt-2 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-t border-b border-gray-800/30">
+                  <div className="px-3 py-2 mt-2 mb-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider border-t border-b border-gray-800/30">
                     Global Analysis
                   </div>
 
                   <button
+                    type="button"
                     onClick={() => {
                       onToggleMatrixView()
                       close()
@@ -159,13 +162,13 @@ export default React.memo(function AnalyzeMenu({
                     className={cn(
                       'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                      isMatrixViewOpen ? 'text-accent font-semibold' : '',
+                      isMatrixViewOpen ? 'text-blue-400 font-semibold' : '',
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
                     )}
                   >
                     <div
                       className={cn(
-                        'h-1.5 w-1.5 rounded-full bg-accent transition-all',
+                        'h-1.5 w-1.5 rounded-full bg-blue-400 transition-all',
                         isMatrixViewOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
                       )}
                     />
@@ -173,6 +176,7 @@ export default React.memo(function AnalyzeMenu({
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => {
                       onToggleNetworkView()
                       close()
@@ -181,12 +185,12 @@ export default React.memo(function AnalyzeMenu({
                     className={cn(
                       'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                      isNetworkViewOpen ? 'text-accent font-semibold' : '',
+                      isNetworkViewOpen ? 'text-blue-400 font-semibold' : '',
                     )}
                   >
                     <div
                       className={cn(
-                        'h-1.5 w-1.5 rounded-full bg-accent transition-all',
+                        'h-1.5 w-1.5 rounded-full bg-blue-400 transition-all',
                         isNetworkViewOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
                       )}
                     />
@@ -195,6 +199,7 @@ export default React.memo(function AnalyzeMenu({
 
                   {onToggleEvolutionView && (
                     <button
+                      type="button"
                       onClick={() => {
                         onToggleEvolutionView()
                         close()
@@ -203,12 +208,12 @@ export default React.memo(function AnalyzeMenu({
                       className={cn(
                         'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
                         'text-gray-300 hover:bg-gray-800/80 hover:text-white',
-                        isEvolutionViewOpen ? 'text-accent font-semibold' : '',
+                        isEvolutionViewOpen ? 'text-blue-400 font-semibold' : '',
                       )}
                     >
                       <div
                         className={cn(
-                          'h-1.5 w-1.5 rounded-full bg-accent transition-all',
+                          'h-1.5 w-1.5 rounded-full bg-blue-400 transition-all',
                           isEvolutionViewOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
                         )}
                       />
@@ -218,6 +223,7 @@ export default React.memo(function AnalyzeMenu({
 
                   {onOpenClustering && (
                     <button
+                      type="button"
                       onClick={() => {
                         onOpenClustering()
                         close()
@@ -227,7 +233,7 @@ export default React.memo(function AnalyzeMenu({
                         'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                       )}
                     >
-                      <SparklesIcon className="h-4 w-4 text-purple-400" />
+                      <SparklesIcon className="h-4 w-4 text-purple-400" aria-hidden="true" />
                       Detect Phases
                     </button>
                   )}
@@ -247,10 +253,10 @@ export default React.memo(function AnalyzeMenu({
                     )}
                   >
                     <div className="flex items-center gap-2.5">
-                      <SparklesIcon className="h-4 w-4 text-purple-400" />
+                      <SparklesIcon className="h-4 w-4 text-purple-400" aria-hidden="true" />
                       Correlate supplement...
                     </div>
-                    <ChevronDownIcon className="h-3 w-3 -rotate-90" />
+                    <ChevronDownIcon className="h-3 w-3 -rotate-90" aria-hidden="true" />
                   </button>
                 </div>
               ) : (
@@ -262,25 +268,26 @@ export default React.memo(function AnalyzeMenu({
                       focusOnSubmenuChangeRef.current = true
                       setActiveSubMenu('main')
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-300 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
                   >
-                    <ArrowLeftIcon className="h-3 w-3" />
+                    <ArrowLeftIcon className="h-3 w-3" aria-hidden="true" />
                     Back
                   </button>
 
-                  <div className="px-3 py-1 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-800/30">
+                  <div className="px-3 py-1 mb-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-800/30">
                     Select Supplement
                   </div>
 
                   <div className="max-h-56 overflow-y-auto no-scrollbar space-y-0.5">
                     {uniqueSupplements.length === 0 ? (
-                      <div className="px-3 py-2 text-xs text-gray-500 italic">
+                      <div className="px-3 py-2 text-xs text-gray-400 italic">
                         No supplements recorded.
                       </div>
                     ) : (
                       uniqueSupplements.map((supp) => (
                         <button
                           key={supp}
+                          type="button"
                           onClick={() => {
                             onSupplementCorrelation(supp)
                             close()

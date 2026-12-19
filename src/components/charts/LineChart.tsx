@@ -10,7 +10,7 @@ import { escapeHtml } from '../../utils/escapeHtml'
 
 interface LineChartProps {
   name: string
-  values: (number | string | null)[]
+  values: (number | string | null | undefined)[]
   rangeStr?: string
 }
 
@@ -54,16 +54,18 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
 
   // Map null/undefined/non-numeric values to '-' and pair them with labels
   // Preserving missing points prevents misrepresenting data gaps (connectNulls: false by default)
-  const { data, dataMin, dataMax } = useMemo(() => {
+  const { data, dataMin, dataMax, validCount } = useMemo(() => {
     const numLabels = labels.length
     const result: [string, number | string][] = []
     let minVal = Infinity
     let maxVal = -Infinity
+    let count = 0
     for (let i = 0; i < numLabels; i++) {
       const num = parseFiniteNumber(values[i])
       if (!Number.isNaN(num)) {
         if (num < minVal) minVal = num
         if (num > maxVal) maxVal = num
+        count++
         result.push([formattedLabels[i], num])
       } else {
         result.push([formattedLabels[i], '-'])
@@ -73,6 +75,7 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
       data: result,
       dataMin: minVal === Infinity ? undefined : minVal,
       dataMax: maxVal === -Infinity ? undefined : maxVal,
+      validCount: count,
     }
   }, [values])
 
@@ -168,5 +171,21 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
     }
   }, [rangeStr, name, data, dataMin, dataMax, unit])
 
-  return <ReactECharts option={options} style={echartsOptions.style} notMerge={true} theme="dark" />
+  if (validCount === 0) {
+    return (
+      <div
+        className="flex items-center justify-center h-[280px] text-sm text-gray-400 italic"
+        role="status"
+        aria-live="polite"
+      >
+        No numeric measurements recorded for {name}.
+      </div>
+    )
+  }
+
+  return (
+    <div role="img" aria-label={`${name} longitudinal trend chart`}>
+      <ReactECharts option={options} style={echartsOptions.style} notMerge={true} theme="dark" />
+    </div>
+  )
 })

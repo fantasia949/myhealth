@@ -115,14 +115,9 @@ function betai(a: number, b: number, x: number) {
   }
 }
 
-function studentT_cdf(t: number, df: number) {
+function studentT_twoSidedTail(t: number, df: number) {
   const x = df / (df + t * t)
-  const p = betai(df / 2.0, 0.5, x)
-  if (t > 0) {
-    return 1.0 - 0.5 * p
-  } else {
-    return 0.5 * p
-  }
+  return betai(df / 2.0, 0.5, x)
 }
 
 const calculatePearsonValue = (
@@ -132,28 +127,32 @@ const calculatePearsonValue = (
   const n = Math.min(x.length, y.length)
   let sumX = 0
   let sumY = 0
-  let sumXY = 0
-  let sumX2 = 0
-  let sumY2 = 0
 
-  // Optimization: A simple loop performs ~30% faster than manual 4x loop unrolling
-  // for typical data sizes here because V8's internal JIT optimizations handle
-  // simple loops efficiently without the overhead of juggling 20 accumulator variables.
   for (let i = 0; i < n; i++) {
-    const xi = x[i]
-    const yi = y[i]
-    sumX += xi
-    sumY += yi
-    sumXY += xi * yi
-    sumX2 += xi * xi
-    sumY2 += yi * yi
+    sumX += x[i]
+    sumY += y[i]
   }
 
-  const numerator = n * sumXY - sumX * sumY
-  const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY))
+  const meanX = sumX / n
+  const meanY = sumY / n
+  if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return 0
 
+  let sumDXDY = 0
+  let sumDX2 = 0
+  let sumDY2 = 0
+
+  // Two-pass centered computation prevents catastrophic cancellation on constant or high-mean floats.
+  for (let i = 0; i < n; i++) {
+    const dx = x[i] - meanX
+    const dy = y[i] - meanY
+    sumDXDY += dx * dy
+    sumDX2 += dx * dx
+    sumDY2 += dy * dy
+  }
+
+  const denominator = Math.sqrt(sumDX2 * sumDY2)
   if (!Number.isFinite(denominator) || denominator === 0) return 0
-  let r = numerator / denominator
+  const r = sumDXDY / denominator
   // Clamp r to [-1, 1] to avoid NaN due to floating point inaccuracies
   if (r > 1) return 1
   if (r < -1) return -1
@@ -180,7 +179,29 @@ function computeCorrelationStats(
     return { pcorr: 0, statistic: 0, pValue: 1, rejected: false, alpha, alternative }
   }
 
+  let hasNonFinite = false
+  let xConst = true
+  let yConst = true
+  const x0 = x[0]
+  const y0 = y[0]
+  for (let i = 0; i < n; i++) {
+    const xi = x[i]
+    const yi = y[i]
+    if (!Number.isFinite(xi) || !Number.isFinite(yi)) {
+      hasNonFinite = true
+      break
+    }
+    if (xi !== x0) xConst = false
+    if (yi !== y0) yConst = false
+  }
+  if (hasNonFinite || xConst || yConst) {
+    return { pcorr: 0, statistic: 0, pValue: 1, rejected: false, alpha, alternative }
+  }
+
   const r = calculatePearsonValue(x, y)
+  if (!Number.isFinite(r)) {
+    return { pcorr: 0, statistic: 0, pValue: 1, rejected: false, alpha, alternative }
+  }
 
   // calculate p-value
   const df = n - 2
@@ -203,14 +224,15 @@ function computeCorrelationStats(
   }
 
   const t = r * Math.sqrt(df / (1 - r * r))
+  const twoSidedP = studentT_twoSidedTail(Math.abs(t), df)
   let pValue
 
   if (alternative === 'two-sided') {
-    pValue = 2 * (1 - studentT_cdf(Math.abs(t), df))
+    pValue = twoSidedP
   } else if (alternative === 'less') {
-    pValue = studentT_cdf(t, df)
+    pValue = t <= 0 ? 0.5 * twoSidedP : 1.0 - 0.5 * twoSidedP
   } else {
-    pValue = 1 - studentT_cdf(t, df)
+    pValue = t >= 0 ? 0.5 * twoSidedP : 1.0 - 0.5 * twoSidedP
   }
 
   return { pcorr: r, statistic: t, pValue, rejected: pValue <= alpha, alpha, alternative }

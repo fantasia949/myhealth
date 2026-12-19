@@ -1,9 +1,13 @@
 import React, { Fragment, useMemo } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon, ClipboardDocumentIcon, CheckIcon } from '@heroicons/react/24/outline'
-import { useAtomValue } from 'jotai'
+import { useAtom, useAtomValue } from 'jotai'
 import { noteValuesAtom, dataMapAtom } from '../../../atom/dataAtom'
-import { correlationAlternativeAtom } from '../../../atom/correlationAtom'
+import {
+  correlationAlphaAtom,
+  correlationAlternativeAtom,
+  correlationMethodAtom,
+} from '../../../atom/correlationAtom'
 import { rankData, calculatePearson, parseFiniteNumber } from '../../../processors/stats'
 import { SupplementCorrelationProps, CorrelationResult } from '../types'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
@@ -16,8 +20,9 @@ const SupplementCorrelation = React.memo(
     const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
     const noteValues = useAtomValue(noteValuesAtom)
     const dataMap = useAtomValue(dataMapAtom)
-    const alpha = 0.05
-    const alternative = useAtomValue(correlationAlternativeAtom)
+    const [alpha, setAlpha] = useAtom(correlationAlphaAtom)
+    const [alternative, setAlternative] = useAtom(correlationAlternativeAtom)
+    const [method, setMethod] = useAtom(correlationMethodAtom)
 
     React.useEffect(() => {
       return () => {
@@ -122,17 +127,14 @@ const SupplementCorrelation = React.memo(
 
         if (!hasLocalVariation) continue
 
-        // Rank continuous variable for Spearman equivalent
-        const rankedBiomarkerValues = rankData(filteredBiomarkerValues)
+        const continuousBiomarkerValues =
+          method === 'pearson' ? filteredBiomarkerValues : rankData(filteredBiomarkerValues)
 
-        // ⚡ Bolt Optimization: Point-biserial correlation is mathematically equivalent to Pearson
-        // correlation on the ranked continuous variable against the unranked binary indicator variable.
-        // This bypasses the ranking overhead for the binary vectors completely.
-        const result = calculatePearson(rankedBiomarkerValues, filteredSuppVector, options)
+        const result = calculatePearson(continuousBiomarkerValues, filteredSuppVector, options)
         const rho = result.pcorr
         const pVal = result.pValue
 
-        if (rho !== undefined && !isNaN(rho) && pVal <= 0.1) {
+        if (rho !== undefined && !isNaN(rho) && pVal <= alpha) {
           results.push({
             name: biomarkerId,
             rho: rho,
@@ -143,7 +145,9 @@ const SupplementCorrelation = React.memo(
       }
 
       return results.sort((a, b) => a.pValue - b.pValue)
-    }, [supplementName, noteValues, dataMap, alpha, alternative])
+    }, [supplementName, noteValues, dataMap, alpha, alternative, method])
+
+    const metricLabel = method === 'pearson' ? 'r' : 'Rho'
 
     const rowElements = React.useMemo(() => {
       const rows = []
@@ -153,11 +157,7 @@ const SupplementCorrelation = React.memo(
           <tr key={item.name} className="hover:bg-gray-800/50 transition-colors">
             <td className="py-3 px-4 text-sm font-medium text-gray-200">{item.name}</td>
             <td className="py-3 px-4 text-sm text-center text-gray-400 font-mono">{item.count}</td>
-            <td
-              className={`py-3 px-4 text-sm text-right font-mono font-bold ${
-                item.pValue <= 0.05 ? 'text-green-500' : 'text-gray-400'
-              }`}
-            >
+            <td className="py-3 px-4 text-sm text-right font-mono font-bold text-green-400">
               {item.pValue.toFixed(4)}
             </td>
             <td className="py-3 px-4 text-sm text-right text-gray-400 font-mono">
@@ -196,47 +196,55 @@ const SupplementCorrelation = React.memo(
                 leaveFrom="translate-x-0"
                 leaveTo="translate-x-full"
               >
-                <Dialog.Panel className="w-full lg:w-1/3 transform overflow-hidden bg-[#222222] text-dark-text shadow-xl transition-all h-screen ml-auto border-l border-gray-700 flex flex-col">
+                <Dialog.Panel className="w-full lg:w-1/3 transform overflow-hidden bg-[#222222] text-dark-text shadow-xl transition-all h-dvh ml-auto border-l border-gray-700 flex flex-col">
                   <div className="p-6 pb-2 border-b border-gray-700 flex justify-between items-center shrink-0">
                     <Dialog.Title className="text-lg font-medium leading-6 truncate pr-2">
                       Correlations: {supplementName}
                     </Dialog.Title>
                     <div className="flex items-center gap-2 shrink-0">
                       {correlations && correlations.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const header = 'Biomarker\tFreq\tP-Value\tRho\n'
-                            const rows = correlations
-                              .map(
-                                (item) =>
-                                  `${item.name}\t${item.count}\t${item.pValue.toFixed(4)}\t${item.rho.toFixed(3)}`,
-                              )
-                              .join('\n')
-                            navigator.clipboard
-                              .writeText(header + rows)
-                              .then(() => {
-                                setCopiedFor(supplementName ?? null)
-                                if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-                                copyTimerRef.current = setTimeout(() => setCopiedFor(null), 2000)
-                              })
-                              .catch((err) => console.error('Failed to copy to clipboard:', err))
-                          }}
-                          className="text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
-                          title={isCopied ? 'Copied to clipboard' : 'Copy to clipboard'}
-                          aria-label={isCopied ? 'Copied to clipboard' : 'Copy to clipboard'}
-                          aria-live="polite"
-                        >
-                          {isCopied ? (
-                            <CheckIcon className="h-5 w-5 text-green-500" aria-hidden="true" />
-                          ) : (
-                            <ClipboardDocumentIcon className="h-5 w-5" aria-hidden="true" />
-                          )}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!navigator.clipboard?.writeText) {
+                                console.error('Clipboard API unavailable')
+                                return
+                              }
+                              const header = `Biomarker\tFreq\tP-Value\t${metricLabel}\n`
+                              const rows = correlations
+                                .map(
+                                  (item) =>
+                                    `${item.name}\t${item.count}\t${item.pValue.toFixed(4)}\t${item.rho.toFixed(3)}`,
+                                )
+                                .join('\n')
+                              navigator.clipboard
+                                .writeText(header + rows)
+                                .then(() => {
+                                  setCopiedFor(supplementName ?? null)
+                                  if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                                  copyTimerRef.current = setTimeout(() => setCopiedFor(null), 2000)
+                                })
+                                .catch((err) => console.error('Failed to copy to clipboard:', err))
+                            }}
+                            className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
+                            title={isCopied ? 'Copied to clipboard' : 'Copy to clipboard'}
+                            aria-label="Copy correlations to clipboard"
+                          >
+                            {isCopied ? (
+                              <CheckIcon className="h-5 w-5 text-green-500" aria-hidden="true" />
+                            ) : (
+                              <ClipboardDocumentIcon className="h-5 w-5" aria-hidden="true" />
+                            )}
+                          </button>
+                          <span className="sr-only" aria-live="polite">
+                            {isCopied ? 'Correlations copied to clipboard' : ''}
+                          </span>
+                        </>
                       )}
                       <button
                         type="button"
-                        className="rounded-md text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-md text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         onClick={onClose}
                         title="Close dialog"
                         aria-label="Close dialog"
@@ -247,13 +255,63 @@ const SupplementCorrelation = React.memo(
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-6 relative">
+                    <div className="mb-4 p-3 border border-gray-700 rounded bg-dark-bg/50 grid grid-cols-3 gap-2">
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="supp-bio-method" className="text-[11px] text-gray-400">
+                          Method
+                        </label>
+                        <select
+                          id="supp-bio-method"
+                          value={method}
+                          onChange={(e) => setMethod(e.target.value as 'spearman' | 'pearson')}
+                          className="px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                        >
+                          <option value="spearman">Spearman</option>
+                          <option value="pearson">Pearson</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="supp-bio-alpha" className="text-[11px] text-gray-400">
+                          Alpha
+                        </label>
+                        <select
+                          id="supp-bio-alpha"
+                          value={alpha}
+                          onChange={(e) => setAlpha(Number(e.target.value))}
+                          className="px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                        >
+                          <option value={0.1}>0.1</option>
+                          <option value={0.05}>0.05</option>
+                          <option value={0.01}>0.01</option>
+                          <option value={0.005}>0.005</option>
+                          <option value={0.001}>0.001</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="supp-bio-alt" className="text-[11px] text-gray-400">
+                          Hypothesis
+                        </label>
+                        <select
+                          id="supp-bio-alt"
+                          value={alternative}
+                          onChange={(e) =>
+                            setAlternative(e.target.value as 'two-sided' | 'less' | 'greater')
+                          }
+                          className="px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                        >
+                          <option value="two-sided">Two-sided</option>
+                          <option value="less">Less</option>
+                          <option value="greater">Greater</option>
+                        </select>
+                      </div>
+                    </div>
                     {correlations.length === 0 ? (
                       <div
                         className="flex items-center justify-center h-64 text-gray-400"
                         role="status"
                         aria-live="polite"
                       >
-                        No significant correlations found for this supplement.
+                        No significant correlations found (p &le; {alpha}).
                       </div>
                     ) : (
                       <div className="flex flex-col gap-8">
@@ -262,6 +320,7 @@ const SupplementCorrelation = React.memo(
                             <SupplementCorrelationGraph
                               supplementName={supplementName}
                               correlations={correlations}
+                              method={method}
                             />
                           )}
                         </div>
@@ -291,7 +350,7 @@ const SupplementCorrelation = React.memo(
                                   scope="col"
                                   className="py-3 px-4 text-right text-xs font-medium text-gray-400 uppercase tracking-wider"
                                 >
-                                  Rho
+                                  {metricLabel}
                                 </th>
                               </tr>
                             </thead>

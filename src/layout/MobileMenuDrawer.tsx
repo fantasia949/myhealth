@@ -1,4 +1,4 @@
-import React, { Fragment, useMemo, useState } from 'react'
+import React, { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import cn from 'classnames'
 import { Dialog, Transition } from '@headlessui/react'
 import { useAtomValue } from 'jotai'
@@ -15,6 +15,20 @@ import {
 } from '@heroicons/react/24/outline'
 import { noteValuesAtom } from '../atom/dataAtom'
 import type { NoteRecord } from '../types/notes'
+
+const subscribeLgMediaQuery = (callback: () => void) => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {}
+  }
+  const mq = window.matchMedia('(min-width: 1024px)')
+  mq.addEventListener('change', callback)
+  return () => mq.removeEventListener('change', callback)
+}
+
+const getLgMatches = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 1024px)').matches
+    : false
 
 interface MobileMenuDrawerProps {
   show: boolean
@@ -91,13 +105,50 @@ export default function MobileMenuDrawer({
     return Array.from(supps).sort()
   }, [noteValues])
 
+  const isDesktop = useSyncExternalStore(subscribeLgMediaQuery, getLgMatches, () => false)
+  const effectiveShow = show && !isDesktop
+
+  const pendingActionRef = React.useRef<(() => void) | null>(null)
+
   const handleCloseDrawer = () => {
+    pendingActionRef.current = null
     setShowSupplements(false)
     onClose()
   }
 
+  const runAfterDrawerClose = (action: () => void) => {
+    pendingActionRef.current = action
+    setShowSupplements(false)
+    onClose()
+  }
+
+  useEffect(() => {
+    if (!show || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mediaQuery = window.matchMedia('(min-width: 1024px)')
+    const handleChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        pendingActionRef.current = null
+        onClose()
+      }
+    }
+    mediaQuery.addEventListener('change', handleChange)
+    return () => mediaQuery.removeEventListener('change', handleChange)
+  }, [show, onClose])
+
   return (
-    <Transition.Root show={show} as={Fragment} afterLeave={() => setShowSupplements(false)}>
+    <Transition.Root
+      show={effectiveShow}
+      as={Fragment}
+      beforeEnter={() => {
+        pendingActionRef.current = null
+      }}
+      afterLeave={() => {
+        setShowSupplements(false)
+        const pendingAction = pendingActionRef.current
+        pendingActionRef.current = null
+        pendingAction?.()
+      }}
+    >
       <Dialog as="div" className="relative z-50 lg:hidden" onClose={handleCloseDrawer}>
         <Transition.Child
           as={Fragment}
@@ -128,12 +179,12 @@ export default function MobileMenuDrawer({
                     <div className="px-6 py-6 border-b border-gray-800">
                       <div className="flex items-center justify-between">
                         <Dialog.Title className="text-lg font-bold text-white flex items-center gap-2">
-                          <BeakerIcon className="h-5 w-5 text-accent" />
+                          <BeakerIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                           MyHealth
                         </Dialog.Title>
                         <button
                           type="button"
-                          className="rounded-md text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-md text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           onClick={handleCloseDrawer}
                           aria-label="Close menu"
                           title="Close menu"
@@ -144,7 +195,7 @@ export default function MobileMenuDrawer({
 
                       <div className="mt-6">
                         <div className="relative">
-                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
+                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                             <MagnifyingGlassIcon className="h-4 w-4" aria-hidden="true" />
                           </div>
                           <input
@@ -153,7 +204,7 @@ export default function MobileMenuDrawer({
                             value={filterText}
                             onChange={onTextChange}
                             placeholder="Search biomarkers..."
-                            className="block w-full bg-gray-900 border border-gray-700 rounded-lg py-2 pl-9 pr-3 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                            className="block w-full bg-gray-900 border border-gray-700 rounded-lg py-2 pl-9 pr-3 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
                           />
                         </div>
                       </div>
@@ -162,7 +213,7 @@ export default function MobileMenuDrawer({
                     <div className="flex-1 px-6 py-8 space-y-10">
                       {/* Filters Section */}
                       <section>
-                        <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4">
+                        <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-4">
                           Categories
                         </h3>
                         <div className="flex flex-wrap gap-2">
@@ -178,7 +229,7 @@ export default function MobileMenuDrawer({
                               'px-4 py-2 rounded-lg text-sm font-medium transition-all',
                               isFilterTagNull
                                 ? 'bg-accent text-white shadow-lg shadow-accent/20'
-                                : 'bg-gray-900 text-gray-400 border border-gray-800 hover:bg-gray-800',
+                                : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
                             )}
                           >
                             All
@@ -189,33 +240,30 @@ export default function MobileMenuDrawer({
 
                       {/* Analyze Section */}
                       <section>
-                        <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4">
+                        <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-4">
                           Analyze
                         </h3>
                         <div className="grid grid-cols-1 gap-3">
                           <button
-                            onClick={() => {
-                              onVisualize()
-                              handleCloseDrawer()
-                            }}
+                            type="button"
+                            onClick={() => runAfterDrawerClose(onVisualize)}
                             disabled={selectedCount === 0}
                             className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
                           >
-                            <ChartBarIcon className="h-5 w-5 text-accent" />
+                            <ChartBarIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                             Visualize Selection ({selectedCount})
                           </button>
                           <button
-                            onClick={() => {
-                              onPValue()
-                              handleCloseDrawer()
-                            }}
+                            type="button"
+                            onClick={() => runAfterDrawerClose(onPValue)}
                             disabled={selectedCount !== 2}
                             className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
                           >
-                            <BeakerIcon className="h-5 w-5 text-accent" />
+                            <BeakerIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                             Calculate P-Value
                           </button>
                           <button
+                            type="button"
                             onClick={() => {
                               onToggleMatrixView()
                               handleCloseDrawer()
@@ -223,21 +271,22 @@ export default function MobileMenuDrawer({
                             disabled={filterTag == null}
                             aria-pressed={isMatrixViewOpen}
                             className={cn(
-                              'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
+                              'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed',
                               isMatrixViewOpen
-                                ? 'text-accent border-accent/30 bg-accent/5'
+                                ? 'text-blue-400 border-blue-400/30 bg-blue-500/10'
                                 : 'text-gray-300',
                             )}
                           >
                             <div
                               className={cn(
                                 'h-2 w-2 rounded-full',
-                                isMatrixViewOpen ? 'bg-accent' : 'bg-gray-700',
+                                isMatrixViewOpen ? 'bg-blue-400' : 'bg-gray-700',
                               )}
                             />
                             Correlation Matrix
                           </button>
                           <button
+                            type="button"
                             onClick={() => {
                               onToggleNetworkView()
                               handleCloseDrawer()
@@ -246,20 +295,21 @@ export default function MobileMenuDrawer({
                             className={cn(
                               'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
                               isNetworkViewOpen
-                                ? 'text-accent border-accent/30 bg-accent/5'
+                                ? 'text-blue-400 border-blue-400/30 bg-blue-500/10'
                                 : 'text-gray-300',
                             )}
                           >
                             <div
                               className={cn(
                                 'h-2 w-2 rounded-full',
-                                isNetworkViewOpen ? 'bg-accent' : 'bg-gray-700',
+                                isNetworkViewOpen ? 'bg-blue-400' : 'bg-gray-700',
                               )}
                             />
                             Chord Diagram
                           </button>
                           {onToggleEvolutionView && (
                             <button
+                              type="button"
                               onClick={() => {
                                 onToggleEvolutionView()
                                 handleCloseDrawer()
@@ -268,14 +318,14 @@ export default function MobileMenuDrawer({
                               className={cn(
                                 'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
                                 isEvolutionViewOpen
-                                  ? 'text-accent border-accent/30 bg-accent/5'
+                                  ? 'text-blue-400 border-blue-400/30 bg-blue-500/10'
                                   : 'text-gray-300',
                               )}
                             >
                               <div
                                 className={cn(
                                   'h-2 w-2 rounded-full',
-                                  isEvolutionViewOpen ? 'bg-accent' : 'bg-gray-700',
+                                  isEvolutionViewOpen ? 'bg-blue-400' : 'bg-gray-700',
                                 )}
                               />
                               Evolution Matrix
@@ -283,13 +333,14 @@ export default function MobileMenuDrawer({
                           )}
                           {onOpenClustering && (
                             <button
-                              onClick={() => {
-                                onOpenClustering()
-                                handleCloseDrawer()
-                              }}
+                              type="button"
+                              onClick={() => runAfterDrawerClose(onOpenClustering)}
                               className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300"
                             >
-                              <SparklesIcon className="h-5 w-5 text-purple-400" />
+                              <SparklesIcon
+                                className="h-5 w-5 text-purple-400"
+                                aria-hidden="true"
+                              />
                               Detect Phases
                             </button>
                           )}
@@ -300,20 +351,21 @@ export default function MobileMenuDrawer({
                             className="flex items-center justify-between px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
                           >
                             <span className="flex items-center gap-3">
-                              <BeakerIcon className="h-5 w-5 text-accent" />
+                              <BeakerIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                               Correlate supplement...
                             </span>
                             <ArrowLeftIcon
                               className={cn(
-                                'h-4 w-4 text-gray-500 transition-transform',
+                                'h-4 w-4 text-gray-400 transition-transform',
                                 showSupplements ? '-rotate-90' : 'rotate-180',
                               )}
+                              aria-hidden="true"
                             />
                           </button>
                           {showSupplements && (
                             <div className="max-h-48 overflow-y-auto no-scrollbar rounded-xl border border-gray-800 bg-gray-900/70 p-2 space-y-1">
                               {uniqueSupplements.length === 0 ? (
-                                <div className="px-3 py-2 text-xs text-gray-500 italic">
+                                <div className="px-3 py-2 text-xs text-gray-400 italic">
                                   No supplements recorded.
                                 </div>
                               ) : (
@@ -321,10 +373,9 @@ export default function MobileMenuDrawer({
                                   <button
                                     key={supp}
                                     type="button"
-                                    onClick={() => {
-                                      onSupplementCorrelation(supp)
-                                      handleCloseDrawer()
-                                    }}
+                                    onClick={() =>
+                                      runAfterDrawerClose(() => onSupplementCorrelation(supp))
+                                    }
                                     className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
                                   >
                                     {supp}
@@ -334,25 +385,24 @@ export default function MobileMenuDrawer({
                             </div>
                           )}
                           <button
-                            onClick={() => {
-                              onAskAI()
-                              handleCloseDrawer()
-                            }}
+                            type="button"
+                            onClick={() => runAfterDrawerClose(onAskAI)}
                             disabled={isAsking || selectedCount === 0}
                             className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50"
                           >
-                            <SparklesIcon className="h-5 w-5" />
+                            <SparklesIcon className="h-5 w-5" aria-hidden="true" />
                             {isAsking ? 'Asking AI...' : 'Ask AI'}
                           </button>
 
                           <button
-                            onClick={() => {
-                              onOpenNoteEditor()
-                              handleCloseDrawer()
-                            }}
+                            type="button"
+                            onClick={() => runAfterDrawerClose(onOpenNoteEditor)}
                             className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
                           >
-                            <DocumentTextIcon className="h-5 w-5 text-accent" />
+                            <DocumentTextIcon
+                              className="h-5 w-5 text-blue-400"
+                              aria-hidden="true"
+                            />
                             Quick Notes
                           </button>
                         </div>
@@ -360,13 +410,13 @@ export default function MobileMenuDrawer({
 
                       {/* View Section */}
                       <section>
-                        <h3 className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4">
+                        <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-4">
                           View Settings
                         </h3>
                         <div className="space-y-4">
                           <div className="flex items-center justify-between p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                            <div className="flex items-center gap-3 text-gray-400">
-                              <CalendarIcon className="h-5 w-5" />
+                            <div className="flex items-center gap-3 text-gray-300">
+                              <CalendarIcon className="h-5 w-5" aria-hidden="true" />
                               <span className="text-sm font-medium">Record range</span>
                             </div>
                             <select
@@ -393,8 +443,8 @@ export default function MobileMenuDrawer({
                             </select>
                           </div>
                           <div className="flex items-center justify-between p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                            <div className="flex items-center gap-3 text-gray-400">
-                              <ChartBarIcon className="h-5 w-5" />
+                            <div className="flex items-center gap-3 text-gray-300">
+                              <ChartBarIcon className="h-5 w-5" aria-hidden="true" />
                               <span className="text-sm font-medium">Average mode</span>
                             </div>
                             <select
@@ -421,13 +471,11 @@ export default function MobileMenuDrawer({
                             </select>
                           </div>
                           <button
-                            onClick={() => {
-                              onOpenHistory()
-                              onClose()
-                            }}
-                            className="flex items-center gap-3 w-full p-4 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-400 hover:text-white"
+                            type="button"
+                            onClick={() => runAfterDrawerClose(onOpenHistory)}
+                            className="flex items-center gap-3 w-full p-4 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:text-white"
                           >
-                            <ClockIcon className="h-5 w-5" />
+                            <ClockIcon className="h-5 w-5" aria-hidden="true" />
                             View History
                           </button>
                         </div>

@@ -1,6 +1,5 @@
 import { memo, useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
-import type { EChartsReactProps } from 'echarts-for-react'
 import type { EChartsOption } from 'echarts'
 import { BioMarker } from '../../types/biomarker'
 import { CHART_PALETTE } from '../../config/chartPalette'
@@ -13,7 +12,7 @@ interface RadarChartProps {
 }
 
 export default memo(({ data, tag }: RadarChartProps) => {
-  const options: EChartsOption & Pick<EChartsReactProps, 'style' | 'theme'> = useMemo(() => {
+  const options = useMemo<{ insufficientCount: number; chartOption?: EChartsOption }>(() => {
     const indicators: {
       name: string
       max: number
@@ -93,84 +92,112 @@ export default memo(({ data, tag }: RadarChartProps) => {
       }
     }
 
-    if (indicators.length === 0) {
-      return {} // Handle empty state gracefully if needed
+    if (indicators.length < 3) {
+      return { insufficientCount: indicators.length }
     }
 
     return {
-      style: { height: 400, width: '100%', maxWidth: 600, margin: '0 auto' },
-      backgroundColor: 'transparent',
-      tooltip: {
-        backgroundColor: '#111111',
-        borderColor: '#3a3a3a80',
-        textStyle: {
-          color: '#f0f0f0',
-        },
-        formatter: (params: any) => {
-          const paramValues = Array.isArray(params?.value) ? params.value : null
-          if (!paramValues) return ''
-          let html = `<strong>${escapeHtml(tag)} Analysis</strong><br/>`
-          // Optimization: Replace Array.forEach with a traditional for-loop to eliminate
-          // closure creation during tooltip rendering in ECharts.
-          for (let idx = 0; idx < indicators.length; idx++) {
-            const indicator = indicators[idx]
-            const val = escapeHtml(paramValues[idx] ?? indicator._actualValue)
-            const color = indicator._isNotOptimal ? CHART_PALETTE[0] : CHART_PALETTE[2]
-            html += `<span style="color:${color}">${escapeHtml(indicator.name)}</span>: ${val} ${escapeHtml(indicator._unit)} <span style="color:#888;font-size:12px;">(Range: ${escapeHtml(indicator._range)})</span><br/>`
-          }
-          return html
-        },
-      },
-      radar: {
-        indicator: indicators,
-        splitArea: {
-          areaStyle: {
-            color: ['rgba(250,250,250,0.05)', 'rgba(200,200,200,0.02)'],
+      insufficientCount: 0,
+      chartOption: {
+        backgroundColor: 'transparent',
+        tooltip: {
+          confine: true,
+          backgroundColor: '#111111',
+          borderColor: '#3a3a3a80',
+          textStyle: {
+            color: '#f0f0f0',
+          },
+          formatter: (params: any) => {
+            const paramValues = Array.isArray(params?.value) ? params.value : null
+            if (!paramValues) return ''
+            let html = `<strong>${escapeHtml(tag)} Analysis</strong><br/>`
+            // Optimization: Replace Array.forEach with a traditional for-loop to eliminate
+            // closure creation during tooltip rendering in ECharts.
+            for (let idx = 0; idx < indicators.length; idx++) {
+              const indicator = indicators[idx]
+              const val = escapeHtml(paramValues[idx] ?? indicator._actualValue)
+              const color = indicator._isNotOptimal ? '#f87171' : CHART_PALETTE[2]
+              html += `<span style="color:${color}">${escapeHtml(indicator.name)}</span>: ${val} ${escapeHtml(indicator._unit)} <span style="color:#888;font-size:12px;">(Range: ${escapeHtml(indicator._range)})</span><br/>`
+            }
+            return html
           },
         },
-        axisLine: {
-          lineStyle: {
-            color: 'rgba(255, 255, 255, 0.2)',
+        radar: {
+          radius: '56%',
+          axisName: {
+            width: 85,
+            overflow: 'truncate',
           },
-        },
-        splitLine: {
-          lineStyle: {
-            color: 'rgba(255, 255, 255, 0.2)',
-          },
-        },
-      },
-      series: [
-        {
-          name: `${tag} Latest Values`,
-          type: 'radar',
-          data: [
-            {
-              value: values,
-              name: 'Latest Test',
-              areaStyle: {
-                color: CHART_PALETTE[7] + '66',
-              },
-              lineStyle: {
-                color: CHART_PALETTE[7],
-                width: 2,
-              },
-              itemStyle: {
-                color: CHART_PALETTE[7],
-              },
+          indicator: indicators,
+          splitArea: {
+            areaStyle: {
+              color: ['rgba(250,250,250,0.05)', 'rgba(200,200,200,0.02)'],
             },
-          ],
+          },
+          axisLine: {
+            lineStyle: {
+              color: 'rgba(255, 255, 255, 0.2)',
+            },
+          },
+          splitLine: {
+            lineStyle: {
+              color: 'rgba(255, 255, 255, 0.2)',
+            },
+          },
         },
-      ],
+        series: [
+          {
+            name: `${tag} Latest Values`,
+            type: 'radar',
+            data: [
+              {
+                value: values,
+                name: 'Latest Test',
+                areaStyle: {
+                  color: CHART_PALETTE[7] + '66',
+                },
+                lineStyle: {
+                  color: CHART_PALETTE[7],
+                  width: 2,
+                },
+                itemStyle: {
+                  color: CHART_PALETTE[7],
+                },
+              },
+            ],
+          },
+        ],
+      },
     }
   }, [data, tag])
 
-  if (!options.radar) {
+  if (!options.chartOption) {
+    if (options.insufficientCount > 0) {
+      return (
+        <div
+          className="w-full my-4 py-8 px-4 text-center text-sm text-gray-400 italic border border-dashed border-[#3a3a3a80] rounded-lg"
+          role="status"
+          aria-live="polite"
+        >
+          At least 3 ranged biomarkers with latest values are required to render the radar profile.
+        </div>
+      )
+    }
     return null
   }
 
   return (
-    <div className="w-full flex justify-center my-4">
-      <ReactECharts option={options} style={options.style} notMerge={true} theme="dark" />
+    <div
+      className="w-full flex justify-center my-4"
+      role="img"
+      aria-label={`${tag} biomarker radar profile`}
+    >
+      <ReactECharts
+        option={options.chartOption}
+        style={{ height: 400, width: '100%', maxWidth: 600, margin: '0 auto' }}
+        notMerge={true}
+        theme="dark"
+      />
     </div>
   )
 })
