@@ -10,10 +10,13 @@ import {
   aiKeyAtom,
   aiModelAtom,
   gistTokenAtom,
+  showRecordsAtom,
+  showOrigColumnsAtom,
 } from './atom/dataAtom'
 import { BioMarker } from './types/biomarker'
 import { PasswordInput } from './components/ui/PasswordInput'
 import { Spinner } from './components/ui/Spinner'
+import { ErrorBoundary } from './components/ui/ErrorBoundary'
 
 const DarkVeil = React.lazy(() => import('./components/ui/DarkVeil'))
 const PValue = React.lazy(() => import('./features/analysis/PValue'))
@@ -56,8 +59,8 @@ export default function App() {
   const [aiKey, setAiKey] = useAtom(aiKeyAtom)
   const [aiModel, setAiModel] = useAtom(aiModelAtom)
   const [gistToken, setGistToken] = useAtom(gistTokenAtom)
-  const [showOrigColumns, setShowOrigColumns] = React.useState<boolean>(false)
-  const [showRecords, setShowRecords] = React.useState<number>(5)
+  const [showOrigColumns, setShowOrigColumns] = useAtom(showOrigColumnsAtom)
+  const [showRecords, setShowRecords] = useAtom(showRecordsAtom)
   const chartKeys = React.useMemo(
     () => (isChartOpen && selected.length > 0 ? selected : null),
     [isChartOpen, selected],
@@ -93,12 +96,12 @@ export default function App() {
 
   const onOriginValueToggle = React.useCallback(
     (checked: boolean) => setShowOrigColumns(checked),
-    [],
+    [setShowOrigColumns],
   )
 
   const onShowRecordsChange = React.useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => setShowRecords(+e.target.value),
-    [],
+    [setShowRecords],
   )
 
   const onAiKeyChange = React.useCallback(
@@ -133,7 +136,7 @@ export default function App() {
         setFilterText('')
       })
     },
-    [setFilterTag, setFilterText],
+    [setFilterTag, setFilterText, setShowOrigColumns],
   )
 
   const onSelect = React.useCallback((name: string) => {
@@ -181,6 +184,7 @@ export default function App() {
   }, [selected.length, activeAnalysisView])
 
   const onPValue = React.useCallback(() => {
+    if (selected.length !== 2) return
     // ⚡ Bolt Optimization: Replace heavy Set, Map, and intermediate array allocations (.filter, .map)
     // with a direct O(K*N) lookup loop. Since selected.length is strictly bounded (typically 2),
     // nested loops are significantly faster in V8 than object allocation and garbage collection overhead.
@@ -253,6 +257,30 @@ export default function App() {
     })
   }, [setFilterTag, setFilterText])
 
+  const onClearSearch = React.useCallback(() => {
+    setSearchText('')
+    React.startTransition(() => {
+      setFilterText('')
+    })
+  }, [setFilterText])
+
+  const onOpenClustering = React.useCallback(() => {
+    setHasClusteringMounted(true)
+    setIsClusteringOpen(true)
+  }, [])
+  const onToggleMatrixView = React.useCallback(
+    () => setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : 'matrix')),
+    [],
+  )
+  const onToggleNetworkView = React.useCallback(
+    () => setActiveAnalysisView((prev) => (prev === 'network' ? 'none' : 'network')),
+    [],
+  )
+  const onToggleEvolutionView = React.useCallback(
+    () => setActiveAnalysisView((prev) => (prev === 'evolution' ? 'none' : 'evolution')),
+    [],
+  )
+
   // Optimization: Memoize props passed to components to prevent unnecessary re-renders.
   // navProps changes on every keystroke (due to searchText), so Nav will re-render, which is correct.
   const navProps = React.useMemo(
@@ -264,24 +292,21 @@ export default function App() {
       filterTag,
       showRecords,
       onShowRecordsChange,
+      showOrigColumns,
+      onOriginValueToggle,
       onTextChange,
+      onClearSearch,
       onFilterByTag,
       onVisualize,
       onPValue,
       onSupplementCorrelation,
-      onOpenClustering: () => {
-        setHasClusteringMounted(true)
-        setIsClusteringOpen(true)
-      },
+      onOpenClustering,
       isMatrixViewOpen,
-      onToggleMatrixView: () =>
-        setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : 'matrix')),
+      onToggleMatrixView,
       isNetworkViewOpen,
-      onToggleNetworkView: () =>
-        setActiveAnalysisView((prev) => (prev === 'network' ? 'none' : 'network')),
+      onToggleNetworkView,
       isEvolutionViewOpen,
-      onToggleEvolutionView: () =>
-        setActiveAnalysisView((prev) => (prev === 'evolution' ? 'none' : 'evolution')),
+      onToggleEvolutionView,
     }),
     [
       selected,
@@ -291,15 +316,21 @@ export default function App() {
       filterTag,
       showRecords,
       onShowRecordsChange,
+      showOrigColumns,
+      onOriginValueToggle,
       onTextChange,
+      onClearSearch,
       onFilterByTag,
       onVisualize,
       onPValue,
       onSupplementCorrelation,
-      setIsClusteringOpen,
+      onOpenClustering,
       isMatrixViewOpen,
+      onToggleMatrixView,
       isNetworkViewOpen,
+      onToggleNetworkView,
       isEvolutionViewOpen,
+      onToggleEvolutionView,
     ],
   )
 
@@ -351,6 +382,7 @@ export default function App() {
   const onPValueClose = React.useCallback(() => setSourceTarget(null), [])
   const onCorrelationClose = React.useCallback(() => setCorrelationKey(null), [])
   const onSupplementCorrelationClose = React.useCallback(() => setCorrelationSupplement(null), [])
+  const onClusteringClose = React.useCallback(() => setIsClusteringOpen(false), [])
 
   const renderContent = () => {
     if (isMatrixViewOpen) {
@@ -390,61 +422,67 @@ export default function App() {
     <>
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-blue-600 focus:text-white focus:rounded focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 focus:ring-offset-dark-bg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-blue-600 focus:text-white focus:rounded focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 focus:ring-offset-dark-bg"
       >
         Skip to content
       </a>
-      <React.Suspense fallback={null}>
-        <div className="fixed inset-0 -z-10">
-          <DarkVeil />
-        </div>
-      </React.Suspense>
-      <Nav {...navProps} />
-      <React.Suspense
-        fallback={
-          <div
-            className="fixed bottom-4 right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 animate-pulse"
-            aria-busy="true"
-            role="status"
-            aria-live="polite"
-          >
-            <Spinner />
-            <span className="text-sm font-medium">Loading module...</span>
+      <ErrorBoundary>
+        <React.Suspense fallback={null}>
+          <div className="fixed inset-0 -z-10">
+            <DarkVeil resolutionScale={0.5} />
           </div>
-        }
-      >
-        {hasPValueMounted && (
-          <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
-        )}
-        {hasCorrelationMounted && (
-          <Correlation target={correlationKey} onClose={onCorrelationClose} />
-        )}
-        {hasSupplementCorrelationMounted && (
-          <SupplementCorrelation
-            supplementName={correlationSupplement}
-            onClose={onSupplementCorrelationClose}
-          />
-        )}
-        {hasClusteringMounted && (
-          <SystemClustering isOpen={isClusteringOpen} onClose={() => setIsClusteringOpen(false)} />
-        )}
-      </React.Suspense>
-      <main id="main-content" tabIndex={-1}>
+        </React.Suspense>
+      </ErrorBoundary>
+      <Nav {...navProps} />
+      <ErrorBoundary>
         <React.Suspense
           fallback={
             <div
-              className="flex flex-col items-center justify-center p-12 gap-3 text-gray-400"
+              className="fixed bottom-4 right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse"
               aria-busy="true"
               role="status"
               aria-live="polite"
             >
               <Spinner />
-              <span>Loading chart...</span>
+              <span className="text-sm font-medium">Loading module...</span>
             </div>
           }
         >
-          {renderContent()}
+          {hasPValueMounted && (
+            <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
+          )}
+          {hasCorrelationMounted && (
+            <Correlation target={correlationKey} onClose={onCorrelationClose} />
+          )}
+          {hasSupplementCorrelationMounted && (
+            <SupplementCorrelation
+              supplementName={correlationSupplement}
+              onClose={onSupplementCorrelationClose}
+            />
+          )}
+          {hasClusteringMounted && (
+            <SystemClustering isOpen={isClusteringOpen} onClose={onClusteringClose} />
+          )}
         </React.Suspense>
+      </ErrorBoundary>
+      <main id="main-content" tabIndex={-1}>
+        <ErrorBoundary>
+          <React.Suspense
+            fallback={
+              <div
+                className="flex flex-col items-center justify-center p-12 gap-3 text-gray-400"
+                aria-busy="true"
+                role="status"
+                aria-live="polite"
+              >
+                <Spinner />
+                <span>Loading chart...</span>
+              </div>
+            }
+          >
+            {renderContent()}
+          </React.Suspense>
+        </ErrorBoundary>
         {!(isNetworkViewOpen || isMatrixViewOpen || isEvolutionViewOpen) && (
           <Table {...tableProps} />
         )}
@@ -476,6 +514,7 @@ export default function App() {
               autoComplete="off"
               show={showAiKey}
               setShow={setShowAiKey}
+              toggleLabel="Gemini API key"
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -491,6 +530,7 @@ export default function App() {
               autoComplete="off"
               show={showGistToken}
               setShow={setShowGistToken}
+              toggleLabel="Gist token"
             />
           </div>
         </div>

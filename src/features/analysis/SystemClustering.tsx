@@ -1,42 +1,41 @@
-import { Fragment, memo, useMemo, useState } from 'react'
+import { Fragment, memo, useMemo, useState, type CSSProperties } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
-import ReactECharts from 'echarts-for-react'
-import * as echarts from 'echarts'
 import type { EChartsOption } from 'echarts'
-import type { EChartsReactProps } from 'echarts-for-react'
-import * as ecStat from 'echarts-stat'
 import { useAtomValue } from 'jotai'
-import { noteValuesAtom, nonInferredDataAtom } from '../../atom/dataAtom'
+import { notesAtom, nonInferredDataAtom } from '../../atom/dataAtom'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../config/echarts'
+import { formattedLabels, labels } from '../../data'
 import { parseFiniteNumber } from '../../processors/stats'
 import type { NoteRecord } from '../../types/notes'
 import { escapeHtml } from '../../utils/escapeHtml'
+import { stripTagPrefix } from '../../utils/format'
+import EChart from '../../components/charts/EChart'
+import { deterministicKMeans } from './kMeans'
 
 interface SystemClusteringProps {
   isOpen: boolean
   onClose: () => void
 }
 
-echarts.registerTransform(
-  (ecStat as any).transform?.clustering ||
-    (ecStat as any).default?.transform?.clustering ||
-    (ecStat as any).clustering,
-)
+const MAX_TOOLTIP_SUPPS = 12
 
-const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style'> = {
-  style: { height: 600, width: '100%' },
+const echartsOptions: EChartsOption & { style: CSSProperties } = {
+  style: { height: '100%', width: '100%' },
   backgroundColor: 'transparent',
   color: CHART_PALETTE,
+  toolbox: SAVE_AS_IMAGE_TOOLBOX,
   tooltip: {
     position: 'top',
     confine: true,
-    backgroundColor: '#111111',
-    borderColor: '#3a3a3a80',
-    textStyle: { color: '#f0f0f0' },
-    formatter: (params: any) => {
-      if (params.seriesType === 'scatter') {
-        const [xVal, yVal, suppsVal, dateVal] = params.value
+    extraCssText: 'white-space: normal; max-width: 320px; word-break: break-word;',
+    ...DARK_TOOLTIP_STYLE,
+    formatter: (params: unknown) => {
+      const p = params as { seriesType?: string; value?: unknown; name?: string }
+      if (p?.seriesType === 'scatter') {
+        if (!Array.isArray(p.value)) return ''
+        const [xVal, yVal, suppsVal, dateVal] = p.value
 
         const val1 = typeof xVal === 'number' && Number.isFinite(xVal) ? `${xVal.toFixed(0)}%` : '-'
         const val2 = typeof yVal === 'number' && Number.isFinite(yVal) ? `${yVal.toFixed(0)}%` : '-'
@@ -46,11 +45,11 @@ const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style'> = {
 
         return `<strong>${date}</strong><br/>Supplements: <strong>${supps}</strong><br/>X Optimality: ${val1}<br/>Y Optimality: ${val2}`
       }
-      return escapeHtml(params.name || '')
+      return escapeHtml(p?.name || '')
     },
   },
   grid: {
-    top: 30,
+    top: 32,
     left: 60,
     right: 30,
     bottom: 90,
@@ -67,6 +66,9 @@ const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style'> = {
   yAxis: {
     type: 'value',
     name: 'Component 2',
+    nameLocation: 'middle',
+    nameRotate: 90,
+    nameGap: 45,
     scale: true,
     splitLine: { lineStyle: { color: '#333' } },
   },
@@ -76,7 +78,7 @@ const echartsOptions: EChartsOption & Pick<EChartsReactProps, 'style'> = {
 
 const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
   const data = useAtomValue(nonInferredDataAtom)
-  const noteValues = useAtomValue(noteValuesAtom)
+  const notes = useAtomValue(notesAtom)
 
   const availableTags = useMemo(() => {
     if (!data) return []
@@ -92,8 +94,6 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
         }
       }
     }
-    // ⚡ Bolt Optimization: Replace Array.from(set).sort() with a pre-allocated dense array
-    // and explicitly push elements to optimize memory layout for V8 before calling .sort().
     const arr = new Array(tags.size)
     let idx = 0
     for (const tag of tags) {
@@ -106,18 +106,16 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
   const [yAxisTag, setYAxisTag] = useState<string | null>(null)
 
   const effectiveXAxisTag = useMemo(() => {
-    if (xAxisTag !== null) return xAxisTag
+    if (xAxisTag !== null && availableTags.includes(xAxisTag)) return xAxisTag
     if (availableTags.length === 0) return ''
-    // ⚡ Bolt Optimization: Replace O(N) Array.find() with O(N) classic for-loop to avoid closure allocation
     for (let i = 0; i < availableTags.length; i++) {
       if (availableTags[i].includes('2-Metabolic')) return availableTags[i]
     }
     return availableTags[0] || ''
   }, [xAxisTag, availableTags])
   const effectiveYAxisTag = useMemo(() => {
-    if (yAxisTag !== null) return yAxisTag
+    if (yAxisTag !== null && availableTags.includes(yAxisTag)) return yAxisTag
     if (availableTags.length === 0) return ''
-    // ⚡ Bolt Optimization: Replace O(N) Array.find() with O(N) classic for-loop to avoid closure allocation
     for (let i = 0; i < availableTags.length; i++) {
       if (availableTags[i].includes('3-Liver') || availableTags[i].includes('4-Lipid'))
         return availableTags[i]
@@ -126,16 +124,14 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
   }, [yAxisTag, availableTags])
 
   const options = useMemo(() => {
-    if (!data || data.length === 0 || !noteValues || noteValues.length === 0) return null
+    if (!data || data.length === 0 || !notes) return null
 
-    // 1. Prepare matrix: we need numeric arrays for each valid timepoint
-    // We only use timepoints where we have measurements for most markers
     const numMarkers = data.length
-    const numTimepoints = data[0][1].length
+    const numTimepoints = Math.min(data[0][1].length, labels.length)
 
-    const timepoints = []
+    const timepoints: [number, number, string, string][] = []
+    const coords: [number, number][] = []
 
-    // Only process a subset of markers (Metabolic vs Liver/Lipid) to avoid mixing disparate units
     const m1Indices: number[] = []
     const m2Indices: number[] = []
 
@@ -155,14 +151,11 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       if (hasY) m2Indices.push(m)
     }
 
-    // Fallback: If we don't have enough markers in tags, just use the first half vs second half of ranged markers
     const useTags =
       effectiveXAxisTag !== '' &&
       effectiveYAxisTag !== '' &&
       m1Indices.length > 0 &&
       m2Indices.length > 0
-    // Bolt Optimization: Hoist fallback array calculations outside the inner loop to
-    // eliminate redundant object allocations and garbage collection per timepoint.
     let g1: number[]
     let g2: number[]
     if (useTags) {
@@ -185,44 +178,43 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       let m2Optimal = 0
 
       for (const m of g1) {
+        if (data[m][3]?.inferredIndices?.[t]) continue
         const num = parseFiniteNumber(data[m][1][t])
         if (Number.isNaN(num)) continue
 
         m1Valid++
-        // optimality[t] stores isNotOptimal (true when out of range)
         if (data[m][3]?.optimality?.[t] !== true) {
           m1Optimal++
         }
       }
 
       for (const m of g2) {
+        if (data[m][3]?.inferredIndices?.[t]) continue
         const num = parseFiniteNumber(data[m][1][t])
         if (Number.isNaN(num)) continue
 
         m2Valid++
-        // optimality[t] stores isNotOptimal (true when out of range)
         if (data[m][3]?.optimality?.[t] !== true) {
           m2Optimal++
         }
       }
 
-      // We need at least one valid reading in both groups to place a point on a 2D scatter
       if (m1Valid > 0 && m2Valid > 0) {
         const m1Score = (m1Optimal / m1Valid) * 100
         const m2Score = (m2Optimal / m2Valid) * 100
 
-        // Ensure we properly map notes depending on the type
-        const rawNote: NoteRecord | undefined = noteValues[t]
-
+        const rawNote: NoteRecord | undefined = notes[labels[t]]
         let supps = 'None'
         if (rawNote?.supps?.length) {
-          supps = rawNote.supps.join(', ')
+          supps =
+            rawNote.supps.length > MAX_TOOLTIP_SUPPS
+              ? `${rawNote.supps.slice(0, MAX_TOOLTIP_SUPPS).join(', ')} +${rawNote.supps.length - MAX_TOOLTIP_SUPPS} more`
+              : rawNote.supps.join(', ')
         }
 
-        const date = rawNote?.date || ''
-
-        // Push [x, y, label, date]
+        const date = formattedLabels[t] || rawNote?.date || labels[t] || ''
         timepoints.push([m1Score, m2Score, supps, date])
+        coords.push([m1Score, m2Score])
       }
     }
 
@@ -234,45 +226,53 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
     }
     if (uniqueCoords.size < 2) return null
 
-    // We cluster into 3 phases based on supplement regimes (simplification)
-    const clusterCount =
+    const targetClusters =
       uniqueCoords.size === 2 ? 2 : Math.min(3, timepoints.length - 1, uniqueCoords.size - 1)
+    const assignments = deterministicKMeans(coords, targetClusters)
+    const assignedSet = new Set(assignments)
+    const clusteredRows = timepoints.map((row, idx) => [...row, assignments[idx]])
 
-    const dataset = [
-      {
-        source: timepoints,
-      },
-      {
-        transform: {
-          type: 'ecStat:clustering',
-          config: {
-            clusterCount: clusterCount,
-            outputType: 'single',
-            outputClusterIndexDimension: 4,
-            dimensions: [0, 1],
-          },
-        },
-      },
-    ]
+    const pieces = [...assignedSet]
+      .sort((a, b) => a - b)
+      .map((clusterId) => ({
+        value: clusterId,
+        label: `Phase ${clusterId + 1}`,
+        color: CHART_PALETTE[clusterId % CHART_PALETTE.length],
+      }))
 
-    const pieces = []
-    for (let i = 0; i < clusterCount; i++) {
-      pieces.push({
-        value: i,
-        label: `Phase ${i + 1}`,
-        color: CHART_PALETTE[i % CHART_PALETTE.length],
-      })
-    }
-
-    const formatTag = (tag: string) => tag.replace(/^\w-/, '')
+    const xSystemLabel = useTags ? stripTagPrefix(effectiveXAxisTag) : 'Group 1'
+    const ySystemLabel = useTags ? stripTagPrefix(effectiveYAxisTag) : 'Group 2'
+    const xTooltipLabel = escapeHtml(xSystemLabel)
+    const yTooltipLabel = escapeHtml(ySystemLabel)
 
     return {
       ...echartsOptions,
-      dataset,
+      tooltip: {
+        ...echartsOptions.tooltip,
+        formatter: (params: any) => {
+          if (params?.seriesType === 'scatter') {
+            if (!Array.isArray(params.value)) return ''
+            const [xVal, yVal, suppsVal, dateVal, clusterId] = params.value
+            const val1 =
+              typeof xVal === 'number' && Number.isFinite(xVal) ? `${xVal.toFixed(0)}%` : '-'
+            const val2 =
+              typeof yVal === 'number' && Number.isFinite(yVal) ? `${yVal.toFixed(0)}%` : '-'
+            const supps = escapeHtml(suppsVal || 'None')
+            const date = escapeHtml(dateVal || '')
+            const phaseLabel =
+              typeof clusterId === 'number' && Number.isFinite(clusterId)
+                ? ` (Phase ${clusterId + 1})`
+                : ''
+            return `<strong>${date}</strong>${phaseLabel}<br/>Supplements: <strong>${supps}</strong><br/>${xTooltipLabel} Optimality: ${val1}<br/>${yTooltipLabel} Optimality: ${val2}`
+          }
+          return escapeHtml(params?.name || '')
+        },
+      },
+      dataset: [{ source: clusteredRows }],
       visualMap: {
         type: 'piecewise',
         dimension: 4,
-        pieces: pieces,
+        pieces,
         orient: 'horizontal',
         bottom: 10,
         left: 'center',
@@ -281,27 +281,29 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       xAxis: {
         ...echartsOptions.xAxis,
         scale: true,
-        name: useTags ? `${formatTag(effectiveXAxisTag)} Optimality (%)` : 'Group 1 Optimality (%)',
+        name: `${xSystemLabel} Optimality (%)`,
       },
       yAxis: {
         ...echartsOptions.yAxis,
         scale: true,
-        name: useTags ? `${formatTag(effectiveYAxisTag)} Optimality (%)` : 'Group 2 Optimality (%)',
+        name: `${ySystemLabel} Optimality (%)`,
       },
       series: [
         {
           type: 'scatter',
-          datasetIndex: 1,
+          datasetIndex: 0,
           symbolSize: 12,
-          encode: {
-            x: 0,
-            y: 1,
-            tooltip: [0, 1, 2, 3],
+          emphasis: {
+            focus: 'series',
+          },
+          itemStyle: {
+            borderColor: '#ffffff',
+            borderWidth: 1,
           },
         },
       ],
     }
-  }, [data, noteValues, effectiveXAxisTag, effectiveYAxisTag])
+  }, [data, notes, effectiveXAxisTag, effectiveYAxisTag])
 
   return (
     <Transition appear show={isOpen} as={Fragment}>
@@ -315,7 +317,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" />
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" />
         </Transition.Child>
 
         <div className="fixed inset-0 overflow-y-auto">
@@ -329,7 +331,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <Dialog.Panel className="w-full max-w-4xl transform overflow-hidden rounded-2xl bg-[#111111] border border-[#3a3a3a] p-6 text-left align-middle shadow-xl transition-all">
+              <Dialog.Panel className="pointer-events-auto w-full max-w-4xl transform overflow-hidden rounded-2xl bg-[#111111] border border-[#3a3a3a] p-6 text-left align-middle shadow-xl transition-all">
                 <div className="mb-4 flex justify-between items-center gap-4">
                   <Dialog.Title as="h3" className="text-lg font-medium leading-6 text-white">
                     Biological System Clustering
@@ -347,13 +349,13 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
 
                 <div className="mt-2 text-gray-400 mb-4 text-sm">
                   This chart plots the Optimality Index (percentage of markers in the optimal range)
-                  for two biological systems against each other. The statistical clustering
+                  for two biological systems against each other. The deterministic clustering
                   algorithm groups distinct historical phases based on these system balances.
                 </div>
 
                 {availableTags.length > 0 && (
-                  <div className="flex gap-4 mb-6 bg-[#1a1a1a] p-3 rounded-lg border border-[#3a3a3a]">
-                    <div className="flex flex-col gap-1 w-1/2">
+                  <div className="flex flex-col sm:flex-row gap-4 mb-6 bg-[#1a1a1a] p-3 rounded-lg border border-[#3a3a3a]">
+                    <div className="flex flex-col gap-1 w-full sm:w-1/2">
                       <label
                         htmlFor="x-axis-group"
                         className="text-xs font-semibold text-gray-400 uppercase tracking-wider"
@@ -373,7 +375,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                         ))}
                       </select>
                     </div>
-                    <div className="flex flex-col gap-1 w-1/2">
+                    <div className="flex flex-col gap-1 w-full sm:w-1/2">
                       <label
                         htmlFor="y-axis-group"
                         className="text-xs font-semibold text-gray-400 uppercase tracking-wider"
@@ -399,7 +401,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                 <div className="w-full relative">
                   {!options ? (
                     <div
-                      className="h-[400px] flex items-center justify-center text-gray-400 italic"
+                      className="h-[360px] sm:h-[420px] flex items-center justify-center text-gray-400 italic"
                       role="status"
                       aria-live="polite"
                     >
@@ -407,10 +409,11 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                     </div>
                   ) : (
                     <div
+                      className="h-[360px] sm:h-[520px] w-full"
                       role="img"
                       aria-label="Biological system optimality phase clustering scatter plot"
                     >
-                      <ReactECharts
+                      <EChart
                         option={options}
                         style={echartsOptions.style}
                         notMerge={true}

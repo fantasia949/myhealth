@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import React, { Fragment, useEffect, useState, useSyncExternalStore } from 'react'
 import cn from 'classnames'
 import { Dialog, Transition } from '@headlessui/react'
 import { useAtomValue } from 'jotai'
@@ -13,8 +13,8 @@ import {
   DocumentTextIcon,
   ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
-import { noteValuesAtom } from '../atom/dataAtom'
-import type { NoteRecord } from '../types/notes'
+import { uniqueSupplementsAtom } from '../atom/dataAtom'
+import { tags } from '../processors'
 
 const subscribeLgMediaQuery = (callback: () => void) => {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -37,7 +37,6 @@ interface MobileMenuDrawerProps {
   onTextChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   isFilterTagNull: boolean
   onFilterByTag: (e: React.MouseEvent<HTMLElement>) => void
-  popupTagElements: React.JSX.Element[]
   selectedCount: number
   onVisualize: () => void
   onPValue: () => void
@@ -55,19 +54,20 @@ interface MobileMenuDrawerProps {
   onOpenNoteEditor: () => void
   showRecords: number
   onShowRecordsChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
+  showOrigColumns?: boolean
+  onOriginValueToggle?: (checked: boolean) => void
   averageCount: string
   onAverageCount: (e: React.ChangeEvent<HTMLSelectElement>) => void
   onOpenHistory: () => void
 }
 
-export default function MobileMenuDrawer({
+export default React.memo(function MobileMenuDrawer({
   show,
   onClose,
   filterText,
   onTextChange,
   isFilterTagNull,
   onFilterByTag,
-  popupTagElements,
   selectedCount,
   onVisualize,
   onPValue,
@@ -85,25 +85,14 @@ export default function MobileMenuDrawer({
   onOpenNoteEditor,
   showRecords,
   onShowRecordsChange,
+  showOrigColumns = false,
+  onOriginValueToggle,
   averageCount,
   onAverageCount,
   onOpenHistory,
 }: MobileMenuDrawerProps) {
-  const noteValues = useAtomValue(noteValuesAtom) as NoteRecord[]
+  const uniqueSupplements = useAtomValue(uniqueSupplementsAtom)
   const [showSupplements, setShowSupplements] = useState(false)
-
-  const uniqueSupplements = useMemo(() => {
-    const supps = new Set<string>()
-    for (let i = 0; i < noteValues.length; i++) {
-      const note = noteValues[i]
-      if (note && note.supps) {
-        for (let j = 0; j < note.supps.length; j++) {
-          supps.add(note.supps[j])
-        }
-      }
-    }
-    return Array.from(supps).sort()
-  }, [noteValues])
 
   const isDesktop = useSyncExternalStore(subscribeLgMediaQuery, getLgMatches, () => false)
   const effectiveShow = show && !isDesktop
@@ -123,17 +112,11 @@ export default function MobileMenuDrawer({
   }
 
   useEffect(() => {
-    if (!show || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const mediaQuery = window.matchMedia('(min-width: 1024px)')
-    const handleChange = (e: MediaQueryListEvent) => {
-      if (e.matches) {
-        pendingActionRef.current = null
-        onClose()
-      }
+    if (show && isDesktop) {
+      pendingActionRef.current = null
+      onClose()
     }
-    mediaQuery.addEventListener('change', handleChange)
-    return () => mediaQuery.removeEventListener('change', handleChange)
-  }, [show, onClose])
+  }, [show, isDesktop, onClose])
 
   return (
     <Transition.Root
@@ -174,7 +157,10 @@ export default function MobileMenuDrawer({
                 leaveFrom="translate-x-0"
                 leaveTo="translate-x-full"
               >
-                <Dialog.Panel className="pointer-events-auto w-screen max-w-md">
+                <Dialog.Panel
+                  id="mobile-menu-drawer"
+                  className="pointer-events-auto w-screen max-w-md"
+                >
                   <div className="flex h-full flex-col overflow-y-scroll bg-dark-bg shadow-2xl border-l border-gray-800 no-scrollbar">
                     <div className="px-6 py-6 border-b border-gray-800">
                       <div className="flex items-center justify-between">
@@ -234,7 +220,29 @@ export default function MobileMenuDrawer({
                           >
                             All
                           </button>
-                          {popupTagElements}
+                          {tags.map((tag) => {
+                            const isSelectedTag = filterTag == tag
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                data-tag={tag}
+                                aria-pressed={isSelectedTag}
+                                onClick={(e) => {
+                                  onFilterByTag(e)
+                                  handleCloseDrawer()
+                                }}
+                                className={cn(
+                                  'px-4 py-2 rounded-lg text-sm font-medium transition-all',
+                                  isSelectedTag
+                                    ? 'bg-accent text-white shadow-lg shadow-accent/20'
+                                    : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
+                                )}
+                              >
+                                {tag.slice(2)}
+                              </button>
+                            )
+                          })}
                         </div>
                       </section>
 
@@ -277,11 +285,12 @@ export default function MobileMenuDrawer({
                                 : 'text-gray-300',
                             )}
                           >
-                            <div
+                            <span
                               className={cn(
                                 'h-2 w-2 rounded-full',
                                 isMatrixViewOpen ? 'bg-blue-400' : 'bg-gray-700',
                               )}
+                              aria-hidden="true"
                             />
                             Correlation Matrix
                           </button>
@@ -299,11 +308,12 @@ export default function MobileMenuDrawer({
                                 : 'text-gray-300',
                             )}
                           >
-                            <div
+                            <span
                               className={cn(
                                 'h-2 w-2 rounded-full',
                                 isNetworkViewOpen ? 'bg-blue-400' : 'bg-gray-700',
                               )}
+                              aria-hidden="true"
                             />
                             Chord Diagram
                           </button>
@@ -322,11 +332,12 @@ export default function MobileMenuDrawer({
                                   : 'text-gray-300',
                               )}
                             >
-                              <div
+                              <span
                                 className={cn(
                                   'h-2 w-2 rounded-full',
                                   isEvolutionViewOpen ? 'bg-blue-400' : 'bg-gray-700',
                                 )}
+                                aria-hidden="true"
                               />
                               Evolution Matrix
                             </button>
@@ -348,6 +359,7 @@ export default function MobileMenuDrawer({
                             type="button"
                             onClick={() => setShowSupplements((prev) => !prev)}
                             aria-expanded={showSupplements}
+                            aria-controls={showSupplements ? 'mobile-supplements-list' : undefined}
                             className="flex items-center justify-between px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
                           >
                             <span className="flex items-center gap-3">
@@ -363,7 +375,10 @@ export default function MobileMenuDrawer({
                             />
                           </button>
                           {showSupplements && (
-                            <div className="max-h-48 overflow-y-auto no-scrollbar rounded-xl border border-gray-800 bg-gray-900/70 p-2 space-y-1">
+                            <div
+                              id="mobile-supplements-list"
+                              className="max-h-48 overflow-y-auto no-scrollbar rounded-xl border border-gray-800 bg-gray-900/70 p-2 space-y-1"
+                            >
                               {uniqueSupplements.length === 0 ? (
                                 <div className="px-3 py-2 text-xs text-gray-400 italic">
                                   No supplements recorded.
@@ -388,6 +403,7 @@ export default function MobileMenuDrawer({
                             type="button"
                             onClick={() => runAfterDrawerClose(onAskAI)}
                             disabled={isAsking || selectedCount === 0}
+                            aria-busy={isAsking}
                             className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50"
                           >
                             <SparklesIcon className="h-5 w-5" aria-hidden="true" />
@@ -470,6 +486,21 @@ export default function MobileMenuDrawer({
                               </option>
                             </select>
                           </div>
+                          {onOriginValueToggle && (
+                            <label
+                              htmlFor="toggle-origin-mobile"
+                              className="flex items-center justify-between w-full p-4 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 cursor-pointer hover:text-white"
+                            >
+                              <span>Show original units</span>
+                              <input
+                                id="toggle-origin-mobile"
+                                type="checkbox"
+                                checked={showOrigColumns}
+                                onChange={(e) => onOriginValueToggle(e.target.checked)}
+                                className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                              />
+                            </label>
+                          )}
                           <button
                             type="button"
                             onClick={() => runAfterDrawerClose(onOpenHistory)}
@@ -490,4 +521,4 @@ export default function MobileMenuDrawer({
       </Dialog>
     </Transition.Root>
   )
-}
+})

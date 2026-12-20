@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
+import EChart from './EChart'
 import { useAtomValue } from 'jotai'
 import { nonInferredDataAtom, rankedDataMapAtom } from '../../atom/dataAtom'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
 
@@ -22,12 +23,17 @@ const LongitudinalRankParallel = React.memo(() => {
       const entry = nonInferredData[i]
       const name = entry[0]
       const rawValues = entry[1]
+      const inferredIndices = entry[3]?.inferredIndices
       const unit = entry[2] || ''
 
-      // Filter to get valid numbers
+      // Filter to get valid measured numbers
       const validValues: number[] = []
       const processedValues: (number | null)[] = []
       for (let j = 0; j < rawValues.length; j++) {
+        if (inferredIndices?.[j]) {
+          processedValues.push(null)
+          continue
+        }
         const num = parseFiniteNumber(rawValues[j])
         if (!Number.isNaN(num)) {
           validValues.push(num)
@@ -54,7 +60,7 @@ const LongitudinalRankParallel = React.memo(() => {
         const diff = validValues[j] - mean
         sumSqDiff += diff * diff
       }
-      const sd = Math.sqrt(sumSqDiff / validValues.length)
+      const sd = validValues.length > 1 ? Math.sqrt(sumSqDiff / (validValues.length - 1)) : 0
 
       // Coefficient of Variation (CV)
       const cv = sd / Math.abs(mean)
@@ -101,12 +107,13 @@ const LongitudinalRankParallel = React.memo(() => {
         type: 'value' as const,
         min: 0,
         max: 100,
-        inverse: true, // We want 1st percentile (0 or top ranks) at the top!
-        nameLocation: 'end' as const,
+        nameLocation: 'start' as const,
         nameRotate: 30,
         axisLabel: {
-          show: false,
-          formatter: () => '',
+          show: idx === 0,
+          formatter: (val: number) => (val === 0 ? 'Low' : val === 100 ? 'High' : ''),
+          fontSize: 10,
+          color: '#9ca3af',
         },
         axisTick: {
           show: false,
@@ -169,13 +176,13 @@ const LongitudinalRankParallel = React.memo(() => {
         }
 
         if (!hasValidRanks) {
-          dataLine.push(0)
+          dataLine.push('-')
           continue
         }
 
         // Prevent division by zero
         if (maxRank === minRank) {
-          dataLine.push(100)
+          dataLine.push(50)
           continue
         }
 
@@ -206,16 +213,20 @@ const LongitudinalRankParallel = React.memo(() => {
       tooltip: {
         trigger: 'item',
         confine: true,
-        backgroundColor: '#111111',
-        borderColor: '#3a3a3a80',
-        textStyle: { color: '#f0f0f0' },
-        formatter: (params: any) => {
-          const bmName = params.seriesName || params.name || params.data?.name
-          let valArray = []
-          if (Array.isArray(params.value)) {
-            valArray = params.value
-          } else if (Array.isArray(params.data?.value)) {
-            valArray = params.data.value
+        ...DARK_TOOLTIP_STYLE,
+        formatter: (params: unknown) => {
+          const p = params as {
+            seriesName?: string
+            name?: string
+            value?: unknown
+            data?: { name?: string; value?: unknown }
+          }
+          const bmName = p.seriesName || p.name || p.data?.name || ''
+          let valArray: unknown[] = []
+          if (Array.isArray(p.value)) {
+            valArray = p.value
+          } else if (Array.isArray(p.data?.value)) {
+            valArray = p.data.value
           }
           const bmObj = volatileMap.get(bmName)
           const unitStr = bmObj && bmObj.unit ? ` ${escapeHtml(bmObj.unit)}` : ''
@@ -314,13 +325,18 @@ const LongitudinalRankParallel = React.memo(() => {
           </p>
         </div>
       </div>
-      <div className="flex-grow min-h-0 overflow-x-auto">
+      <div
+        className="flex-grow min-h-0 overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+        tabIndex={0}
+        role="region"
+        aria-label="Scrollable longitudinal rank percentile chart"
+      >
         <div
           className="h-full min-w-[640px] w-full"
           role="img"
           aria-label="Longitudinal Spearman rank percentile parallel coordinates chart"
         >
-          <ReactECharts
+          <EChart
             option={option}
             style={{ height: '100%', width: '100%' }}
             notMerge={true}

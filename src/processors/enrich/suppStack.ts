@@ -4,55 +4,61 @@ export default (notes: Notes) => {
   const supps = new Set<string>()
 
   // Optimization: Replaced chained .filter().forEach() with standard for-loops to eliminate closure creation and garbage collection overhead in hot path.
-  const entries = Object.entries(notes)
+  // Sort keys chronologically even when non-integer date formats are passed
+  const entries = Object.entries(notes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   for (let i = 0; i < entries.length; i++) {
     const [, note] = entries[i]
-    if (!note.items) continue
+    if (!note.items) {
+      note.supps = [...supps.values()]
+      continue
+    }
 
     const noteItems = note.items
-    const transients: string[] = []
-    const transientDeletes: string[] = []
+    const initiallyActive = new Set(supps)
+    const noteSupps = new Set(supps)
+    const persistentUpdates = new Map<string, boolean>()
 
     for (let j = 0; j < noteItems.length; j++) {
-      const item = noteItems[j]
+      const item = noteItems[j].trim()
+      if (!item || item.includes('*')) continue
+
       const isTransient = /(~|\?)/.test(item)
-      const isNote = /(\*)/.test(item)
-
-      if (isNote) continue
-
-      const strippedLeading = item.replace(/^(?:\+|~)+/, '')
-      const isExcluded = strippedLeading.startsWith('-')
-      const token = item.replace(/^(?:\+|-|~)+|\?+$/g, '')
+      const prefix = item.match(/^(?:\+|-|~)+/)?.[0] ?? ''
+      const isExcluded = prefix.includes('-')
+      const token = item
+        .replace(/^(?:\+|-|~)+/g, '')
+        .replaceAll('?', '')
+        .trim()
+        .replace(/~+$/g, '')
+        .trim()
       if (!token) continue
-      const wasActive = supps.has(token)
-      if (isTransient && !isExcluded && !wasActive) {
-        if (!transients.includes(token)) transients.push(token)
-      } else if (isTransient && isExcluded && wasActive) {
-        if (!transientDeletes.includes(token)) transientDeletes.push(token)
-      } else if (!isTransient) {
-        const transientIdx = transients.indexOf(token)
-        if (transientIdx !== -1) {
-          transients.splice(transientIdx, 1)
-        }
-        const transientDelIdx = transientDeletes.indexOf(token)
-        if (transientDelIdx !== -1) {
-          transientDeletes.splice(transientDelIdx, 1)
-        }
-      }
+
       if (isExcluded) {
-        supps.delete(token)
+        noteSupps.delete(token)
+        if (!isTransient) {
+          persistentUpdates.set(token, false)
+        }
       } else {
-        supps.add(token)
+        noteSupps.add(token)
+        if (!isTransient) {
+          persistentUpdates.set(token, true)
+        }
       }
     }
 
-    note.supps = [...supps.values()]
+    note.supps = [...noteSupps.values()]
 
-    for (let k = 0; k < transients.length; k++) {
-      supps.delete(transients[k])
+    // Carry forward only entering state plus persistent (non-transient) updates
+    supps.clear()
+    for (const active of initiallyActive) {
+      supps.add(active)
     }
-    for (let k = 0; k < transientDeletes.length; k++) {
-      supps.add(transientDeletes[k])
+    for (const [token, shouldAdd] of persistentUpdates) {
+      if (shouldAdd) {
+        supps.add(token)
+      } else {
+        supps.delete(token)
+      }
     }
   }
 

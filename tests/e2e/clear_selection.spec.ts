@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 test('Clear All button appears when multiple items are selected and clears selection', async ({
   page,
 }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')
@@ -36,7 +36,7 @@ test('Clear All button appears when multiple items are selected and clears selec
 test('Select all rows toggles filtered biomarkers and Reset restores null filterTag', async ({
   page,
 }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
   await expect(page.locator('table')).toBeVisible()
 
   // Filter by RBC category so Select-All covers a small set cleanly

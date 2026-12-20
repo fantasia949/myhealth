@@ -1,95 +1,79 @@
 import React, { useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
-import { visibleDataAtom, dataMapAtom } from '../../../atom/dataAtom'
+import { visibleDataAtom } from '../../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
+import { calculatePearson, calculateSpearman } from '../../../processors/stats'
+import {
+  extractPairedFromParsed,
+  filterCorrelationEligible,
+  parseBiomarkerNumericSeries,
+} from '../../../processors/correlationHelpers'
+import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { formatCoeff, formatPValue } from '../../../utils/format'
 import type { HeatmapSeriesOption } from 'echarts'
+import EChart from '../../../components/charts/EChart'
 
 const CorrelationHeatmap = React.memo(() => {
   const visibleData = useAtomValue(visibleDataAtom)
-  const dataMap = useAtomValue(dataMapAtom)
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
 
-  // Toggle for visualization mode
   const [colorMode, setColorMode] = useState<'rho' | 'pvalue'>('rho')
 
   const eligibleVisibleData = useMemo(() => {
     if (!visibleData) return []
-    return visibleData.filter(
-      (item) => !item[3]?.inferred && !CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0]),
-    )
+    const nonInferred = visibleData.filter((item) => !item[3]?.inferred)
+    return filterCorrelationEligible(nonInferred)
   }, [visibleData])
 
+  // alpha is intentionally omitted here: matrixData only stores raw pValue/pcorr,
+  // and options applies alpha during rendering/visualMap coloring.
   const matrixData = useMemo(() => {
     if (eligibleVisibleData.length < 2) return null
 
     const numData = eligibleVisibleData.length
-    const allNames: string[] = []
-    for (let i = 0; i < numData; i++) {
-      allNames.push(eligibleVisibleData[i][0])
-    }
+    const parsedSeries = eligibleVisibleData.map(parseBiomarkerNumericSeries)
+    const optionsStats = { alpha: 0.05, alternative }
 
-    const optionsStats = { alpha, alternative }
-
-    // Data format: [xIndex, yIndex, pValue, actualRho]
     const rawPairs: [number, number, number, number][] = []
     const connectedIndices = new Set<number>()
 
     let maxDatasetLen = 0
     for (let i = 0; i < numData; i++) {
-      const len = dataMap.get(allNames[i])?.[1].length || 0
-      if (len > maxDatasetLen) maxDatasetLen = len
+      if (parsedSeries[i].values.length > maxDatasetLen) {
+        maxDatasetLen = parsedSeries[i].values.length
+      }
     }
 
-    const parsedSource = new Float64Array(maxDatasetLen)
-    const validIndicesArray = new Int32Array(maxDatasetLen)
     const x = new Float64Array(maxDatasetLen)
     const y = new Float64Array(maxDatasetLen)
 
     for (let i = 0; i < numData; i++) {
-      const sourceName = allNames[i]
-      const sourceValuesRaw = dataMap.get(sourceName)?.[1]
-      if (!sourceValuesRaw) continue
-
-      const len = sourceValuesRaw.length
-      let validCount = 0
-
-      for (let k = 0; k < len; k++) {
-        const vNum = parseFiniteNumber(sourceValuesRaw[k])
-        if (!Number.isNaN(vNum)) {
-          parsedSource[k] = vNum
-          validIndicesArray[validCount++] = k
-        }
-      }
-
-      if (validCount < 4) continue
-
+      const source = parsedSeries[i]
       for (let j = i + 1; j < numData; j++) {
-        const targetName = allNames[j]
-        const targetValuesRaw = dataMap.get(targetName)?.[1]
-        if (!targetValuesRaw) continue
-
-        let count = 0
-        for (let k = 0; k < validCount; k++) {
-          const idx = validIndicesArray[k]
-          const tNum = parseFiniteNumber(targetValuesRaw[idx])
-          if (!Number.isNaN(tNum)) {
-            x[count] = parsedSource[idx]
-            y[count] = tNum
-            count++
-          }
-        }
-
+        const target = parsedSeries[j]
+        const count = extractPairedFromParsed(source, target, x, y)
         if (count < 4) continue
+
+        let xMin = Infinity
+        let xMax = -Infinity
+        let yMin = Infinity
+        let yMax = -Infinity
+        for (let k = 0; k < count; k++) {
+          const sx = x[k]
+          const ty = y[k]
+          if (sx < xMin) xMin = sx
+          if (sx > xMax) xMax = sx
+          if (ty < yMin) yMin = ty
+          if (ty > yMax) yMax = ty
+        }
+        if (xMax <= xMin || yMax <= yMin) continue
 
         const xSlice = x.subarray(0, count)
         const ySlice = y.subarray(0, count)
@@ -112,7 +96,7 @@ const CorrelationHeatmap = React.memo(() => {
     for (let i = 0; i < numData; i++) {
       if (connectedIndices.has(i)) {
         indexMap.set(i, names.length)
-        names.push(allNames[i])
+        names.push(parsedSeries[i].name)
       }
     }
 
@@ -123,7 +107,7 @@ const CorrelationHeatmap = React.memo(() => {
     }
 
     return { names, mappedPairs }
-  }, [eligibleVisibleData, dataMap, alpha, alternative, method])
+  }, [eligibleVisibleData, alternative, method])
 
   const { options, hasData } = useMemo(() => {
     if (!matrixData) return { options: {}, hasData: false }
@@ -148,46 +132,51 @@ const CorrelationHeatmap = React.memo(() => {
       hasData: true,
       options: {
         backgroundColor: 'transparent',
+        toolbox: SAVE_AS_IMAGE_TOOLBOX,
         tooltip: {
-          position: 'top',
+          position: 'top' as const,
           confine: true,
-          backgroundColor: '#111111',
-          borderColor: '#3a3a3a80',
-          textStyle: { color: '#f0f0f0' },
-          formatter: (params: any) => {
-            const val = params.data
-            const rho = val[4].toFixed(3)
-            const pvalFormatted = val[3] < 0.0001 ? '< 0.0001' : val[3].toFixed(4)
+          ...DARK_TOOLTIP_STYLE,
+          formatter: (params: unknown) => {
+            const val = (params as { data?: unknown } | undefined)?.data
+            if (!Array.isArray(val) || val.length < 5) return ''
+            const rho = formatCoeff(Number(val[4]), 3)
+            const pvalFormatted = formatPValue(Number(val[3]))
+            const pNum = Number(val[3])
 
             const sigIndicator =
-              val[3] <= alpha
+              Number.isFinite(pNum) && pNum <= alpha
                 ? '<strong style="color:#10b981">Significant</strong>'
                 : '<strong style="color:#ef4444">Not Significant</strong>'
 
             const metricLabel = method === 'pearson' ? 'r' : 'Rho'
-
-            return `${escapeHtml(names[val[0]])} ↔ ${escapeHtml(names[val[1]])}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pvalFormatted}</strong><br/>${sigIndicator}`
+            return `${escapeHtml(names[val[0]] ?? '')} ↔ ${escapeHtml(names[val[1]] ?? '')}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pvalFormatted}</strong><br/>${sigIndicator}`
           },
         },
         animation: false,
         grid: {
-          top: 24,
+          top: 32,
           bottom: 24,
           right: 110,
           left: 16,
           containLabel: true,
         },
         xAxis: {
-          type: 'category',
+          type: 'category' as const,
           data: names,
           splitArea: { show: true },
-          axisLabel: { interval: 0, rotate: 45, width: 90, overflow: 'truncate' },
+          axisLabel: {
+            interval: 'auto' as const,
+            rotate: 45,
+            width: 90,
+            overflow: 'truncate' as const,
+          },
         },
         yAxis: {
-          type: 'category',
+          type: 'category' as const,
           data: names,
           splitArea: { show: true },
-          axisLabel: { width: 110, overflow: 'truncate' },
+          axisLabel: { width: 110, overflow: 'truncate' as const },
         },
         visualMap: isRho
           ? {
@@ -195,7 +184,7 @@ const CorrelationHeatmap = React.memo(() => {
               min: -1,
               max: 1,
               calculable: true,
-              orient: 'vertical',
+              orient: 'vertical' as const,
               right: '3%',
               top: 'center',
               inRange: {
@@ -203,9 +192,9 @@ const CorrelationHeatmap = React.memo(() => {
               },
             }
           : {
-              type: 'piecewise',
+              type: 'piecewise' as const,
               dimension: 3,
-              orient: 'vertical',
+              orient: 'vertical' as const,
               right: '2%',
               top: 'center',
               textStyle: { color: '#ccc', fontSize: 10 },
@@ -220,7 +209,7 @@ const CorrelationHeatmap = React.memo(() => {
             type: 'heatmap',
             data: dataPoints,
             label: {
-              show: false, // Too many cells, keep it clean
+              show: false,
             },
             emphasis: {
               itemStyle: {
@@ -228,12 +217,10 @@ const CorrelationHeatmap = React.memo(() => {
                 shadowColor: 'rgba(0, 0, 0, 0.5)',
               },
             },
-            // In ECharts, dataset is structured to provide value by dimensions.
-            // We need to map which array index maps to value
             encode: {
               x: 0,
               y: 1,
-              value: isRho ? 2 : 3, // VisualMap dimension
+              value: isRho ? 2 : 3,
             },
           } as HeatmapSeriesOption,
         ],
@@ -255,16 +242,15 @@ const CorrelationHeatmap = React.memo(() => {
   }
 
   return (
-    <div className="w-full h-[800px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative flex flex-col">
-      <div className="flex justify-between items-center px-4 py-2 bg-[#222222] border-b border-gray-700">
+    <div className="w-full h-[520px] sm:h-[680px] lg:h-[800px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative flex flex-col">
+      <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 bg-[#222222] border-b border-gray-700">
         <h3 className="text-sm font-medium text-gray-200">Correlation Significance Matrix</h3>
-        <div className="flex space-x-1 rounded bg-gray-800 p-1">
+        <div className="flex flex-wrap gap-1 rounded bg-gray-800 p-1">
           <button
             type="button"
             aria-pressed={colorMode === 'rho'}
-            aria-label="View correlation strength"
             onClick={() => setColorMode('rho')}
-            className={`px-3 py-1 text-xs rounded transition-colors ${
+            className={`px-3 py-1 text-xs rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               colorMode === 'rho' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
             }`}
           >
@@ -273,9 +259,8 @@ const CorrelationHeatmap = React.memo(() => {
           <button
             type="button"
             aria-pressed={colorMode === 'pvalue'}
-            aria-label="View correlation significance"
             onClick={() => setColorMode('pvalue')}
-            className={`px-3 py-1 text-xs rounded transition-colors ${
+            className={`px-3 py-1 text-xs rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               colorMode === 'pvalue' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
             }`}
           >
@@ -288,7 +273,7 @@ const CorrelationHeatmap = React.memo(() => {
         role="img"
         aria-label="Biomarker correlation significance heatmap matrix"
       >
-        <ReactECharts
+        <EChart
           option={options}
           style={{ height: '100%', width: '100%' }}
           notMerge={true}

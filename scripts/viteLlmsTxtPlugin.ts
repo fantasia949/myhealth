@@ -34,7 +34,34 @@ async function generateOutputsWithServer(server: ViteDevServer): Promise<LlmsOut
  */
 export function llmsTxtPlugin(): Plugin {
   let cachedOutputs: LlmsOutputs | null = null
+  let inFlight: { generation: number; promise: Promise<LlmsOutputs> } | null = null
+  let generation = 0
   let rootDir = ''
+
+  const getOutputs = async (server: ViteDevServer): Promise<LlmsOutputs> => {
+    if (cachedOutputs) return cachedOutputs
+    if (inFlight && inFlight.generation === generation) {
+      return inFlight.promise
+    }
+    const currentGen = generation
+    const promise = generateOutputsWithServer(server).then(
+      (outputs) => {
+        if (currentGen === generation) {
+          cachedOutputs = outputs
+          inFlight = null
+        }
+        return outputs
+      },
+      (err) => {
+        if (currentGen === generation) {
+          inFlight = null
+        }
+        throw err
+      },
+    )
+    inFlight = { generation: currentGen, promise }
+    return promise
+  }
 
   return {
     name: 'vite-plugin-myhealth-llms-txt',
@@ -51,15 +78,21 @@ export function llmsTxtPlugin(): Plugin {
           return next()
         }
 
+        const method = (req as { method?: string }).method ?? 'GET'
+        if (method !== 'GET' && method !== 'HEAD') {
+          res.statusCode = 405
+          res.setHeader('Allow', 'GET, HEAD')
+          res.end('Method Not Allowed')
+          return
+        }
+
         try {
-          if (!cachedOutputs) {
-            cachedOutputs = await generateOutputsWithServer(server)
-          }
-          const body = pathname === '/llms.txt' ? cachedOutputs.llmsTxt : cachedOutputs.llmsFullTxt
+          const outputs = await getOutputs(server)
+          const body = pathname === '/llms.txt' ? outputs.llmsTxt : outputs.llmsFullTxt
           res.statusCode = 200
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
           res.setHeader('Cache-Control', 'no-cache')
-          res.end(body)
+          res.end(method === 'HEAD' ? undefined : body)
         } catch (err) {
           next(err)
         }
@@ -73,7 +106,9 @@ export function llmsTxtPlugin(): Plugin {
         normalized.includes('/src/processors/') ||
         normalized.includes('/src/config/correlations.ts')
       ) {
+        generation += 1
         cachedOutputs = null
+        inFlight = null
       }
     },
 

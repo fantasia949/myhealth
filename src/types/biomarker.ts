@@ -14,7 +14,7 @@ export type RawEntry = {
   time?: string
 }
 
-interface BioMarkerExtra {
+export interface BioMarkerExtra {
   tag: string[]
   inferred?: boolean
   inferredIndices?: boolean[]
@@ -24,7 +24,11 @@ interface BioMarkerExtra {
   range?: string
   description?: string
   isNotOptimal: (value: string | number | undefined) => boolean
-  getSamples: (num: number, count?: number) => string[]
+  getSamples: (
+    num: number,
+    count?: number,
+    sourceValues?: (string | number | null | undefined)[],
+  ) => string[]
   originUnit?: string
   normalizedTitle?: string
   sortTag?: string

@@ -1,8 +1,10 @@
 import React, { useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import { CorrelationResult } from '../types'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { formatCoeff, formatPValue } from '../../../utils/format'
+import EChart from '../../../components/charts/EChart'
 
 interface GraphProps {
   supplementName: string
@@ -16,7 +18,15 @@ const SupplementCorrelationGraph = React.memo(
       if (!correlations || correlations.length === 0) return {}
 
       const centerNodeId = `supplement:${supplementName}`
-      const nodes = [
+      const nodes: Array<{
+        id: string
+        name: string
+        symbolSize: number
+        rho?: number
+        pValue?: number
+        itemStyle: { color: string }
+        label: { show: boolean; color: string; position: 'top' | 'bottom' }
+      }> = [
         {
           id: centerNodeId,
           name: supplementName,
@@ -28,11 +38,21 @@ const SupplementCorrelationGraph = React.memo(
         },
       ]
 
-      const edges: any[] = []
+      const edges: Array<{
+        source: string
+        target: string
+        sourceName: string
+        targetName: string
+        value: number
+        pValue: number
+        lineStyle: {
+          width: number
+          curveness: number
+          color: string
+          opacity: number
+        }
+      }> = []
 
-      // ⚡ Bolt Optimization: Replace O(N log N) full sort and slice with an O(N) top-K loop
-      // to eliminate intermediate array allocations and avoid sorting thousands of correlations
-      // when we only need the top 15 to avoid clutter.
       const topCorr: typeof correlations = []
       for (let i = 0; i < correlations.length; i++) {
         const c = correlations[i]
@@ -54,7 +74,6 @@ const SupplementCorrelationGraph = React.memo(
         }
       }
 
-      // ⚡ Bolt Optimization: Replace .forEach() with a standard for-loop to eliminate closure allocation overhead.
       for (let i = 0; i < topCorr.length; i++) {
         const c = topCorr[i]
         const isPositive = c.rho > 0
@@ -64,13 +83,11 @@ const SupplementCorrelationGraph = React.memo(
           id: targetNodeId,
           name: c.name,
           symbolSize: Math.max(15, Math.abs(c.rho) * 50),
-          itemStyle: {
-            color: signColor,
-          },
+          itemStyle: { color: signColor },
           label: { show: true, color: '#aaa', position: 'bottom' },
           rho: c.rho,
           pValue: c.pValue,
-        } as any)
+        })
 
         edges.push({
           source: centerNodeId,
@@ -95,31 +112,38 @@ const SupplementCorrelationGraph = React.memo(
         tooltip: {
           trigger: 'item',
           confine: true,
-          backgroundColor: '#111111',
-          borderColor: '#3a3a3a80',
-          textStyle: { color: '#f0f0f0' },
-          formatter: (params: any) => {
-            if (params.dataType === 'edge' && params.data) {
-              const sourceLabel = escapeHtml(params.data.sourceName ?? params.data.source)
-              const targetLabel = escapeHtml(params.data.targetName ?? params.data.target)
-              const rho = Number(params.data.value).toFixed(4)
-              const pVal = Number(params.data.pValue).toFixed(4)
+          ...DARK_TOOLTIP_STYLE,
+          formatter: (params: unknown) => {
+            const p = params as
+              | {
+                  dataType?: string
+                  name?: string
+                  data?: {
+                    id?: string
+                    value?: number
+                    pValue?: number
+                    rho?: number
+                    sourceName?: string
+                    targetName?: string
+                    source?: string
+                    target?: string
+                  }
+                }
+              | undefined
+            if (!p) return ''
+            if (p.dataType === 'edge' && p.data) {
+              const sourceLabel = escapeHtml(p.data.sourceName ?? p.data.source)
+              const targetLabel = escapeHtml(p.data.targetName ?? p.data.target)
+              const rho = formatCoeff(Number(p.data.value), 3)
+              const pVal = formatPValue(Number(p.data.pValue))
               return `${sourceLabel} ↔ ${targetLabel}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pVal}</strong>`
             }
-            if (params.dataType === 'node') {
-              if (params.data?.id === centerNodeId) return escapeHtml(params.name)
-
-              // ⚡ Bolt Optimization: Replaced O(N) Array.find() inside the tooltip formatter
-              // with O(1) direct property access. Tooltip formatters fire continuously on mousemove,
-              // making Array.find an expensive operation that can cause main thread hitching.
-              if (
-                params.data &&
-                params.data.rho !== undefined &&
-                params.data.pValue !== undefined
-              ) {
-                return `${escapeHtml(params.name)}<br/>${metricLabel}: <strong>${params.data.rho.toFixed(
-                  4,
-                )}</strong><br/>P-Value: <strong>${params.data.pValue.toFixed(4)}</strong>`
+            if (p.dataType === 'node') {
+              if (p.data?.id === centerNodeId) return escapeHtml(p.name)
+              if (p.data && p.data.rho !== undefined && p.data.pValue !== undefined) {
+                const rho = formatCoeff(Number(p.data.rho), 3)
+                const pStr = formatPValue(Number(p.data.pValue))
+                return `${escapeHtml(p.name)}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pStr}</strong>`
               }
             }
             return ''
@@ -130,7 +154,7 @@ const SupplementCorrelationGraph = React.memo(
             type: 'graph',
             layout: 'force',
             data: nodes,
-            edges: edges,
+            edges,
             roam: true,
             label: {
               position: 'right',
@@ -144,13 +168,15 @@ const SupplementCorrelationGraph = React.memo(
       }
     }, [supplementName, correlations, method])
 
+    if (!correlations || correlations.length === 0) return null
+
     return (
       <div
         className="w-full h-full"
         role="img"
         aria-label={`Biomarker correlation graph for ${supplementName}`}
       >
-        <ReactECharts
+        <EChart
           option={options}
           theme="dark"
           style={{ height: '100%', width: '100%' }}

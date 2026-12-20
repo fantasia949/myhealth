@@ -1,8 +1,9 @@
 import { memo, useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import type { EChartsOption } from 'echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import EChart from '../../../components/charts/EChart'
 
 interface CorrelationVolcanoPlotProps {
   correlations: Array<[string, number, number, number]> // name, statistic, pValue, coeff
@@ -24,24 +25,21 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
     const zeroLogPCap = Math.max(10, Math.ceil(maxNonZeroLogP) + 1)
     let maxPlotLogP = maxNonZeroLogP
 
-    // Optimization: Replace Array.map() with a classic for-loop and dense array push
-    // to avoid closure allocation and function call overhead for each element.
     const data = []
     for (let i = 0; i < correlations.length; i++) {
       const c = correlations[i]
       const name = c[0]
       const pValue = c[2]
       const coeff = c[3]
-      const logPValue = pValue === 0 ? zeroLogPCap : -Math.log10(pValue)
+      const logPValue = pValue <= 0 ? zeroLogPCap : -Math.log10(pValue)
       if (logPValue > maxPlotLogP) maxPlotLogP = logPValue
 
-      let color = '#888888' // Default Gray for insignificant
-
+      let color = '#888888'
       if (pValue <= alpha) {
         if (coeff > 0) {
-          color = CHART_PALETTE[7] // Blue for positive significant
+          color = CHART_PALETTE[7]
         } else if (coeff < 0) {
-          color = CHART_PALETTE[0] // Red for negative significant
+          color = CHART_PALETTE[0]
         }
       }
 
@@ -65,9 +63,20 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
       },
       tooltip: {
         trigger: 'item',
-        formatter: (params: any) => {
-          const p = params.data.value
-          return `${escapeHtml(p[3])}<br/>Correlation: <strong>${p[0].toFixed(4)}</strong><br/>P-Value: <strong>${p[2].toExponential(2)}</strong>`
+        confine: true,
+        ...DARK_TOOLTIP_STYLE,
+        formatter: (params: unknown) => {
+          const p = (params as { data?: { value?: unknown } } | undefined)?.data?.value
+          if (!Array.isArray(p) || p.length < 4) return ''
+          const coeffNum = Number(p[0])
+          const pNum = Number(p[2])
+          const coeffText = Number.isFinite(coeffNum) ? coeffNum.toFixed(4) : 'N/A'
+          const pText = Number.isFinite(pNum)
+            ? pNum <= 0
+              ? `${pNum.toExponential(2)} (capped)`
+              : pNum.toExponential(2)
+            : 'N/A'
+          return `${escapeHtml(String(p[3] ?? ''))}<br/>Correlation: <strong>${coeffText}</strong><br/>P-Value: <strong>${pText}</strong>`
         },
       },
       xAxis: {
@@ -95,7 +104,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
       series: [
         {
           type: 'scatter',
-          data: data,
+          data,
           symbolSize: 8,
           markLine: {
             silent: true,
@@ -114,7 +123,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
 
   return (
     <div role="img" aria-label={`Correlation volcano plot at alpha ${alpha}`}>
-      <ReactECharts option={options} style={CHART_STYLE} theme="dark" notMerge={true} />
+      <EChart option={options} style={CHART_STYLE} theme="dark" notMerge={true} />
     </div>
   )
 })

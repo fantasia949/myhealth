@@ -53,7 +53,7 @@ const nameMapper: Record<string, string> = {
 }
 
 export function normalizeBiomarkerName(name: string): string {
-  return nameMapper[name] || name
+  return Object.hasOwn(nameMapper, name) ? nameMapper[name] : name
 }
 
 export default ([name, values, unit, extra]: Entry): Entry => {

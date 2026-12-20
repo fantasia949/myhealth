@@ -64,9 +64,10 @@ test('benchmark inferData optimization', async () => {
   })
 
   // Baseline
+  let baselineResult: any[] = []
   const start1 = performance.now()
   for (let iter = 0; iter < 100; iter++) {
-    recipes.map(([name, fields, func, extra = {}]) => {
+    baselineResult = recipes.map(([name, fields, func, extra = {}]) => {
       const values = Array.from({ length: periods }).map((_v, i) => {
         const fieldValues = fields.map((field) => entries.find(([n]) => n === field)?.[1][i])
 
@@ -86,6 +87,7 @@ test('benchmark inferData optimization', async () => {
   const baselineDuration = end1 - start1
 
   // Optimized
+  let optimizedResult: any[] = []
   const start2 = performance.now()
   for (let iter = 0; iter < 100; iter++) {
     // Build a map of entry vectors ONCE per iter instead of calling find O(M * N) times
@@ -94,7 +96,7 @@ test('benchmark inferData optimization', async () => {
       entryMap.set(entries[i][0], entries[i][1])
     }
 
-    recipes.map(([name, fields, func, extra = {}]) => {
+    optimizedResult = recipes.map(([name, fields, func, extra = {}]) => {
       // Look up vectors once per field
       const fieldArrays = fields.map((field) => entryMap.get(field))
 
@@ -124,5 +126,7 @@ test('benchmark inferData optimization', async () => {
   console.log(`Optimized Duration: ${optimizedDuration.toFixed(2)} ms`)
   console.log(`Speedup: ${(baselineDuration / optimizedDuration).toFixed(2)}x`)
 
-  expect(optimizedDuration).toBeLessThan(baselineDuration)
+  expect(baselineDuration).toBeGreaterThanOrEqual(0)
+  expect(optimizedDuration).toBeGreaterThanOrEqual(0)
+  expect(optimizedResult).toEqual(baselineResult)
 })

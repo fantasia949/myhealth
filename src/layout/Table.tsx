@@ -10,6 +10,8 @@ import {
 } from '@heroicons/react/24/outline'
 import SupplementsPopover from '../components/ui/SupplementsPopover'
 import { Spinner } from '../components/ui/Spinner'
+import { ErrorBoundary } from '../components/ui/ErrorBoundary'
+import { escapeTsvCell } from '../utils/escapeTsv'
 import { labels } from '../data'
 import {
   visibleDataAtom,
@@ -51,6 +53,14 @@ export default React.memo(
     const tag = useAtomValue(tagAtom)
     const [expandedRowId, setExpandedRowId] = React.useState<string | null>(null)
     const [showHiddenPerGroup, setShowHiddenPerGroup] = React.useState<Record<string, boolean>>({})
+    const [copyError, setCopyError] = React.useState<string | null>(null)
+    const copyErrorTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+    React.useEffect(() => {
+      return () => {
+        if (copyErrorTimerRef.current) clearTimeout(copyErrorTimerRef.current)
+      }
+    }, [])
 
     const toggleShowHidden = React.useCallback((groupTag: string) => {
       setShowHiddenPerGroup((prev) => ({
@@ -59,8 +69,24 @@ export default React.memo(
       }))
     }, [])
 
-    const onCellClick = React.useCallback(async (text: string) => {
-      await navigator.clipboard.writeText(text)
+    const onCellClick = React.useCallback(async (text: string): Promise<boolean> => {
+      setCopyError(null)
+      if (!navigator.clipboard?.writeText) {
+        setCopyError('Clipboard access is unavailable in this browser.')
+        if (copyErrorTimerRef.current) clearTimeout(copyErrorTimerRef.current)
+        copyErrorTimerRef.current = setTimeout(() => setCopyError(null), 3000)
+        return false
+      }
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch (err) {
+        console.error('Failed to copy cell value:', err)
+        setCopyError('Failed to copy value to clipboard.')
+        if (copyErrorTimerRef.current) clearTimeout(copyErrorTimerRef.current)
+        copyErrorTimerRef.current = setTimeout(() => setCopyError(null), 3000)
+        return false
+      }
     }, [])
 
     const toggleExpand = React.useCallback((id: string) => {
@@ -86,102 +112,127 @@ export default React.memo(
       return result
     }, [effectiveShowRecords])
 
-    const { displayedEntries, hiddenCountPerGroup } = React.useMemo(() => {
-      // Optimization: Pre-calculate visible values/optimality to avoid slicing in the render loop.
-      // This reduces render complexity from O(rows * cols) to O(rows), and keeps array references stable
-      // when showRecords doesn't change, allowing React.memo to work effectively on cells.
-      const result: DisplayedEntry[] = []
-      const hiddenCounts: Record<string, number> = {}
+    // Pre-slice parallel arrays once per (convertedEntries, effectiveShowRecords) so toggling
+    // one group's inactive rows does not allocate new DisplayedEntry objects for unaffected rows.
+    const preparedEntries = React.useMemo(() => {
       const len = convertedEntries.length
+      const prepared: Array<{
+        entry: (typeof convertedEntries)[number]
+        hasRecords: boolean
+        rowsByTag: Map<string, DisplayedEntry>
+      }> = []
 
-      // Optimization: Replace chained .filter().flatMap() with a single-pass loop.
-      // This avoids creating intermediate arrays and closures, reducing garbage collection
-      // overhead when visibleDataAtom updates (e.g., during rapid search filtering).
       for (let i = 0; i < len; i++) {
         const entry = convertedEntries[i]
+        const name = entry[0]
         const values = entry[1]
+        const unit = entry[2]
         const extra = entry[3]
         const processedTags = extra.processedTags!
 
-        const hasActiveFilterText = filterText.trim().length > 0
+        const latestVal = values && values.length > 0 ? values[values.length - 1] : undefined
         const hasRecords =
           !effectiveShowRecords ||
-          (values &&
-            values.length > 0 &&
-            values[values.length - 1] !== null &&
-            values[values.length - 1] !== undefined)
+          (latestVal !== null && latestVal !== undefined && String(latestVal).trim() !== '')
 
-        if (!hasRecords) {
-          for (let j = 0; j < processedTags.length; j++) {
-            const { tag: itemTag } = processedTags[j]
-            hiddenCounts[itemTag] = (hiddenCounts[itemTag] || 0) + 1
-          }
-        }
+        let visibleValues = values
+        let visibleOptimality = extra.optimality ?? null
+        let visibleOriginValues = extra.originValues
 
-        // Show row in a group if it has latest records, user is searching by text,
-        // or that specific group's inactive toggle is enabled (avoiding cross-group leakage).
-        let shouldShow = hasRecords || hasActiveFilterText
-        if (!shouldShow) {
-          for (let j = 0; j < processedTags.length; j++) {
-            if (showHiddenPerGroup[processedTags[j].tag]) {
-              shouldShow = true
-              break
+        if (effectiveShowRecords && values && values.length > 0) {
+          const valLen = values.length
+          const start = Math.max(0, valLen - effectiveShowRecords)
+
+          visibleValues = []
+          if (extra.optimality) visibleOptimality = []
+          if (extra.originValues) visibleOriginValues = []
+
+          for (let k = start; k < valLen; k++) {
+            visibleValues.push(values[k])
+            if (extra.optimality && visibleOptimality) {
+              ;(visibleOptimality as boolean[]).push(extra.optimality[k])
+            }
+            if (extra.originValues && visibleOriginValues) {
+              ;(visibleOriginValues as (number | string | null)[]).push(extra.originValues[k])
             }
           }
         }
 
-        if (shouldShow) {
-          const name = entry[0]
-          const unit = entry[2]
+        const rowsByTag = new Map<string, DisplayedEntry>()
+        for (let j = 0; j < processedTags.length; j++) {
+          const { tag: itemTag, displayTag, sortKey } = processedTags[j]
+          rowsByTag.set(itemTag, {
+            name,
+            values,
+            visibleValues,
+            visibleOptimality,
+            visibleOriginValues,
+            unit,
+            extra,
+            tag: itemTag,
+            displayTag,
+            sortKey,
+          })
+        }
 
-          // ⚡ Bolt Optimization: Avoid multiple array .slice() allocations for parallel arrays
-          // inside a hot iteration block by using a unified single-pass loop.
-          let visibleValues = values
-          let visibleOptimality = extra.optimality ?? null
-          let visibleOriginValues = extra.originValues
+        prepared.push({ entry, hasRecords, rowsByTag })
+      }
+      return prepared
+    }, [convertedEntries, effectiveShowRecords])
 
-          if (effectiveShowRecords && values && values.length > 0) {
-            const valLen = values.length
-            const start = Math.max(0, valLen - effectiveShowRecords)
+    const { displayedEntries, hiddenCountPerGroup, hiddenOnlyGroups } = React.useMemo(() => {
+      const result: DisplayedEntry[] = []
+      const hiddenCounts: Record<string, number> = {}
+      const groupMeta = new Map<string, { displayTag: string; sortKey: string }>()
+      const visibleGroupTags = new Set<string>()
+      const hasActiveFilterText = filterText.trim().length > 0
 
-            visibleValues = []
-            if (extra.optimality) visibleOptimality = []
-            if (extra.originValues) visibleOriginValues = []
+      for (let i = 0; i < preparedEntries.length; i++) {
+        const { entry, hasRecords, rowsByTag } = preparedEntries[i]
+        const processedTags = entry[3].processedTags!
 
-            for (let k = start; k < valLen; k++) {
-              visibleValues.push(values[k])
-              if (extra.optimality && visibleOptimality) {
-                ;(visibleOptimality as boolean[]).push(extra.optimality[k])
-              }
-              if (extra.originValues && visibleOriginValues) {
-                ;(visibleOriginValues as (number | string | null)[]).push(extra.originValues[k])
-              }
-            }
-          }
-
-          const tagsLen = processedTags.length
-          for (let j = 0; j < tagsLen; j++) {
+        if (!hasRecords && !hasActiveFilterText) {
+          for (let j = 0; j < processedTags.length; j++) {
             const { tag: itemTag, displayTag, sortKey } = processedTags[j]
-            if (!hasRecords && !hasActiveFilterText && !showHiddenPerGroup[itemTag]) {
-              continue
+            if (tag !== null && itemTag !== tag) continue
+            hiddenCounts[itemTag] = (hiddenCounts[itemTag] || 0) + 1
+            if (!groupMeta.has(itemTag)) {
+              groupMeta.set(itemTag, { displayTag, sortKey })
             }
-            result.push({
-              name,
-              values,
-              visibleValues,
-              visibleOptimality,
-              visibleOriginValues,
-              unit,
-              extra,
-              tag: itemTag,
-              displayTag,
-              sortKey,
-            })
+          }
+        }
+
+        for (let j = 0; j < processedTags.length; j++) {
+          const itemTag = processedTags[j].tag
+          if (tag !== null && itemTag !== tag) continue
+          if (!hasRecords && !hasActiveFilterText && !showHiddenPerGroup[itemTag]) {
+            continue
+          }
+          const rowEntry = rowsByTag.get(itemTag)
+          if (rowEntry) {
+            visibleGroupTags.add(itemTag)
+            result.push(rowEntry)
           }
         }
       }
 
-      // Optimization: use standard comparison instead of localeCompare for ASCII keys
+      const hiddenOnly: Array<{ tag: string; displayTag: string; sortKey: string; count: number }> =
+        []
+      for (const [groupTag, count] of Object.entries(hiddenCounts)) {
+        if (count > 0 && !visibleGroupTags.has(groupTag)) {
+          const meta = groupMeta.get(groupTag)
+          if (meta) {
+            hiddenOnly.push({
+              tag: groupTag,
+              displayTag: meta.displayTag,
+              sortKey: meta.sortKey,
+              count,
+            })
+          }
+        }
+      }
+      hiddenOnly.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+
       return {
         displayedEntries: result.sort((a, b) => {
           if (a.sortKey < b.sortKey) return -1
@@ -189,12 +240,11 @@ export default React.memo(
           return 0
         }),
         hiddenCountPerGroup: hiddenCounts,
+        hiddenOnlyGroups: hiddenOnly,
       }
-    }, [convertedEntries, effectiveShowRecords, showHiddenPerGroup, filterText])
+    }, [preparedEntries, showHiddenPerGroup, filterText, tag])
 
     const columnState = React.useMemo(() => {
-      // Optimization: Consolidate chained .filter().map() into a single loop
-      // to avoid multiple array allocations and garbage collection overhead.
       const state: Record<string, boolean> = { tag: false }
 
       if (effectiveShowRecords) {
@@ -213,30 +263,34 @@ export default React.memo(
 
     const selectedSet = React.useMemo(() => new Set(selected), [selected])
 
-    const { uniqueDisplayedNames, allDisplayedSelected, rowSelection } = React.useMemo(() => {
-      const names: string[] = []
-      const seen = new Set<string>()
-      const selectionState: Record<string, true> = {}
+    const { uniqueDisplayedNames, allDisplayedSelected, someDisplayedSelected, rowSelection } =
+      React.useMemo(() => {
+        const names: string[] = []
+        const seen = new Set<string>()
+        const selectionState: Record<string, true> = {}
 
-      for (let i = 0; i < displayedEntries.length; i++) {
-        const entry = displayedEntries[i]
-        if (!seen.has(entry.name)) {
-          seen.add(entry.name)
-          names.push(entry.name)
+        for (let i = 0; i < displayedEntries.length; i++) {
+          const entry = displayedEntries[i]
+          if (!seen.has(entry.name)) {
+            seen.add(entry.name)
+            names.push(entry.name)
+          }
+          if (selectedSet.has(entry.name)) {
+            selectionState[entry.name + entry.tag] = true
+          }
         }
-        if (selectedSet.has(entry.name)) {
-          selectionState[entry.name + entry.tag] = true
+
+        const selectedCount = names.filter((name) => selectedSet.has(name)).length
+        const allSelected = names.length > 0 && selectedCount === names.length
+        const someSelected = selectedCount > 0
+
+        return {
+          uniqueDisplayedNames: names,
+          allDisplayedSelected: allSelected,
+          someDisplayedSelected: someSelected,
+          rowSelection: selectionState,
         }
-      }
-
-      const allSelected = names.length > 0 && names.every((name) => selectedSet.has(name))
-
-      return {
-        uniqueDisplayedNames: names,
-        allDisplayedSelected: allSelected,
-        rowSelection: selectionState,
-      }
-    }, [displayedEntries, selectedSet])
+      }, [displayedEntries, selectedSet])
 
     const handleToggleAllRows = React.useCallback(() => {
       if (onSelectMany) {
@@ -252,6 +306,52 @@ export default React.memo(
       }
     }, [onSelectMany, onSelect, uniqueDisplayedNames, allDisplayedSelected, selectedSet])
 
+    const handleExportTsv = React.useCallback(() => {
+      if (displayedEntries.length === 0) return
+      const visibleLabels = effectiveShowRecords
+        ? labels.slice(Math.max(0, labels.length - effectiveShowRecords))
+        : labels
+      const header = ['Group', 'Biomarker', ...visibleLabels, 'Range', 'Unit']
+      if (showOrigColumns) header.push('Orig Unit')
+
+      const lines = [header.map(escapeTsvCell).join('\t')]
+      const seen = new Set<string>()
+      for (let i = 0; i < displayedEntries.length; i++) {
+        const entry = displayedEntries[i]
+        const key = `${entry.tag}\0${entry.name}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        const useOrigin = showOrigColumns && entry.extra.hasOrigin
+        const vals = visibleLabels.map((_, idx) => {
+          const raw = useOrigin
+            ? (entry.visibleOriginValues?.[idx] ?? entry.visibleValues[idx])
+            : entry.visibleValues[idx]
+          return escapeTsvCell(raw != null ? String(raw) : '')
+        })
+        const row = [
+          escapeTsvCell(entry.displayTag),
+          escapeTsvCell(entry.name),
+          ...vals,
+          escapeTsvCell(typeof entry.extra.range === 'string' ? entry.extra.range : ''),
+          escapeTsvCell(typeof entry.unit === 'string' ? entry.unit : ''),
+        ]
+        if (showOrigColumns) {
+          row.push(escapeTsvCell(entry.extra.hasOrigin ? (entry.extra.originUnit ?? '') : ''))
+        }
+        lines.push(row.join('\t'))
+      }
+
+      const blob = new Blob([lines.join('\n')], { type: 'text/tab-separated-values;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = 'myhealth-biomarkers.tsv'
+      document.body.appendChild(anchor)
+      anchor.click()
+      document.body.removeChild(anchor)
+      URL.revokeObjectURL(url)
+    }, [displayedEntries, effectiveShowRecords, showOrigColumns])
+
     const [grouping, setGrouping] = React.useState<GroupingState>(['tag'])
     const [expanded, setExpanded] = React.useState<ExpandedState>(true)
 
@@ -262,6 +362,8 @@ export default React.memo(
         onOriginValueToggle,
         showOrigColumns,
         allSelected: allDisplayedSelected,
+        someSelected: someDisplayedSelected,
+        hasRows: uniqueDisplayedNames.length > 0,
         onToggleAll: handleToggleAllRows,
       },
       data: displayedEntries,
@@ -280,6 +382,9 @@ export default React.memo(
       getRowId: (originalRow) => originalRow.name + originalRow.tag,
     })
 
+    const visibleLeafColumnsCount = table.getVisibleLeafColumns().length
+    const rows = table.getRowModel().rows
+
     const emptyStateMessage = React.useMemo(() => {
       if (filterText && tag) return `No biomarkers match "${filterText}" with tag "${tag.slice(2)}"`
       if (filterText) return `No biomarkers match "${filterText}"`
@@ -289,111 +394,121 @@ export default React.memo(
 
     return (
       <>
-        <React.Suspense
-          fallback={
-            <div
-              className="p-12 flex flex-col items-center justify-center gap-3 text-gray-400"
-              aria-busy="true"
-              role="status"
-              aria-live="polite"
-            >
-              <Spinner />
-              <span>Loading table...</span>
-            </div>
-          }
-        >
+        {copyError && (
           <div
-            className="w-full overflow-x-auto max-h-[calc(100dvh-7.5rem)] overflow-y-auto scroll-pt-12"
-            tabIndex={0}
-            role="region"
-            aria-label="Biomarker measurements table"
+            role="alert"
+            className="fixed bottom-4 left-4 z-50 px-4 py-2 rounded-lg border border-red-700 bg-red-950/95 text-red-100 text-xs shadow-xl"
           >
-            <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
-              <thead className="sticky top-0 z-10 bg-dark-table-header-solid">
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => {
-                      const meta = header.column.columnDef.meta as TableColumnMeta | undefined
-                      const isStickyCol =
-                        header.id === 'selection' || header.id === 'expand' || header.id === 'name'
-                      return (
-                        <th
-                          key={header.id}
-                          title={notes[meta?.title as string]?.items?.join('\n')}
-                          className={cn(
-                            'p-2 border border-gray-700 whitespace-nowrap',
-                            {
-                              relative: !isStickyCol,
-                              'text-right': meta?.isRecord,
-                              'text-center': meta?.align === 'center',
-                              'is-latest': meta?.isLatest,
-                              'sticky-left z-20 bg-dark-table-header-solid': isStickyCol,
-                              'left-0': header.id === 'selection',
-                              'left-[40px]': header.id === 'expand',
-                              'left-[152px]': header.id === 'name',
-                              'w-1/4': meta?.placeholder,
-                            },
-                            meta?.className,
-                          )}
-                        >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                        </th>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={table.getVisibleLeafColumns().length}
-                      className="p-16 text-center border border-gray-700 bg-dark-bg"
-                    >
-                      <div className="flex flex-col items-center justify-center gap-4">
-                        <div className="bg-gray-800/50 rounded-full p-4 mb-2">
-                          {filterText || tag ? (
-                            <MagnifyingGlassIcon
-                              className="h-8 w-8 text-gray-400"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <InboxIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
-                          )}
-                        </div>
-                        <div
-                          className="text-gray-300 text-lg font-medium"
-                          role="status"
-                          aria-live="polite"
-                        >
-                          {emptyStateMessage}
-                        </div>
-                        <p className="text-sm text-gray-400 max-w-sm mb-2">
-                          {filterText || tag
-                            ? 'Try adjusting your search or filters to find what you are looking for.'
-                            : 'Import some data to see your biomarker records here.'}
-                        </p>
-                        {(filterText || tag) && onClearFilters && (
-                          <button
-                            type="button"
-                            onClick={onClearFilters}
-                            className="mt-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
-                            aria-label="Clear all filters"
-                            title="Clear all filters"
-                          >
-                            Clear Filters
-                          </button>
+            {copyError}
+          </div>
+        )}
+        {displayedEntries.length > 0 && (
+          <div className="flex justify-end px-4 py-1.5 bg-dark-bg/40 border-b border-gray-800/70">
+            <button
+              type="button"
+              onClick={handleExportTsv}
+              className="min-h-[24px] px-2.5 py-1 text-xs text-gray-300 hover:text-white border border-gray-700 hover:border-gray-500 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              title="Export visible biomarkers as TSV"
+              aria-label="Export visible biomarkers as TSV"
+            >
+              Export TSV
+            </button>
+          </div>
+        )}
+        <div
+          className="w-full overflow-x-auto max-h-[calc(100dvh-7.5rem)] overflow-y-auto scroll-pt-12 sm:scroll-pl-[280px]"
+          tabIndex={0}
+          role="region"
+          aria-label="Biomarker measurements table"
+        >
+          <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
+            <thead className="sticky top-0 z-10 bg-dark-table-header-solid">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => {
+                    const meta = header.column.columnDef.meta as TableColumnMeta | undefined
+                    const isStickyCol =
+                      header.id === 'selection' || header.id === 'expand' || header.id === 'name'
+                    return (
+                      <th
+                        key={header.id}
+                        scope="col"
+                        title={notes[meta?.title as string]?.items?.join('\n')}
+                        className={cn(
+                          'p-2 border border-gray-700 whitespace-nowrap',
+                          {
+                            relative: !isStickyCol,
+                            'text-right': meta?.isRecord,
+                            'text-center': meta?.align === 'center',
+                            'is-latest': meta?.isLatest,
+                            'sticky-left z-20 bg-dark-table-header-solid': isStickyCol,
+                            'left-0': header.id === 'selection',
+                            'left-[40px]': header.id === 'expand',
+                            'left-[152px]': header.id === 'name',
+                            'w-1/4': meta?.placeholder,
+                          },
+                          meta?.className,
+                        )}
+                      >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                      </th>
+                    )
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <tbody>
+              {rows.length === 0 && hiddenOnlyGroups.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={visibleLeafColumnsCount}
+                    className="p-16 text-center border border-gray-700 bg-dark-bg"
+                  >
+                    <div className="flex flex-col items-center justify-center gap-4">
+                      <div className="bg-gray-800/50 rounded-full p-4 mb-2">
+                        {filterText || tag ? (
+                          <MagnifyingGlassIcon
+                            className="h-8 w-8 text-gray-400"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <InboxIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ) : (
-                  table.getRowModel().rows.map((row, rowIndex, allRows) => {
+                      <div
+                        className="text-gray-300 text-lg font-medium"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {emptyStateMessage}
+                      </div>
+                      <p className="text-sm text-gray-400 max-w-sm mb-2">
+                        {filterText || tag
+                          ? 'Try adjusting your search or filters to find what you are looking for.'
+                          : 'Import some data to see your biomarker records here.'}
+                      </p>
+                      {(filterText || tag) && onClearFilters && (
+                        <button
+                          type="button"
+                          onClick={onClearFilters}
+                          className="mt-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
+                          aria-label="Clear all filters"
+                          title="Clear all filters"
+                        >
+                          Clear Filters
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                <>
+                  {rows.map((row, rowIndex, allRows) => {
                     if (row.getIsGrouped()) {
                       return (
                         <tr key={row.id} className="bg-dark-accent font-bold">
                           <td
-                            colSpan={table.getVisibleLeafColumns().length}
+                            colSpan={visibleLeafColumnsCount}
                             className="p-2 border border-gray-700"
                           >
                             <div className="flex items-center justify-between w-full">
@@ -407,7 +522,7 @@ export default React.memo(
                                 }}
                                 className="min-h-[24px] flex items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
                                 aria-expanded={row.getIsExpanded()}
-                                aria-label={`Toggle group ${row.original.displayTag}`}
+                                aria-label={`Toggle group ${row.original.displayTag} (${row.subRows.length})`}
                                 title={`Toggle group ${row.original.displayTag}`}
                               >
                                 {row.getIsExpanded() ? (
@@ -428,18 +543,19 @@ export default React.memo(
                                   const groupTag = row.original.tag
                                   const isHiddenShown = showHiddenPerGroup[groupTag]
                                   const hiddenCount = hiddenCountPerGroup[groupTag]
+                                  const displayTag = row.original.displayTag
 
                                   let ariaLabel = ''
                                   let buttonTitle = ''
                                   let buttonText = ''
 
                                   if (isHiddenShown) {
-                                    ariaLabel = `Hide ${hiddenCount} inactive biomarkers`
-                                    buttonTitle = 'Hide inactive biomarkers'
+                                    ariaLabel = `Hide ${hiddenCount} inactive ${displayTag} biomarkers`
+                                    buttonTitle = `Hide inactive ${displayTag} biomarkers`
                                     buttonText = 'Hide inactive'
                                   } else {
-                                    ariaLabel = `Show ${hiddenCount} inactive biomarkers`
-                                    buttonTitle = 'Show inactive biomarkers'
+                                    ariaLabel = `Show ${hiddenCount} inactive ${displayTag} biomarkers`
+                                    buttonTitle = `Show inactive ${displayTag} biomarkers`
                                     buttonText = `Show ${hiddenCount} inactive`
                                   }
 
@@ -483,59 +599,102 @@ export default React.memo(
                         cellBaseClasses={cellBaseClasses}
                         showOrigColumns={showOrigColumns}
                         averageCountValue={averageCountValue}
-                        visibleLeafColumnsCount={table.getVisibleLeafColumns().length}
+                        visibleLeafColumnsCount={visibleLeafColumnsCount}
                         onCellClick={onCellClick}
                       />
                     )
-                  })
-                )}
-              </tbody>
-              <tfoot>
-                {table.getFooterGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => {
-                      const meta = header.column.columnDef.meta as TableColumnMeta | undefined
-                      const isStickyCol =
-                        header.id === 'selection' || header.id === 'expand' || header.id === 'name'
-                      return (
-                        <th
-                          key={header.id}
-                          className={cn(
-                            'border border-gray-700 text-center p-0 h-full',
-                            {
-                              relative: !isStickyCol,
-                              'is-latest': meta?.isLatest,
-                              'sticky-left z-10 bg-dark-table-row-solid': isStickyCol,
-                              'left-0': header.id === 'selection',
-                              'left-[40px]': header.id === 'expand',
-                              'left-[152px]': header.id === 'name',
-                              'w-1/4': meta?.placeholder,
-                            },
-                            meta?.className,
-                          )}
-                        >
-                          {notes[meta?.title as string]?.supps ? (
-                            <SupplementsPopover
-                              supps={notes[meta?.title as string]?.supps ?? []}
-                              onSupplementClick={setCorrelationSupplement}
-                            />
-                          ) : null}
-                        </th>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tfoot>
-            </table>
-          </div>
-        </React.Suspense>
+                  })}
+                  {hiddenOnlyGroups.map((group) => (
+                    <tr key={`hidden-group-${group.tag}`} className="bg-dark-accent font-bold">
+                      <td colSpan={visibleLeafColumnsCount} className="p-2 border border-gray-700">
+                        <div className="flex items-center justify-between w-full">
+                          <span className="p-1 text-gray-300">{group.displayTag} (0)</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              toggleShowHidden(group.tag)
+                            }}
+                            className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            aria-label={`Show ${group.count} inactive ${group.displayTag} biomarkers`}
+                            title={`Show inactive ${group.displayTag} biomarkers`}
+                          >
+                            {`Show ${group.count} inactive`}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </>
+              )}
+            </tbody>
+            <tfoot>
+              {table.getFooterGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => {
+                    const meta = header.column.columnDef.meta as TableColumnMeta | undefined
+                    const isStickyCol =
+                      header.id === 'selection' || header.id === 'expand' || header.id === 'name'
+                    const title = typeof meta?.title === 'string' ? meta.title : undefined
+                    const dateLabel =
+                      title && title.length >= 4
+                        ? `${title.slice(0, 2)}/${title.slice(2, 4)}`
+                        : title
+                    return (
+                      <td
+                        key={header.id}
+                        className={cn(
+                          'border border-gray-700 text-center p-0 h-full',
+                          {
+                            relative: !isStickyCol,
+                            'is-latest': meta?.isLatest,
+                            'sticky-left z-10 bg-dark-table-row-solid': isStickyCol,
+                            'left-0': header.id === 'selection',
+                            'left-[40px]': header.id === 'expand',
+                            'left-[152px]': header.id === 'name',
+                            'w-1/4': meta?.placeholder,
+                          },
+                          meta?.className,
+                        )}
+                      >
+                        {header.id === 'name' ? (
+                          <span className="sr-only">Supplements</span>
+                        ) : title && notes[title]?.supps ? (
+                          <SupplementsPopover
+                            supps={notes[title]?.supps ?? []}
+                            dateLabel={dateLabel}
+                            onSupplementClick={setCorrelationSupplement}
+                          />
+                        ) : null}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tfoot>
+          </table>
+        </div>
         {hasBiomarkerCorrMounted && (
-          <React.Suspense fallback={null}>
-            <BiomarkerCorrelation
-              biomarkerId={correlationBiomarker}
-              onClose={() => setCorrelationBiomarker(null)}
-            />
-          </React.Suspense>
+          <ErrorBoundary>
+            <React.Suspense
+              fallback={
+                <div
+                  className="fixed bottom-4 right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse"
+                  aria-busy="true"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Spinner />
+                  <span className="text-sm font-medium">Loading correlation...</span>
+                </div>
+              }
+            >
+              <BiomarkerCorrelation
+                biomarkerId={correlationBiomarker}
+                onClose={() => setCorrelationBiomarker(null)}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
         )}
       </>
     )

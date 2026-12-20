@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react'
 import { useAtomValue } from 'jotai'
 import { rankedDataMapAtom } from '../../atom/dataAtom'
-import ReactECharts from 'echarts-for-react'
+import EChart from './EChart'
 import type {
   GridComponentOption,
   XAXisComponentOption,
@@ -11,6 +11,7 @@ import type {
 } from 'echarts'
 import type { CallbackDataParams } from 'echarts/types/dist/shared'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../config/echarts'
 import { formattedLabels } from '../../data'
 import { escapeHtml } from '../../utils/escapeHtml'
 
@@ -113,7 +114,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           name: showXLabel ? keys[j] : '',
           nameLocation: 'middle',
           nameGap: 24,
-          nameTextStyle: { fontSize: 10 },
+          nameTextStyle: { fontSize: 10, width: 64, overflow: 'truncate' },
           splitLine: { show: false },
           axisLabel: { show: showXLabel, hideOverlap: true, fontSize: 10 },
           axisTick: { show: showXLabel },
@@ -129,7 +130,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           name: showYLabel ? keys[i] : '',
           nameLocation: 'middle',
           nameGap: 24,
-          nameTextStyle: { fontSize: 10 },
+          nameTextStyle: { fontSize: 10, width: 64, overflow: 'truncate' },
           splitLine: { show: false },
           axisLabel: { show: showYLabel, hideOverlap: true, fontSize: 10 },
           axisTick: { show: showYLabel },
@@ -161,24 +162,26 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
       tooltip: {
         trigger: 'item',
         confine: true,
-        backgroundColor: '#111111',
-        borderColor: '#3a3a3a80',
-        textStyle: {
-          color: '#f0f0f0',
-        },
+        ...DARK_TOOLTIP_STYLE,
         formatter: (p: CallbackDataParams | CallbackDataParams[]) => {
           const params = (Array.isArray(p) ? p[0] : p) as CallbackDataParams & {
-            encode: { x: number[]; y: number[] }
-            value: (string | number)[]
-            marker: string
+            encode?: { x?: number[]; y?: number[] }
+            value?: (string | number)[]
+            marker?: string
           }
-          if (params.value) {
+          const xIdx = params?.encode?.x?.[0]
+          const yIdx = params?.encode?.y?.[0]
+          if (
+            Array.isArray(params?.value) &&
+            typeof xIdx === 'number' &&
+            typeof yIdx === 'number'
+          ) {
             const date = escapeHtml(params.value[0])
-            const valX = escapeHtml(params.value[params.encode.x[0]])
-            const valY = escapeHtml(params.value[params.encode.y[0]])
-            const nameX = escapeHtml(keys[params.encode.x[0] - 1])
-            const nameY = escapeHtml(keys[params.encode.y[0] - 1])
-            return `<strong>${date}</strong><br/>${params.marker} ${nameX}: <strong>${valX}</strong><br/>${params.marker} ${nameY}: <strong>${valY}</strong>`
+            const valX = escapeHtml(params.value[xIdx])
+            const valY = escapeHtml(params.value[yIdx])
+            const nameX = escapeHtml(keys[xIdx - 1])
+            const nameY = escapeHtml(keys[yIdx - 1])
+            return `<strong>${date}</strong><br/>${params.marker ?? ''} ${nameX}: <strong>${valX}</strong><br/>${params.marker ?? ''} ${nameY}: <strong>${valY}</strong>`
           }
           return ''
         },
@@ -195,7 +198,20 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
     return opt
   }, [keys, rankedDataMap])
 
-  if (!options) return null
+  if (!options) {
+    if (keys.length < 2) return null
+    return (
+      <div
+        className="w-full mt-8 px-2 sm:px-8 py-8 border-t border-gray-800 text-center text-sm text-gray-400"
+        role="status"
+        aria-live="polite"
+      >
+        No overlapping measurements available for the rank scatter matrix.
+      </div>
+    )
+  }
+
+  const minMatrixSize = Math.max(360, keys.length * 120)
 
   return (
     <div className="w-full mt-8 px-2 sm:px-8 py-4 border-t border-gray-800">
@@ -203,16 +219,24 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
         Correlation Rank Scatter Matrix
       </h3>
       <div
-        className="relative w-full aspect-square max-h-[800px] mx-auto"
-        role="img"
-        aria-label={`Correlation rank scatter matrix for ${keys.join(', ')}`}
+        className="w-full overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+        tabIndex={0}
+        role="region"
+        aria-label={`Scrollable correlation rank scatter matrix for ${keys.join(', ')}`}
       >
-        <ReactECharts
-          option={options}
-          style={{ height: '100%', width: '100%' }}
-          theme="dark"
-          notMerge={true}
-        />
+        <div
+          className="relative w-full max-w-[800px] aspect-square max-h-[800px] mx-auto"
+          style={{ minWidth: minMatrixSize, minHeight: minMatrixSize }}
+          role="img"
+          aria-label={`Correlation rank scatter matrix for ${keys.join(', ')}`}
+        >
+          <EChart
+            option={options}
+            style={{ height: '100%', width: '100%' }}
+            theme="dark"
+            notMerge={true}
+          />
+        </div>
       </div>
     </div>
   )

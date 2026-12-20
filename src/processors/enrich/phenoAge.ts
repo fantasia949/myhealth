@@ -1,4 +1,6 @@
-const parse = (val: number | string): number => (typeof val === 'string' ? parseFloat(val) : val)
+import { parseFiniteNumber } from '../stats'
+
+const parse = (val: number | string): number => parseFiniteNumber(val)
 
 // https://www.longevityadvice.com/free-biological-age-calculator/
 export function getPhenotypicAge(
@@ -16,7 +18,7 @@ export function getPhenotypicAge(
   const alb = parse(albumin) * 10
   // g/L
   const creat = parse(creatinine) * 88.401
-  // mg/dL
+  // umol/L
   const gluc = parse(glucose) * 0.0555
   // mmol/L
   const crpVal = parse(crp)
@@ -59,22 +61,14 @@ export function getPhenotypicAge(
     bWhiteBloodCellCount * wbc +
     bChronologicalAge * age
 
-  // M calculation
+  // Exact simplification of alpha + ln(beta * ln(1 - M)) / 0.09165 where
+  // ln(1 - M) = (gamma * exp(xb)) / lambda avoids catastrophic cancellation / NaN for extreme xb.
   const gamma = -1.51714
   const lambda = 0.0076927
-  const M = 1 - Math.exp((gamma * Math.exp(xb)) / lambda)
-  if (!Number.isFinite(M) || 1 - M <= 0) {
-    return NaN
-  }
-
-  // Phenotypic Age calculation
   const alpha = 141.50225
   const beta = -0.00553
-  const inner = beta * Math.log(1 - M)
-  if (!Number.isFinite(inner) || inner <= 0) {
-    return NaN
-  }
-  const phenoAge = alpha + Math.log(inner) / 0.09165
+  const logCoeff = Math.log((beta * gamma) / lambda)
+  const phenoAge = alpha + (logCoeff + xb) / 0.09165
 
   return Number.isFinite(phenoAge) ? phenoAge : NaN
 }
@@ -93,7 +87,7 @@ export function getPhenotypicAge2(
 ) {
   // Convert biomarker inputs
   const albumin_g_L = parse(albumin) * 10
-  const creatinine_umol_L = parse(creatinine) * 88.4
+  const creatinine_umol_L = parse(creatinine) * 88.401
   const glucose_mmol_L = parse(glucose) * 0.0555
   const crpVal = parse(cReactiveProtein)
 
@@ -119,7 +113,7 @@ export function getPhenotypicAge2(
   const term_lymphocyte = lymph * -0.012
   const term_mean_cell_volume = mean_cv * 0.0268
   const term_red_cell_dist_width = r_dw * 0.3306
-  const term_alkaline_phosphatase = alp * 0.0019
+  const term_alkaline_phosphatase = alp * 0.00188
   const term_white_blood_cell_count = wbc * 0.0554
   const term_age = age * 0.0804
 
@@ -137,22 +131,13 @@ export function getPhenotypicAge2(
     term_age +
     b0
 
-  // Adjust Mortality Score calculation
+  // Exact closed-form simplification avoiding M = 1 - exp(...) / ln(1 - M) precision loss
   const gamma = 0.0076927
   const t_months = 120
-  const mort_score_part = 1 - Math.exp((-Math.exp(xb) * (Math.exp(gamma * t_months) - 1)) / gamma)
+  const logCoeff = Math.log((0.00553 * (Math.exp(gamma * t_months) - 1)) / gamma)
+  const ptypic_age = 141.50225 + (logCoeff + xb) / 0.09165
 
-  if (!Number.isFinite(mort_score_part) || mort_score_part <= 0 || 1 - mort_score_part <= 0) {
-    return NaN
-  }
-
-  // Calculate Phenotypic Age using Mortality Score
-  const inner = -0.00553 * Math.log(1 - mort_score_part)
-  if (!Number.isFinite(inner) || inner <= 0) {
-    return NaN
-  }
-  const ptypic_age = 141.50225 + Math.log(inner) / 0.09165
-
+  // Empirical logistic rescaling for DNAm PhenoAge (non-monotonic only at extreme ages > 130)
   const dnam_phenoage = ptypic_age / (1 + 1.28047 * Math.exp(0.0344329 * (-182.344 + ptypic_age)))
 
   return Number.isFinite(dnam_phenoage) ? dnam_phenoage : NaN

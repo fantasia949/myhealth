@@ -1,40 +1,29 @@
 import { GistFile } from './gist.types'
 import { AI_RESULTS_GIST_ID, QUICK_NOTE_FILENAME, QUICK_NOTE_GIST_ID } from '../config/gist'
+import { createTimeoutController } from '../utils/fetchTimeout'
+import { isAbortError } from '../utils/error'
 
-const GIST_TIMEOUT_MS = 30_000
-
-function createTimeoutController(externalSignal?: AbortSignal, timeoutMs = GIST_TIMEOUT_MS) {
-  const controller = new AbortController()
-  let timedOut = false
-  const timeoutId = globalThis.setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-
-  const handleAbort = () => {
-    controller.abort()
-  }
-  if (externalSignal?.aborted) {
-    controller.abort()
-  } else {
-    externalSignal?.addEventListener('abort', handleAbort, { once: true })
-  }
-
-  return {
-    signal: controller.signal,
-    isTimedOut: () => timedOut,
-    cleanup: () => {
-      globalThis.clearTimeout(timeoutId)
-      externalSignal?.removeEventListener('abort', handleAbort)
-    },
-  }
+interface GistApiFile {
+  filename?: unknown
+  content?: unknown
+  truncated?: unknown
 }
 
-async function parseGistJson(response: Response, action: string): Promise<any> {
+interface GistApiResponse {
+  html_url?: unknown
+  files?: Record<string, GistApiFile | undefined>
+}
+
+async function parseGistJson(response: Response, action: string): Promise<GistApiResponse> {
   try {
-    return await response.json()
+    const parsed: unknown = await response.json()
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error(`${action}: Invalid JSON response from GitHub.`)
+    }
+    return parsed as GistApiResponse
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') throw err
+    if (isAbortError(err)) throw err
+    if (err instanceof Error && err.message.startsWith(`${action}:`)) throw err
     throw new Error(`${action}: Invalid JSON response from GitHub.`)
   }
 }
@@ -42,12 +31,18 @@ async function parseGistJson(response: Response, action: string): Promise<any> {
 async function formatGistError(action: string, response: Response): Promise<string> {
   let detail = response.statusText
   try {
-    const errBody = await response.json()
-    if (errBody && typeof errBody.message === 'string' && errBody.message) {
-      detail = errBody.message
+    const errBody: unknown = await response.json()
+    if (
+      typeof errBody === 'object' &&
+      errBody !== null &&
+      'message' in errBody &&
+      typeof (errBody as { message?: unknown }).message === 'string' &&
+      (errBody as { message: string }).message
+    ) {
+      detail = (errBody as { message: string }).message
     }
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') throw err
+    if (isAbortError(err)) throw err
     // Ignore non-JSON error body
   }
   const statusPart = response.status ? `${response.status}` : ''
@@ -66,7 +61,10 @@ export async function createGist(
     throw new Error('Gist token is required to create a gist.')
   }
   const prefix = 'biomarker'
-  const sanitizedKeys = keys.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'analysis'
+  const sanitizedKeys =
+    (keys.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'analysis')
+      .slice(0, 120)
+      .replace(/_+$/g, '') || 'analysis'
   const fileName = `${prefix}_${sanitizedKeys}_${Date.now()}.md`
   const timeout = createTimeoutController(signal)
   try {
@@ -100,13 +98,17 @@ export async function createGist(
     const htmlUrl = typeof data?.html_url === 'string' ? data.html_url : ''
     try {
       const parsedUrl = new URL(htmlUrl)
-      if (parsedUrl.protocol !== 'https:') {
-        throw new Error('Unexpected protocol')
+      if (
+        parsedUrl.origin !== 'https://gist.github.com' ||
+        parsedUrl.username !== '' ||
+        parsedUrl.password !== ''
+      ) {
+        throw new Error('Unexpected URL')
       }
+      return parsedUrl.href
     } catch {
       throw new Error('Failed to create gist: Invalid URL returned by GitHub.')
     }
-    return htmlUrl
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
       throw new Error('Failed to create gist: Request timed out.')
@@ -148,12 +150,18 @@ export async function getGistFiles(
     const data = await parseGistJson(response, 'Failed to fetch gist files')
     if (!data?.files || typeof data.files !== 'object') return []
 
-    return (Object.values(data.files) as { filename: string; content?: string | null }[]).map(
-      (file) => ({
+    return Object.values(data.files)
+      .filter(
+        (file): file is { filename: string; content?: string | null; truncated?: boolean } =>
+          !!file &&
+          typeof file === 'object' &&
+          typeof (file as { filename?: unknown }).filename === 'string',
+      )
+      .map((file) => ({
         filename: file.filename,
-        content: file.content || '',
-      }),
-    )
+        content: typeof file.content === 'string' ? file.content : '',
+        truncated: file.truncated === true,
+      }))
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
       throw new Error('Failed to fetch gist files: Request timed out.')
@@ -169,7 +177,7 @@ export async function fetchQuickNote(
   gistId = QUICK_NOTE_GIST_ID,
   filename = QUICK_NOTE_FILENAME,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<{ content: string; truncated: boolean }> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
@@ -193,10 +201,19 @@ export async function fetchQuickNote(
 
     const data = await parseGistJson(response, 'Failed to fetch note')
     const fileObj = data?.files?.[filename]
-    if (!fileObj || fileObj.content === ' ') {
-      return ''
+    if (!fileObj) {
+      return { content: '', truncated: false }
     }
-    return fileObj.content || ''
+    if (fileObj.truncated === true) {
+      return {
+        content: typeof fileObj.content === 'string' ? fileObj.content : '',
+        truncated: true,
+      }
+    }
+    if (fileObj.content === ' ') {
+      return { content: '', truncated: false }
+    }
+    return { content: typeof fileObj.content === 'string' ? fileObj.content : '', truncated: false }
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
       throw new Error('Failed to fetch note: Request timed out.')

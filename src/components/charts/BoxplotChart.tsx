@@ -1,9 +1,12 @@
 import { memo, useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { useAtomValue } from 'jotai'
+import { dataMapAtom } from '../../atom/dataAtom'
 import { labels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
+import EChart from './EChart'
 
 interface BoxplotChartProps {
   name: string
@@ -15,15 +18,12 @@ const echartsOptions = {
   theme: 'dark',
   backgroundColor: 'transparent',
   tooltip: {
-    trigger: 'item',
+    trigger: 'item' as const,
+    confine: true,
     axisPointer: {
-      type: 'shadow',
+      type: 'shadow' as const,
     },
-    backgroundColor: '#111111',
-    borderColor: '#3a3a3a80',
-    textStyle: {
-      color: '#f0f0f0',
-    },
+    ...DARK_TOOLTIP_STYLE,
   },
   grid: {
     left: '4%',
@@ -32,7 +32,7 @@ const echartsOptions = {
     containLabel: true,
   },
   xAxis: {
-    type: 'category',
+    type: 'category' as const,
     boundaryGap: true,
     nameGap: 30,
     splitArea: {
@@ -43,7 +43,7 @@ const echartsOptions = {
     },
   },
   yAxis: {
-    type: 'value',
+    type: 'value' as const,
     name: 'Value',
     scale: true,
     splitArea: {
@@ -61,8 +61,6 @@ function prepareBoxplotData(data: number[][]) {
     const rawSeries = data[i]
     if (rawSeries.length === 0) continue
 
-    // ⚡ Bolt Optimization: Replace arr.slice().sort(...) with a dense array copy
-    // and standard sort to avoid V8 sparse array allocation and chained closure creation.
     const series = new Float64Array(rawSeries.length)
     for (let k = 0; k < rawSeries.length; k++) {
       series[k] = rawSeries[k]
@@ -72,7 +70,6 @@ function prepareBoxplotData(data: number[][]) {
     const min = series[0]
     const max = series[series.length - 1]
 
-    // Simple percentile calculator
     const getPercentile = (p: number) => {
       const index = (series.length - 1) * p
       const lower = Math.floor(index)
@@ -94,25 +91,21 @@ function prepareBoxplotData(data: number[][]) {
     let actualMin = Number.MAX_VALUE
     let actualMax = -Number.MAX_VALUE
 
+    const boxIndex = boxData.length
     for (let j = 0; j < series.length; j++) {
       const val = series[j]
       if (val < lowerInnerFence || val > upperInnerFence) {
-        seriesOutliers.push([i, val])
+        seriesOutliers.push([boxIndex, val])
       } else {
         if (val < actualMin) actualMin = val
         if (val > actualMax) actualMax = val
       }
     }
 
-    // In boxplot: [min, Q1, median, Q3, max]
-    // using actual min/max inside fences to draw whiskers
-    boxData.push([
-      actualMin === Number.MAX_VALUE ? min : actualMin,
-      q1,
-      median,
-      q3,
-      actualMax === -Number.MAX_VALUE ? max : actualMax,
-    ])
+    // Clamp whiskers to box edges so linearly interpolated quartiles never invert past whiskers
+    const whiskerMin = actualMin === Number.MAX_VALUE ? min : Math.min(actualMin, q1)
+    const whiskerMax = actualMax === -Number.MAX_VALUE ? max : Math.max(actualMax, q3)
+    boxData.push([whiskerMin, q1, median, q3, whiskerMax])
 
     for (const out of seriesOutliers) {
       outliers.push(out)
@@ -123,8 +116,11 @@ function prepareBoxplotData(data: number[][]) {
 }
 
 export default memo(({ name, values }: BoxplotChartProps) => {
+  const dataMap = useAtomValue(dataMapAtom)
+  const unit = dataMap.get(name)?.[2] || ''
+  const unitSuffix = unit ? ` ${escapeHtml(unit)}` : ''
+
   const { periods, data } = useMemo(() => {
-    // Group values by 6-month period (H1/H2)
     const groupedData: Record<string, number[]> = {}
 
     const len = values.length
@@ -135,10 +131,8 @@ export default memo(({ name, values }: BoxplotChartProps) => {
       const label = labels[index]
       if (!label || label.length < 6) continue
 
-      // Label is YYMMDD
       const yy = label.slice(0, 2)
       const mm = parseInt(label.slice(2, 4), 10)
-
       const year = `20${yy}`
       const half = mm <= 6 ? 'H1' : 'H2'
       const period = `${half} ${year}`
@@ -149,29 +143,33 @@ export default memo(({ name, values }: BoxplotChartProps) => {
       groupedData[period].push(item)
     }
 
-    // Ensure chronological ordering by sorting keys
     const periods = Object.keys(groupedData).sort((a, b) => {
-      // a and b are like 'H1 2023', 'H2 2023'
       const [halfA, yearA] = a.split(' ')
       const [halfB, yearB] = b.split(' ')
       if (yearA !== yearB) return yearA.localeCompare(yearB)
       return halfA.localeCompare(halfB)
     })
 
-    // Optimization: Replace Object.keys().map() chaining with a single classic loop
-    const datasetsLen = periods.length
     const datasets: number[][] = []
-    for (let i = 0; i < datasetsLen; i++) {
+    for (let i = 0; i < periods.length; i++) {
       datasets.push(groupedData[periods[i]])
     }
 
     if (datasets.length === 0) return { periods: [], data: null }
-
-    // prepareBoxplotData expects an array of datasets
     return { periods, data: prepareBoxplotData(datasets) }
   }, [values])
 
-  if (!data || periods.length === 0) return null
+  if (!data || periods.length === 0) {
+    return (
+      <div
+        className="flex items-center justify-center h-[300px] text-sm text-gray-400 italic"
+        role="status"
+        aria-live="polite"
+      >
+        No numeric measurements available for boxplot distribution.
+      </div>
+    )
+  }
 
   const options = {
     ...echartsOptions,
@@ -196,14 +194,15 @@ export default memo(({ name, values }: BoxplotChartProps) => {
           borderColor: CHART_PALETTE[7],
         },
         tooltip: {
-          formatter: function (param: any) {
+          formatter: (param: { data?: unknown }) => {
+            if (!Array.isArray(param?.data) || param.data.length < 6) return ''
             return [
-              '<strong>' + escapeHtml(name) + ' Distribution</strong>',
-              'Max: ' + param.data[5].toFixed(2),
-              'Q3: ' + param.data[4].toFixed(2),
-              'Median: ' + param.data[3].toFixed(2),
-              'Q1: ' + param.data[2].toFixed(2),
-              'Min: ' + param.data[1].toFixed(2),
+              `<strong>${escapeHtml(name)} Distribution</strong>`,
+              `Max: ${Number(param.data[5]).toFixed(2)}${unitSuffix}`,
+              `Q3: ${Number(param.data[4]).toFixed(2)}${unitSuffix}`,
+              `Median: ${Number(param.data[3]).toFixed(2)}${unitSuffix}`,
+              `Q1: ${Number(param.data[2]).toFixed(2)}${unitSuffix}`,
+              `Min: ${Number(param.data[1]).toFixed(2)}${unitSuffix}`,
             ].join('<br/>')
           },
         },
@@ -216,8 +215,11 @@ export default memo(({ name, values }: BoxplotChartProps) => {
           color: CHART_PALETTE[6],
         },
         tooltip: {
-          formatter: function (param: any) {
-            return `<strong>Outlier</strong><br/>Value: ${escapeHtml(param.data[1])}`
+          formatter: (param: { data?: unknown }) => {
+            if (!Array.isArray(param?.data) || param.data.length < 2) return ''
+            const val = Number(param.data[1])
+            const formatted = Number.isFinite(val) ? val.toFixed(2) : escapeHtml(param.data[1])
+            return `<strong>Outlier</strong><br/>Value: ${formatted}${unitSuffix}`
           },
         },
       },
@@ -226,7 +228,7 @@ export default memo(({ name, values }: BoxplotChartProps) => {
 
   return (
     <div role="img" aria-label={`${name} boxplot distribution chart`}>
-      <ReactECharts
+      <EChart
         option={options}
         style={echartsOptions.style}
         notMerge={true}

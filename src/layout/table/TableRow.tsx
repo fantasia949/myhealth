@@ -24,28 +24,39 @@ const DataCell = React.memo(
     onCopy,
     displayValue,
     showCopiedBelow = false,
+    alignTooltipRight = false,
   }: {
     className?: string
     rawValue: string
-    onCopy?: (text: string) => Promise<void>
+    onCopy?: (text: string) => Promise<boolean | void>
     displayValue: string | number | null | undefined
     showCopiedBelow?: boolean
+    alignTooltipRight?: boolean
   }) => {
     const [copied, setCopied] = React.useState(false)
     const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const isMountedRef = React.useRef(true)
 
     React.useEffect(() => {
+      isMountedRef.current = true
       return () => {
+        isMountedRef.current = false
         if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
       }
     }, [])
 
     const handleInteraction = React.useCallback(async () => {
       try {
-        if (onCopy) await onCopy(rawValue)
+        if (onCopy) {
+          const ok = await onCopy(rawValue)
+          if (ok === false || !isMountedRef.current) return
+        }
+        if (!isMountedRef.current) return
         setCopied(true)
         if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = setTimeout(() => setCopied(false), 1500)
+        copyTimerRef.current = setTimeout(() => {
+          if (isMountedRef.current) setCopied(false)
+        }, 2000)
       } catch (err) {
         console.error('Failed to copy cell value:', err)
       }
@@ -85,7 +96,10 @@ const DataCell = React.memo(
           <span
             aria-hidden="true"
             className={cn(
-              'absolute left-1/2 transform -translate-x-1/2 px-2 py-1 text-xs text-white bg-blue-600 rounded shadow-lg z-50 animate-fade-in-out pointer-events-none whitespace-nowrap',
+              'absolute transform px-2 py-1 text-xs text-white bg-blue-600 rounded shadow-lg z-50 animate-fade-in-out pointer-events-none whitespace-nowrap',
+              alignTooltipRight
+                ? 'right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2'
+                : 'left-1/2 -translate-x-1/2',
               showCopiedBelow ? 'top-full mt-1' : 'bottom-full mb-1',
             )}
           >
@@ -111,7 +125,7 @@ interface TableRowProps {
   showOrigColumns: boolean
   averageCountValue: string
   visibleLeafColumnsCount: number
-  onCellClick: (text: string) => Promise<void>
+  onCellClick: (text: string) => Promise<boolean | void>
 }
 
 // Optimization: Extracted TableRow to prevent re-rendering all rows when one is selected.
@@ -139,7 +153,6 @@ export const TableRow = React.memo(
     const displayUnit = typeof unit === 'string' ? unit : ''
 
     const useOrigin = showOrigColumns && extra.hasOrigin
-    const valuesToMap = useOrigin ? visibleOriginValues : visibleValues
 
     const isCorrelationExcluded = CORRELATION_EXCLUDED_BIOMARKERS.includes(name)
     const correlationTitle = isCorrelationExcluded
@@ -253,9 +266,11 @@ export const TableRow = React.memo(
               {name}
             </label>
           </th>
-          {valuesToMap?.map((value: number | string | null | undefined, index: number) => {
+          {visibleValues?.map((baseValue: number | string | null | undefined, index: number) => {
+            const value = useOrigin ? (visibleOriginValues?.[index] ?? baseValue) : baseValue
             const baseClass = cellBaseClasses[index]
-            const isBad = visibleOptimality && visibleOptimality[index]
+            const isBad =
+              value != null && value !== '' && !!(visibleOptimality && visibleOptimality[index])
             return (
               <DataCell
                 // Optimization: use pre-calculated base classes to avoid repetitive cn() calls in render loop
@@ -265,18 +280,23 @@ export const TableRow = React.memo(
                 displayValue={value}
                 onCopy={onCellClick}
                 showCopiedBelow={isFirstRow}
+                alignTooltipRight={baseClass?.includes('is-latest')}
               />
             )
           })}
           <td className="p-2 border border-gray-700 hidden lg:table-cell">
-            {averageCountValue ? extra.getSamples(+averageCountValue).join(', ') : null}
+            {averageCountValue
+              ? extra
+                  .getSamples(+averageCountValue, 1, useOrigin ? extra.originValues : undefined)
+                  .join(', ')
+              : null}
           </td>
           <td className="p-2 border border-gray-700 whitespace-nowrap text-center hidden md:table-cell">
             {extra.range}
           </td>
           <td className="p-2 border border-gray-700 hidden sm:table-cell">{displayUnit}</td>
           {showOrigColumns && (
-            <td className="p-2 border border-gray-700 hidden lg:table-cell">
+            <td className="p-2 border border-gray-700 hidden sm:table-cell">
               {extra.hasOrigin ? extra.originUnit : ''}
             </td>
           )}
@@ -297,6 +317,11 @@ export const TableRow = React.memo(
                   </div>
                 }
               >
+                {useOrigin && (
+                  <p className="px-3 pt-2 text-xs text-gray-400">
+                    Charts display standardized values{displayUnit ? ` (${displayUnit})` : ''}.
+                  </p>
+                )}
                 <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-4">
                   <LineChart
                     name={name}

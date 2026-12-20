@@ -9,8 +9,7 @@ import {
   ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
 import { useAtomValue } from 'jotai'
-import { noteValuesAtom } from '../atom/dataAtom'
-import type { NoteRecord } from '../types/notes'
+import { uniqueSupplementsAtom } from '../atom/dataAtom'
 
 interface AnalyzeMenuProps {
   selectedCount: number
@@ -41,7 +40,7 @@ export default React.memo(function AnalyzeMenu({
   onOpenClustering,
   onSupplementCorrelation,
 }: AnalyzeMenuProps) {
-  const noteValues = useAtomValue(noteValuesAtom) as NoteRecord[]
+  const uniqueSupplements = useAtomValue(uniqueSupplementsAtom)
   const [activeSubMenu, setActiveSubMenu] = React.useState<'main' | 'supplements'>('main')
   const supplementsTriggerRef = React.useRef<HTMLButtonElement>(null)
   const backButtonRef = React.useRef<HTMLButtonElement>(null)
@@ -57,25 +56,6 @@ export default React.memo(function AnalyzeMenu({
     }
   }, [activeSubMenu])
 
-  // Optimization: Pre-calculate unique supplements for the dropdown
-  const uniqueSupplements = React.useMemo(() => {
-    const supps = new Set<string>()
-    for (let i = 0; i < noteValues.length; i++) {
-      const note = noteValues[i]
-      if (note && note.supps) {
-        for (let j = 0; j < note.supps.length; j++) {
-          supps.add(note.supps[j])
-        }
-      }
-    }
-    const arr = new Array<string>(supps.size)
-    let idx = 0
-    for (const s of supps) {
-      arr[idx++] = s
-    }
-    return arr.sort()
-  }, [noteValues])
-
   return (
     <Popover className="relative">
       {({ open, close }) => (
@@ -83,7 +63,6 @@ export default React.memo(function AnalyzeMenu({
           <Popover.Button
             onClick={() => {
               focusOnSubmenuChangeRef.current = false
-              setActiveSubMenu('main')
             }}
             className={cn(
               'min-h-[24px] flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
@@ -93,6 +72,7 @@ export default React.memo(function AnalyzeMenu({
           >
             Analyze
             <ChevronDownIcon
+              aria-hidden="true"
               className={cn('h-3.5 w-3.5 transition-transform', open ? 'rotate-180' : '')}
             />
           </Popover.Button>
@@ -105,8 +85,12 @@ export default React.memo(function AnalyzeMenu({
             leave="transition ease-in duration-75"
             leaveFrom="transform opacity-100 scale-100"
             leaveTo="transform opacity-0 scale-95"
+            afterLeave={() => {
+              focusOnSubmenuChangeRef.current = false
+              setActiveSubMenu('main')
+            }}
           >
-            <Popover.Panel className="absolute right-0 mt-2 w-64 origin-top-right bg-gray-900 border border-gray-800 rounded-xl shadow-2xl focus:outline-none z-30 p-1.5">
+            <Popover.Panel className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] origin-top-right bg-gray-900 border border-gray-800 rounded-xl shadow-2xl focus:outline-none z-30 p-1.5">
               {activeSubMenu === 'main' ? (
                 <div className="space-y-1">
                   <div className="px-3 py-2 mb-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-800/30">
@@ -166,11 +150,12 @@ export default React.memo(function AnalyzeMenu({
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
                     )}
                   >
-                    <div
+                    <span
                       className={cn(
                         'h-1.5 w-1.5 rounded-full bg-blue-400 transition-all',
                         isMatrixViewOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
                       )}
+                      aria-hidden="true"
                     />
                     Correlation Matrix
                   </button>
@@ -188,11 +173,12 @@ export default React.memo(function AnalyzeMenu({
                       isNetworkViewOpen ? 'text-blue-400 font-semibold' : '',
                     )}
                   >
-                    <div
+                    <span
                       className={cn(
                         'h-1.5 w-1.5 rounded-full bg-blue-400 transition-all',
                         isNetworkViewOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
                       )}
+                      aria-hidden="true"
                     />
                     Chord Diagram
                   </button>
@@ -211,11 +197,12 @@ export default React.memo(function AnalyzeMenu({
                         isEvolutionViewOpen ? 'text-blue-400 font-semibold' : '',
                       )}
                     >
-                      <div
+                      <span
                         className={cn(
                           'h-1.5 w-1.5 rounded-full bg-blue-400 transition-all',
                           isEvolutionViewOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0',
                         )}
+                        aria-hidden="true"
                       />
                       Evolution Matrix
                     </button>
@@ -252,10 +239,10 @@ export default React.memo(function AnalyzeMenu({
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                     )}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <span className="flex items-center gap-2.5">
                       <SparklesIcon className="h-4 w-4 text-purple-400" aria-hidden="true" />
                       Correlate supplement...
-                    </div>
+                    </span>
                     <ChevronDownIcon className="h-3 w-3 -rotate-90" aria-hidden="true" />
                   </button>
                 </div>

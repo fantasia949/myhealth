@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('Selected row receives visual highlight class', async ({ page }) => {
   // Navigate to the app
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // Wait for table to load
   const table = page.locator('table').first()

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('verify table columns based on show records', async ({ page }) => {
   // Go to the page
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')

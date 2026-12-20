@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('Search shortcut / works and hint is visible', async ({ page }) => {
   // Navigate to the app (assuming default vite port)
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   const searchInput = page.getByRole('searchbox', { name: 'Search biomarkers' })
   const hint = page.locator('kbd', { hasText: '/' })

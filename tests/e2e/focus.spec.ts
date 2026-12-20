@@ -1,30 +1,29 @@
 import { test, expect } from '@playwright/test'
 
 test('interactive elements should have visible focus styles', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
-  // Wait for at least one visible button
-  await page.waitForSelector('button:visible')
+  // Wait for async biomarker table to render so row controls are included
+  await expect(page.locator('tbody tr input[type="checkbox"]').first()).toBeVisible({
+    timeout: 15000,
+  })
 
   const failures = await page.evaluate(() => {
-    const buttons = Array.from(document.querySelectorAll('button'))
-    const visibleButtons = buttons.filter((b) => {
-      // Simple visibility check
+    const controls = Array.from(document.querySelectorAll('button, a[href], input, select'))
+    const visibleControls = controls.filter((el) => {
+      const htmlEl = el as HTMLElement
       return (
-        b.offsetWidth > 0 &&
-        b.offsetHeight > 0 &&
-        window.getComputedStyle(b).visibility !== 'hidden'
+        htmlEl.offsetWidth > 0 &&
+        htmlEl.offsetHeight > 0 &&
+        window.getComputedStyle(htmlEl).visibility !== 'hidden'
       )
     })
 
-    const failed = []
-    for (const button of visibleButtons) {
-      // Check class list string
-      // Note: SVG className is an object, so we handle that
+    const failed: string[] = []
+    for (const el of visibleControls) {
       const className =
-        (typeof button.className === 'string' ? button.className : button.getAttribute('class')) ||
-        ''
-      const ariaLabel = button.getAttribute('aria-label') || button.textContent || 'No Label'
+        (typeof el.className === 'string' ? el.className : el.getAttribute('class')) || ''
+      const label = el.getAttribute('aria-label') || el.textContent?.trim() || el.tagName
 
       if (className.includes('focus:outline-none')) {
         const hasRing =
@@ -32,7 +31,7 @@ test('interactive elements should have visible focus styles', async ({ page }) =
           className.includes('focus-visible:ring') ||
           className.includes('focus:border')
         if (!hasRing) {
-          failed.push(ariaLabel)
+          failed.push(label)
         }
       }
     }
@@ -41,6 +40,6 @@ test('interactive elements should have visible focus styles', async ({ page }) =
 
   expect(
     failures,
-    `Buttons with focus:outline-none but no replacement: ${failures.join(', ')}`,
+    `Interactive controls with focus:outline-none but no replacement: ${failures.join(', ')}`,
   ).toHaveLength(0)
 })

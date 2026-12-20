@@ -11,10 +11,14 @@ const productionCspPlugin = (): Plugin => ({
   name: 'production-csp',
   apply: 'build',
   transformIndexHtml(html) {
-    return html.replace(
+    const next = html.replace(
       /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*"\s*\/>/i,
       `<meta http-equiv="Content-Security-Policy" content="${PROD_CSP}" />`,
     )
+    if (next === html) {
+      throw new Error('productionCspPlugin: failed to replace Content-Security-Policy meta tag')
+    }
+    return next
   },
 })
 
@@ -31,6 +35,29 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 5000000,
         navigateFallbackDenylist: [/^\/llms(-full)?\.txt$/],
+        // Defer heavy lazy chart/WebGL/markdown chunks to runtime CacheFirst caching
+        globIgnores: [
+          '**/assets/echarts-*.js',
+          '**/assets/ogl-*.js',
+          '**/assets/DarkVeil-*.js',
+          '**/assets/react-markdown-*.js',
+        ],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(?:echarts|ogl|DarkVeil|react-markdown)-.*\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'lazy-vendor-chunks',
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
       manifest: {
         name: 'MyHealth',
@@ -57,6 +84,22 @@ export default defineConfig({
     }),
   ],
   build: {
-    chunkSizeWarningLimit: 2500,
+    chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/echarts/') ||
+            id.includes('node_modules/zrender/') ||
+            id.includes('node_modules/echarts-for-react/')
+          ) {
+            return 'echarts'
+          }
+          if (id.includes('node_modules/ogl/')) {
+            return 'ogl'
+          }
+        },
+      },
+    },
   },
 })

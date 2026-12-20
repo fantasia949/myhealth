@@ -12,19 +12,19 @@ MyHealth is a **client-side personal health tracking and biomarker analysis dash
 
 ## Tech Stack
 
-| Layer            | Technology                                         |
-| ---------------- | -------------------------------------------------- |
-| UI framework     | React 19 + TypeScript 7                            |
-| Bundler          | Vite 8                                             |
-| Styling          | Tailwind CSS 4                                     |
-| State management | Jotai 3 (atomic, async atoms)                      |
-| Data tables      | TanStack React Table 9                             |
-| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)      |
-| Statistics       | Custom Pearson/Spearman (`stats.ts`), echarts-stat |
-| UI components    | @headlessui/react, @heroicons/react                |
-| Utilities        | classnames, react-markdown                         |
-| Testing          | Playwright 1 (E2E + benchmarks)                    |
-| Package manager  | **pnpm** (use pnpm for all install/run commands)   |
+| Layer            | Technology                                       |
+| ---------------- | ------------------------------------------------ |
+| UI framework     | React 19 + TypeScript 7                          |
+| Bundler          | Vite 8                                           |
+| Styling          | Tailwind CSS 4                                   |
+| State management | Jotai 3 (atomic, async atoms)                    |
+| Data tables      | TanStack React Table 9                           |
+| Charts           | ECharts 6 + echarts-for-react, OGL (3D WebGL)    |
+| Statistics       | Custom Pearson/Spearman (`stats.ts`)             |
+| UI components    | @headlessui/react, @heroicons/react              |
+| Utilities        | classnames, react-markdown                       |
+| Testing          | Playwright 1 (E2E + benchmarks)                  |
+| Package manager  | **pnpm** (use pnpm for all install/run commands) |
 
 ---
 
@@ -100,18 +100,24 @@ The central type is the **`BioMarker` tuple** defined in `src/types/biomarker.ts
 ```typescript
 export type BioMarker = [
   string, // Display name, e.g. "Glucose"
-  number[], // Time-series values (index-aligned with date list in dataAtom)
+  (number | string | null | undefined)[], // Time-series values (index-aligned with date list in dataAtom)
   string, // Unit, e.g. "mg/dL"
   {
     // Metadata object
     tag: string[]
     inferred?: boolean
+    inferredIndices?: boolean[]
+    units?: string[]
     originValues?: (string | number | null)[]
     hasOrigin?: boolean
     range?: string
     description?: string
-    isNotOptimal: (value: number) => boolean
-    getSamples: (num: number, count?: number) => string[]
+    isNotOptimal: (value: string | number | undefined) => boolean
+    getSamples: (
+      num: number,
+      count?: number,
+      sourceValues?: (string | number | null | undefined)[],
+    ) => string[]
     originUnit?: string
     normalizedTitle?: string
     sortTag?: string

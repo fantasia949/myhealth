@@ -133,26 +133,123 @@ const calculatePearsonValue = (
     sumY += y[i]
   }
 
-  const meanX = sumX / n
-  const meanY = sumY / n
-  if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return 0
+  let meanX = sumX / n
+  let meanY = sumY / n
+  let xs: number[] | Float64Array | Int8Array = x
+  let ys: number[] | Float64Array | Int8Array = y
+
+  if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) {
+    let maxAbsX = 0
+    let maxAbsY = 0
+    for (let i = 0; i < n; i++) {
+      const ax = Math.abs(x[i])
+      const ay = Math.abs(y[i])
+      if (ax > maxAbsX) maxAbsX = ax
+      if (ay > maxAbsY) maxAbsY = ay
+    }
+    if (maxAbsX === 0 || maxAbsY === 0 || !Number.isFinite(maxAbsX) || !Number.isFinite(maxAbsY)) {
+      return 0
+    }
+    const sx = new Float64Array(n)
+    const sy = new Float64Array(n)
+    sumX = 0
+    sumY = 0
+    for (let i = 0; i < n; i++) {
+      sx[i] = x[i] / maxAbsX
+      sy[i] = y[i] / maxAbsY
+      sumX += sx[i]
+      sumY += sy[i]
+    }
+    xs = sx
+    ys = sy
+    meanX = sumX / n
+    meanY = sumY / n
+    if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return 0
+  }
 
   let sumDXDY = 0
   let sumDX2 = 0
   let sumDY2 = 0
+  let maxAbsDX = 0
+  let maxAbsDY = 0
 
   // Two-pass centered computation prevents catastrophic cancellation on constant or high-mean floats.
   for (let i = 0; i < n; i++) {
-    const dx = x[i] - meanX
-    const dy = y[i] - meanY
+    const dx = xs[i] - meanX
+    const dy = ys[i] - meanY
+    const absDX = Math.abs(dx)
+    const absDY = Math.abs(dy)
+    if (absDX > maxAbsDX) maxAbsDX = absDX
+    if (absDY > maxAbsDY) maxAbsDY = absDY
     sumDXDY += dx * dy
     sumDX2 += dx * dx
     sumDY2 += dy * dy
   }
 
-  const denominator = Math.sqrt(sumDX2 * sumDY2)
-  if (!Number.isFinite(denominator) || denominator === 0) return 0
-  const r = sumDXDY / denominator
+  if (maxAbsDX === 0 || maxAbsDY === 0) return 0
+
+  if (xs === x && (!Number.isFinite(maxAbsDX) || !Number.isFinite(maxAbsDY))) {
+    let scaleX = 0
+    let scaleY = 0
+    for (let i = 0; i < n; i++) {
+      const ax = Math.abs(x[i])
+      const ay = Math.abs(y[i])
+      if (ax > scaleX) scaleX = ax
+      if (ay > scaleY) scaleY = ay
+    }
+    if (scaleX === 0 || scaleY === 0 || !Number.isFinite(scaleX) || !Number.isFinite(scaleY)) {
+      return 0
+    }
+    const sx = new Float64Array(n)
+    const sy = new Float64Array(n)
+    let sSumX = 0
+    let sSumY = 0
+    for (let i = 0; i < n; i++) {
+      sx[i] = x[i] / scaleX
+      sy[i] = y[i] / scaleY
+      sSumX += sx[i]
+      sSumY += sy[i]
+    }
+    const sMeanX = sSumX / n
+    const sMeanY = sSumY / n
+    let sDXDY = 0
+    let sDX2 = 0
+    let sDY2 = 0
+    for (let i = 0; i < n; i++) {
+      const dx = sx[i] - sMeanX
+      const dy = sy[i] - sMeanY
+      sDXDY += dx * dy
+      sDX2 += dx * dx
+      sDY2 += dy * dy
+    }
+    const sDenom = Math.sqrt(sDX2) * Math.sqrt(sDY2)
+    if (!Number.isFinite(sDenom) || sDenom === 0) return 0
+    const sr = sDXDY / sDenom
+    if (!Number.isFinite(sr)) return 0
+    return sr > 1 ? 1 : sr < -1 ? -1 : sr
+  }
+
+  const prod = sumDX2 * sumDY2
+  let r: number
+  if (Number.isFinite(prod) && prod > 0) {
+    r = sumDXDY / Math.sqrt(prod)
+  } else {
+    // Scale deviations by max absolute value to handle extreme magnitudes (e.g., 1e200 or 1e-200)
+    let scaledDXDY = 0
+    let scaledDX2 = 0
+    let scaledDY2 = 0
+    for (let i = 0; i < n; i++) {
+      const ndx = (xs[i] - meanX) / maxAbsDX
+      const ndy = (ys[i] - meanY) / maxAbsDY
+      scaledDXDY += ndx * ndy
+      scaledDX2 += ndx * ndx
+      scaledDY2 += ndy * ndy
+    }
+    const scaledDenom = Math.sqrt(scaledDX2) * Math.sqrt(scaledDY2)
+    if (!Number.isFinite(scaledDenom) || scaledDenom === 0) return 0
+    r = scaledDXDY / scaledDenom
+  }
+  if (!Number.isFinite(r)) return 0
   // Clamp r to [-1, 1] to avoid NaN due to floating point inaccuracies
   if (r > 1) return 1
   if (r < -1) return -1
@@ -231,8 +328,10 @@ function computeCorrelationStats(
     pValue = twoSidedP
   } else if (alternative === 'less') {
     pValue = t <= 0 ? 0.5 * twoSidedP : 1.0 - 0.5 * twoSidedP
-  } else {
+  } else if (alternative === 'greater') {
     pValue = t >= 0 ? 0.5 * twoSidedP : 1.0 - 0.5 * twoSidedP
+  } else {
+    pValue = twoSidedP
   }
 
   return { pcorr: r, statistic: t, pValue, rejected: pValue <= alpha, alpha, alternative }
@@ -249,9 +348,11 @@ function pcorrtest_manual(
   return new CorrelationResult(s.pcorr, s.statistic, s.pValue, s.rejected, s.alpha, s.alternative)
 }
 
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
+
 /**
  * Parses a biomarker cell into a finite number, returning NaN for null, undefined,
- * empty/whitespace strings, or non-numeric strings (e.g. '<0.15').
+ * empty/whitespace strings, or non-numeric strings (e.g. '<0.15', '0x10').
  */
 export function parseFiniteNumber(val: unknown): number {
   if (typeof val === 'number') {
@@ -259,7 +360,7 @@ export function parseFiniteNumber(val: unknown): number {
   }
   if (typeof val === 'string') {
     const trimmed = val.trim()
-    if (trimmed === '') return NaN
+    if (trimmed === '' || !STRICT_DECIMAL_RE.test(trimmed)) return NaN
     const num = Number(trimmed)
     return Number.isFinite(num) ? num : NaN
   }
@@ -270,6 +371,7 @@ export function parseFiniteNumber(val: unknown): number {
  * Custom quicksort to sort indices based on array values.
  * Optimization: Avoids the callback overhead of native Array.prototype.sort
  * when sorting typed arrays, yielding a ~2x performance improvement in hot paths.
+ * Recurses only on the smaller partition to guarantee O(log n) stack depth.
  */
 function quickSortIndices(
   arr: number[] | Float64Array,
@@ -277,23 +379,34 @@ function quickSortIndices(
   left: number,
   right: number,
 ) {
-  if (left >= right) return
-  const pivot = arr[indices[left + ((right - left) >> 1)]]
-  let i = left
-  let j = right
-  while (i <= j) {
-    while (arr[indices[i]] < pivot) i++
-    while (arr[indices[j]] > pivot) j--
-    if (i <= j) {
-      const temp = indices[i]
-      indices[i] = indices[j]
-      indices[j] = temp
-      i++
-      j--
+  while (left < right) {
+    const mid = left + ((right - left) >> 1)
+    // Median-of-three pivot selection mitigates quadratic behavior on ordered inputs
+    const a = arr[indices[left]]
+    const b = arr[indices[mid]]
+    const c = arr[indices[right]]
+    const pivot = a < b ? (b < c ? b : a < c ? c : a) : a < c ? a : b < c ? c : b
+    let i = left
+    let j = right
+    while (i <= j) {
+      while (arr[indices[i]] < pivot) i++
+      while (arr[indices[j]] > pivot) j--
+      if (i <= j) {
+        const temp = indices[i]
+        indices[i] = indices[j]
+        indices[j] = temp
+        i++
+        j--
+      }
+    }
+    if (j - left < right - i) {
+      if (left < j) quickSortIndices(arr, indices, left, j)
+      left = i
+    } else {
+      if (i < right) quickSortIndices(arr, indices, i, right)
+      right = j
     }
   }
-  if (left < j) quickSortIndices(arr, indices, left, j)
-  if (i < right) quickSortIndices(arr, indices, i, right)
 }
 
 // Global shared index array to avoid repeated memory allocation overhead in hot paths

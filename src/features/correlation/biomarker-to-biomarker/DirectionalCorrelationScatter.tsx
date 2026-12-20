@@ -1,11 +1,12 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { InformationCircleIcon } from '@heroicons/react/24/outline'
+import React, { useMemo, useState } from 'react'
 import { useAtomValue } from 'jotai'
-import ReactECharts from 'echarts-for-react'
 import { dataMapAtom } from '../../../atom/dataAtom'
 import { CHART_PALETTE } from '../../../config/chartPalette'
-import { parseFiniteNumber } from '../../../processors/stats'
+import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
+import { extractPairedValues } from '../../../processors/correlationHelpers'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import EChart from '../../../components/charts/EChart'
+import InfoTooltip from '../../../components/ui/InfoTooltip'
 
 interface DirectionalCorrelationScatterProps {
   target: string
@@ -16,48 +17,18 @@ interface DirectionalCorrelationScatterProps {
 export default React.memo(
   ({ target, correlations, alternative }: DirectionalCorrelationScatterProps) => {
     const dataMap = useAtomValue(dataMapAtom)
-    const [showInfo, setShowInfo] = useState(false)
-    const tooltipId = useId()
-    const tooltipContainerRef = useRef<HTMLDivElement>(null)
 
-    useEffect(() => {
-      if (!showInfo) return
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation()
-          setShowInfo(false)
-        }
-      }
-      const handlePointerDown = (e: PointerEvent) => {
-        if (
-          tooltipContainerRef.current &&
-          !tooltipContainerRef.current.contains(e.target as Node)
-        ) {
-          setShowInfo(false)
-        }
-      }
-      document.addEventListener('keydown', handleKeyDown, true)
-      document.addEventListener('pointerdown', handlePointerDown)
-      return () => {
-        document.removeEventListener('keydown', handleKeyDown, true)
-        document.removeEventListener('pointerdown', handlePointerDown)
-      }
-    }, [showInfo])
+    const sortedCorrelations = useMemo(
+      () => [...correlations].sort((a, b) => Math.abs(b[2]) - Math.abs(a[2])),
+      [correlations],
+    )
 
-    // Sort correlations by absolute coefficient to find the strongest ones
-    const sortedCorrelations = useMemo(() => {
-      return [...correlations].sort((a, b) => Math.abs(b[2]) - Math.abs(a[2]))
-    }, [correlations])
-
-    // Select the top correlated biomarker by default
     const [selectedBiomarker, setSelectedBiomarker] = useState<string | null>(
       sortedCorrelations.length > 0 ? sortedCorrelations[0][0] : null,
     )
 
-    // Make sure selectedBiomarker is valid
-    const actualSelectedBiomarker = React.useMemo(() => {
+    const actualSelectedBiomarker = useMemo(() => {
       if (sortedCorrelations.length === 0) return null
-      // ⚡ Bolt Optimization: Replaced O(N) .some() with O(N) for loop but avoided closure allocation
       if (selectedBiomarker) {
         for (let i = 0; i < sortedCorrelations.length; i++) {
           if (sortedCorrelations[i][0] === selectedBiomarker) {
@@ -86,24 +57,17 @@ export default React.memo(
 
       const targetData = dataMap.get(target)
       const selectedData = dataMap.get(actualSelectedBiomarker)
-
       if (!targetData || !selectedData) return {}
 
-      const targetValues = targetData[1]
-      const selectedValues = selectedData[1]
-
-      // Determine valid data points
+      const maxLen = Math.min(targetData[1].length, selectedData[1].length)
+      const xBuf = new Float64Array(maxLen)
+      const yBuf = new Float64Array(maxLen)
+      const count = extractPairedValues(targetData, selectedData, xBuf, yBuf)
       const scatterData: [number, number][] = []
-      const len = Math.min(targetValues.length, selectedValues.length)
-      for (let i = 0; i < len; i++) {
-        const x = parseFiniteNumber(targetValues[i])
-        const y = parseFiniteNumber(selectedValues[i])
-        if (!Number.isNaN(x) && !Number.isNaN(y)) {
-          scatterData.push([x, y])
-        }
+      for (let i = 0; i < count; i++) {
+        scatterData.push([xBuf[i], yBuf[i]])
       }
 
-      // ⚡ Bolt Optimization: Replace O(N) Array.find() with O(N) classic for-loop to avoid closure allocation
       let currentCorrelation
       for (let i = 0; i < sortedCorrelations.length; i++) {
         if (sortedCorrelations[i][0] === actualSelectedBiomarker) {
@@ -112,9 +76,7 @@ export default React.memo(
         }
       }
       const coeff = currentCorrelation ? currentCorrelation[2] : 0
-
-      const isPositive = coeff > 0
-      const color = isPositive ? CHART_PALETTE[7] : CHART_PALETTE[0]
+      const color = coeff > 0 ? CHART_PALETTE[7] : CHART_PALETTE[0]
 
       return {
         backgroundColor: 'transparent',
@@ -129,65 +91,55 @@ export default React.memo(
           containLabel: true,
         },
         tooltip: {
-          trigger: 'item',
-          backgroundColor: 'rgba(17, 17, 17, 0.9)',
-          borderColor: '#333',
-          textStyle: { color: '#f0f0f0' },
-          formatter: (params: any) => {
-            const data = params.data as [number, number]
+          trigger: 'item' as const,
+          confine: true,
+          ...DARK_TOOLTIP_STYLE,
+          formatter: (params: unknown) => {
+            const data = (params as { data?: unknown } | undefined)?.data
+            if (!Array.isArray(data) || data.length < 2) return ''
+            const xVal = Number(data[0])
+            const yVal = Number(data[1])
             return `
               <div style="font-weight:bold;margin-bottom:4px;">Observation</div>
-              ${escapeHtml(target)}: ${data[0].toFixed(2)}<br/>
-              ${escapeHtml(actualSelectedBiomarker)}: ${data[1].toFixed(2)}
+              ${escapeHtml(target)}: ${Number.isFinite(xVal) ? xVal.toFixed(2) : 'N/A'}<br/>
+              ${escapeHtml(actualSelectedBiomarker)}: ${Number.isFinite(yVal) ? yVal.toFixed(2) : 'N/A'}
             `
           },
         },
         xAxis: {
-          type: 'value',
+          type: 'value' as const,
           name: target,
-          nameLocation: 'middle',
+          nameLocation: 'middle' as const,
           nameGap: 30,
           scale: true,
-          splitLine: {
-            lineStyle: { color: '#333', type: 'dashed' },
-          },
+          splitLine: { lineStyle: { color: '#333', type: 'dashed' as const } },
           axisLabel: { color: '#999' },
-          nameTextStyle: { color: '#ccc', fontWeight: 'bold' },
+          nameTextStyle: { color: '#ccc', fontWeight: 'bold' as const },
         },
         yAxis: {
-          type: 'value',
+          type: 'value' as const,
           name: actualSelectedBiomarker,
-          nameLocation: 'middle',
+          nameLocation: 'middle' as const,
           nameGap: 40,
           scale: true,
-          splitLine: {
-            lineStyle: { color: '#333', type: 'dashed' },
-          },
+          splitLine: { lineStyle: { color: '#333', type: 'dashed' as const } },
           axisLabel: { color: '#999' },
-          nameTextStyle: { color: '#ccc', fontWeight: 'bold' },
+          nameTextStyle: { color: '#ccc', fontWeight: 'bold' as const },
         },
         series: [
           {
             type: 'scatter',
             data: scatterData,
-            itemStyle: {
-              color: color,
-              opacity: 0.7,
-            },
+            itemStyle: { color, opacity: 0.7 },
             symbolSize: 8,
             markLine: {
               silent: true,
-              lineStyle: {
-                type: 'solid',
-                color: '#555',
-              },
+              lineStyle: { type: 'solid' as const, color: '#555' },
               data: [
                 { type: 'average', valueIndex: 0, name: 'Target Avg' },
                 { type: 'average', valueIndex: 1, name: 'Selected Avg' },
               ],
-              label: {
-                formatter: '{b}',
-              },
+              label: { formatter: '{b}' },
             },
           },
         ],
@@ -209,38 +161,24 @@ export default React.memo(
     return (
       <div className="flex flex-col space-y-4 rounded-xl border border-gray-700 bg-gray-900/50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div ref={tooltipContainerRef} className="flex items-center space-x-2 relative">
+          <div className="flex items-center space-x-2 relative">
             <h3 className="text-sm font-medium text-gray-200">
               Directional Profile:{' '}
               <span className="text-gray-400 font-normal">
                 Analyzing boundaries for {alternative} hypothesis
               </span>
             </h3>
-            <button
-              type="button"
-              aria-label="About directional profile scatter plot"
-              aria-expanded={showInfo}
-              aria-describedby={showInfo ? tooltipId : undefined}
-              onClick={() => setShowInfo((prev) => !prev)}
-              className="text-gray-400 hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full transition-colors cursor-pointer"
+            <InfoTooltip
+              label="About directional profile scatter plot"
+              panelClassName="left-0 top-6 w-72 max-w-[calc(100vw-4rem)]"
             >
-              <InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
-            </button>
-            {showInfo && (
-              <div
-                id={tooltipId}
-                role="tooltip"
-                className="absolute right-0 sm:right-auto sm:left-0 top-6 z-20 w-72 max-w-[calc(100vw-3rem)] rounded-md bg-gray-800 p-3 text-xs text-gray-200 shadow-xl border border-gray-700"
-              >
-                This chart visualizes asymmetric and boundary-conditional relationships. The X-axis
-                represents the Target Biomarker and the Y-axis is the Selected Correlated Biomarker.
-                <br />
-                <br />
-                Average reference lines divide the data into quadrants, helping identify if a
-                biomarker only affects another when crossing a specific threshold (e.g. only when
-                above average).
-              </div>
-            )}
+              This chart visualizes asymmetric and boundary-conditional relationships. The X-axis
+              represents the Target Biomarker and the Y-axis is the Selected Correlated Biomarker.
+              <br />
+              <br />
+              Average reference lines divide the data into quadrants, helping identify if a
+              biomarker only affects another when crossing a specific threshold.
+            </InfoTooltip>
           </div>
           <div className="flex items-center space-x-2">
             <label htmlFor="biomarker-select" className="text-xs text-gray-400">
@@ -263,7 +201,7 @@ export default React.memo(
           aria-label={`Directional scatter plot of ${target} versus ${actualSelectedBiomarker ?? 'selected biomarker'}`}
         >
           {actualSelectedBiomarker && (
-            <ReactECharts
+            <EChart
               option={chartOption}
               style={{ height: '100%', width: '100%' }}
               notMerge={true}

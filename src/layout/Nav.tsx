@@ -14,6 +14,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { tags } from '../processors'
 import { askBiomarkerAnalysis } from '../features/ai/askBiomarkerAnalysis'
+import { getErrorMessage, isAbortError } from '../utils/error'
 import { useAtom, useAtomValue } from 'jotai'
 import {
   dataAtom,
@@ -24,6 +25,7 @@ import {
   averageCountAtom,
 } from '../atom/dataAtom'
 import { Spinner } from '../components/ui/Spinner'
+import { ErrorBoundary } from '../components/ui/ErrorBoundary'
 import AskAIDrawer from '../features/ai/AskAIDrawer'
 import AnalyzeMenu from './AnalyzeMenu'
 import MobileMenuDrawer from './MobileMenuDrawer'
@@ -36,7 +38,10 @@ type NavProps = {
   filterTag: string | null
   showRecords: number
   onShowRecordsChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
+  showOrigColumns?: boolean
+  onOriginValueToggle?: (checked: boolean) => void
   onTextChange: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onClearSearch?: () => void
   onFilterByTag: (e: React.MouseEvent<HTMLElement>) => void
   onVisualize: () => void
   onPValue: () => void
@@ -63,7 +68,10 @@ export default React.memo<NavProps>(
     filterTag,
     showRecords,
     onShowRecordsChange,
+    showOrigColumns,
+    onOriginValueToggle,
     onTextChange,
+    onClearSearch,
     onFilterByTag,
     onVisualize,
     onPValue,
@@ -86,26 +94,46 @@ export default React.memo<NavProps>(
     const [show, setShow] = React.useState(false)
     const [isAsking, setIsAsking] = React.useState(false)
     const [askError, setAskError] = React.useState<string | null>(null)
-    const [isScrolled, setIsScrolled] = React.useState(false)
+    const [isScrolled, setIsScrolled] = React.useState(
+      () => typeof window !== 'undefined' && window.scrollY > 10,
+    )
     const searchInputRef = React.useRef<HTMLInputElement>(null)
     const askRequestIdRef = React.useRef(0)
     const askAbortRef = React.useRef<AbortController | null>(null)
 
-    React.useEffect(() => {
-      return () => {
-        askAbortRef.current?.abort()
-      }
+    const selectedKey = selected.join('\0')
+    const abortInFlightAI = React.useCallback(() => {
+      askRequestIdRef.current++
+      askAbortRef.current?.abort()
+      askAbortRef.current = null
+      setIsAsking(false)
+      setAskError(null)
     }, [])
 
     React.useEffect(() => {
-      if (selected.length === 0) {
+      return () => {
         askAbortRef.current?.abort()
+        askAbortRef.current = null
       }
-    }, [selected.length])
+    }, [])
 
+    const isFirstSelectionEffectRef = React.useRef(true)
     React.useEffect(() => {
-      askAbortRef.current?.abort()
-    }, [filterTag])
+      if (isFirstSelectionEffectRef.current) {
+        isFirstSelectionEffectRef.current = false
+        return
+      }
+      abortInFlightAI()
+    }, [selectedKey, abortInFlightAI])
+
+    const isFirstFilterTagEffectRef = React.useRef(true)
+    React.useEffect(() => {
+      if (isFirstFilterTagEffectRef.current) {
+        isFirstFilterTagEffectRef.current = false
+        return
+      }
+      abortInFlightAI()
+    }, [filterTag, abortInFlightAI])
 
     // Optimization: Memoize tag buttons to prevent re-rendering on every keystroke
     const tagElements = React.useMemo(() => {
@@ -135,37 +163,6 @@ export default React.memo<NavProps>(
       return elements
     }, [filterTag, onFilterByTag])
 
-    // Optimization: Memoize popup tag buttons to prevent re-rendering
-    const popupTagElements = React.useMemo(() => {
-      // Optimization: Replace chained .map() with classic for-loop and push to avoid holey arrays
-      const elements: React.JSX.Element[] = []
-      for (let i = 0; i < tags.length; i++) {
-        const tag = tags[i]
-        const isSelectedTag = filterTag == tag
-        elements.push(
-          <button
-            key={tag}
-            type="button"
-            data-tag={tag}
-            aria-pressed={isSelectedTag}
-            onClick={(e) => {
-              onFilterByTag(e)
-              setShow(false)
-            }}
-            className={cn(
-              'px-4 py-2 rounded-lg text-sm font-medium transition-all',
-              isSelectedTag
-                ? 'bg-accent text-white shadow-lg shadow-accent/20'
-                : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
-            )}
-          >
-            {tag.slice(2)}
-          </button>,
-        )
-      }
-      return elements
-    }, [filterTag, onFilterByTag])
-
     // Pre-calculate filterTag checks outside JSX
     const isFilterTagNull = filterTag === null
     const filterTagAllClasses = cn(
@@ -179,7 +176,7 @@ export default React.memo<NavProps>(
       const handleScroll = () => {
         setIsScrolled(window.scrollY > 10)
       }
-      window.addEventListener('scroll', handleScroll)
+      window.addEventListener('scroll', handleScroll, { passive: true })
       return () => window.removeEventListener('scroll', handleScroll)
     }, [])
 
@@ -192,17 +189,22 @@ export default React.memo<NavProps>(
           tagName === 'TEXTAREA' ||
           tagName === 'SELECT' ||
           !!activeEl?.isContentEditable
-        const hasOpenDialog = !!document.querySelector('[role="dialog"], dialog[open]')
+        const hasOpenDialog = !!document.querySelector(
+          '[role="dialog"], [role="alertdialog"], dialog[open]',
+        )
+        const inOpenPopover = !!activeEl?.closest('[data-headlessui-state="open"]')
         const searchEl = searchInputRef.current
         const isSearchVisible = !!searchEl && searchEl.offsetParent !== null
 
+        const isSlashShortcut =
+          e.key === '/' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditable
+        const isCmdKShortcut =
+          e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing
+
         if (
-          e.key === '/' &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          !isEditable &&
+          (isSlashShortcut || isCmdKShortcut) &&
           !hasOpenDialog &&
+          !inOpenPopover &&
           isSearchVisible
         ) {
           e.preventDefault()
@@ -241,15 +243,12 @@ export default React.memo<NavProps>(
         if (controller.signal.aborted || reqId !== askRequestIdRef.current) return
         setAskedBiomarkers(requestedBiomarkers)
         setCanvasText(text)
-      } catch (err: any) {
-        if (
-          controller.signal.aborted ||
-          err?.name === 'AbortError' ||
-          reqId !== askRequestIdRef.current
-        )
+      } catch (err: unknown) {
+        if (controller.signal.aborted || isAbortError(err) || reqId !== askRequestIdRef.current) {
           return
+        }
         console.error(err)
-        setAskError(err?.message || 'Failed to analyze biomarkers with AI.')
+        setAskError(getErrorMessage(err, 'Failed to analyze biomarkers with AI.'))
       } finally {
         if (reqId === askRequestIdRef.current) {
           setIsAsking(false)
@@ -273,14 +272,16 @@ export default React.memo<NavProps>(
     }, [])
 
     const handleOpenNoteEditor = React.useCallback(() => {
+      abortInFlightAI()
       setIsNoteEditorOpen(true)
       setHasNoteEditorMounted(true)
-    }, [])
+    }, [abortInFlightAI])
 
     const handleOpenHistory = React.useCallback(() => {
+      abortInFlightAI()
       setIsGistViewerOpen(true)
       setHasGistViewerMounted(true)
-    }, [])
+    }, [abortInFlightAI])
 
     const onAverageCount = React.useCallback(
       (e: React.ChangeEvent<HTMLSelectElement>) => setAverageCount(e.target.value),
@@ -339,15 +340,26 @@ export default React.memo<NavProps>(
                   <input
                     id="search-biomarkers"
                     aria-label="Search biomarkers"
+                    aria-keyshortcuts="/ Control+K Meta+K"
                     ref={searchInputRef}
                     type="search"
                     value={filterText}
                     onChange={onTextChange}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && filterText && onClearSearch) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        onClearSearch()
+                      }
+                    }}
                     placeholder="Search biomarkers..."
                     className="block w-full bg-gray-900/50 border border-gray-700 rounded-lg py-1.5 pl-9 pr-12 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
                   />
                   <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                    <kbd className="hidden sm:inline-flex items-center px-1.5 font-sans text-[10px] font-medium text-gray-300 border border-gray-700 rounded bg-gray-800">
+                    <kbd
+                      aria-hidden="true"
+                      className="hidden sm:inline-flex items-center px-1.5 font-sans text-[10px] font-medium text-gray-300 border border-gray-700 rounded bg-gray-800"
+                    >
                       /
                     </kbd>
                   </div>
@@ -359,7 +371,7 @@ export default React.memo<NavProps>(
               {/* View Controls */}
               <div className="hidden lg:flex items-center gap-4">
                 <div className="flex items-center gap-2 text-gray-300">
-                  <CalendarIcon className="h-4 w-4" />
+                  <CalendarIcon className="h-4 w-4" aria-hidden="true" />
                   <select
                     id="show-records"
                     aria-label="Record range"
@@ -386,7 +398,7 @@ export default React.memo<NavProps>(
                 </div>
 
                 <div className="flex items-center gap-2 text-gray-300 border-l border-gray-700 pl-4">
-                  <ChartBarIcon className="h-4 w-4" />
+                  <ChartBarIcon className="h-4 w-4" aria-hidden="true" />
                   <select
                     id="average-count"
                     aria-label="Average mode"
@@ -427,6 +439,7 @@ export default React.memo<NavProps>(
                 className="lg:hidden p-2 text-gray-300 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg hover:bg-gray-800"
                 onClick={() => setShow(true)}
                 aria-expanded={show}
+                aria-controls="mobile-menu-drawer"
                 aria-label="Open menu"
                 title="Open menu"
               >
@@ -485,7 +498,10 @@ export default React.memo<NavProps>(
                       </div>
                     ))}
                     {selected.length > 3 && (
-                      <div className="min-h-[24px] px-1.5 flex items-center bg-gray-900 border border-gray-800 rounded-md text-[10px] text-gray-300 shrink-0">
+                      <div
+                        className="min-h-[24px] px-1.5 flex items-center bg-gray-900 border border-gray-800 rounded-md text-[10px] text-gray-300 shrink-0"
+                        title={selected.slice(3).join(', ')}
+                      >
                         +{selected.length - 3}
                       </div>
                     )}
@@ -522,6 +538,7 @@ export default React.memo<NavProps>(
                 type="button"
                 onClick={onAskAI}
                 disabled={isAsking || selected.length === 0}
+                aria-busy={isAsking}
                 className={cn(
                   'min-w-[24px] min-h-[24px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
                   'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
@@ -574,26 +591,31 @@ export default React.memo<NavProps>(
           </div>
         )}
 
-        <React.Suspense
-          fallback={
-            <div
-              className="fixed bottom-4 right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse"
-              aria-busy="true"
-              role="status"
-              aria-live="polite"
-            >
-              <Spinner />
-              <span className="text-sm font-medium">Loading module...</span>
-            </div>
-          }
-        >
-          {hasGistViewerMounted && (
-            <GistViewer isOpen={isGistViewerOpen} onClose={() => setIsGistViewerOpen(false)} />
-          )}
-          {hasNoteEditorMounted && (
-            <NoteEditor isOpen={isNoteEditorOpen} onClose={() => setIsNoteEditorOpen(false)} />
-          )}
-        </React.Suspense>
+        <ErrorBoundary>
+          <React.Suspense
+            fallback={
+              <div
+                className={cn(
+                  'fixed right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse',
+                  askError ? 'bottom-20' : 'bottom-4',
+                )}
+                aria-busy="true"
+                role="status"
+                aria-live="polite"
+              >
+                <Spinner />
+                <span className="text-sm font-medium">Loading module...</span>
+              </div>
+            }
+          >
+            {hasGistViewerMounted && (
+              <GistViewer isOpen={isGistViewerOpen} onClose={() => setIsGistViewerOpen(false)} />
+            )}
+            {hasNoteEditorMounted && (
+              <NoteEditor isOpen={isNoteEditorOpen} onClose={() => setIsNoteEditorOpen(false)} />
+            )}
+          </React.Suspense>
+        </ErrorBoundary>
 
         <AskAIDrawer
           canvasText={canvasText}
@@ -609,7 +631,6 @@ export default React.memo<NavProps>(
           onTextChange={onTextChange}
           isFilterTagNull={isFilterTagNull}
           onFilterByTag={onFilterByTag}
-          popupTagElements={popupTagElements}
           selectedCount={selected.length}
           onVisualize={onVisualize}
           onPValue={onPValue}
@@ -627,6 +648,8 @@ export default React.memo<NavProps>(
           onOpenNoteEditor={handleOpenNoteEditor}
           showRecords={showRecords}
           onShowRecordsChange={onShowRecordsChange}
+          showOrigColumns={showOrigColumns}
+          onOriginValueToggle={onOriginValueToggle}
           averageCount={averageCount}
           onAverageCount={onAverageCount}
           onOpenHistory={handleOpenHistory}

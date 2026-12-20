@@ -41,13 +41,23 @@ export const columns: any[] = [
     },
     header: ({ table }) => {
       const meta = table.options.meta as
-        | { allSelected?: boolean; onToggleAll?: () => void }
+        | {
+            allSelected?: boolean
+            someSelected?: boolean
+            hasRows?: boolean
+            onToggleAll?: () => void
+          }
         | undefined
+      const isDisabled = meta?.hasRows === false
       return (
-        <label className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center cursor-pointer">
+        <label className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center cursor-pointer has-[:disabled]:cursor-not-allowed">
           <input
             type="checkbox"
-            className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+            ref={(el) => {
+              if (el) el.indeterminate = !!meta?.someSelected && !meta?.allSelected
+            }}
+            disabled={isDisabled}
+            className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             checked={!!meta?.allSelected}
             onChange={() => meta?.onToggleAll?.()}
             aria-label="Select all rows"
@@ -59,7 +69,7 @@ export const columns: any[] = [
   }),
   columnHelper.display({
     id: 'expand',
-    header: '',
+    header: () => <span className="sr-only">Actions</span>,
     meta: {
       className: 'w-[112px] min-w-[112px] max-w-[112px]',
     },
@@ -128,7 +138,7 @@ export const columns: any[] = [
           onClick={(e) => e.stopPropagation()}
         >
           <span>Unit</span>
-          <div className="flex items-center gap-1.5 ml-1">
+          <span className="flex items-center gap-1.5 ml-1">
             <input
               id="toggle-origin"
               type="checkbox"
@@ -140,7 +150,7 @@ export const columns: any[] = [
                 meta?.onOriginValueToggle?.(e.target.checked)
               }}
             />
-          </div>
+          </span>
         </label>
       )
     },
@@ -154,7 +164,7 @@ export const columns: any[] = [
     header: 'Orig Unit',
     meta: {
       ref: true,
-      className: 'hidden lg:table-cell',
+      className: 'hidden sm:table-cell',
     },
   }),
 ]

@@ -1,25 +1,30 @@
 import React, { useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
 import { useAtomValue } from 'jotai'
-import { nonInferredDataAtom, dataMapAtom } from '../../../atom/dataAtom'
+import { visibleDataAtom } from '../../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
+import { calculatePearson, calculateSpearman } from '../../../processors/stats'
+import {
+  extractPairedFromParsed,
+  filterCorrelationEligible,
+  parseBiomarkerNumericSeries,
+} from '../../../processors/correlationHelpers'
 import { CHART_PALETTE } from '../../../config/chartPalette'
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
+import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { formatCoeff } from '../../../utils/format'
 import type { GraphSeriesOption } from 'echarts'
+import EChart from '../../../components/charts/EChart'
 
 const CorrelationChordDiagram = React.memo(() => {
-  const nonInferredData = useAtomValue(nonInferredDataAtom)
-  const visibleData = useMemo(
-    () => nonInferredData.filter((item) => !CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])),
-    [nonInferredData],
-  )
-  const dataMap = useAtomValue(dataMapAtom)
+  const filteredData = useAtomValue(visibleDataAtom)
+  const visibleData = useMemo(() => {
+    const nonInferred = filteredData.filter((item) => !item[3]?.inferred)
+    return filterCorrelationEligible(nonInferred)
+  }, [filteredData])
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
@@ -27,77 +32,60 @@ const CorrelationChordDiagram = React.memo(() => {
   const options = useMemo(() => {
     if (!visibleData || visibleData.length === 0) return {}
 
-    const nodes: any[] = []
-    const edges: any[] = []
-    const nodesSet = new Set<string>()
+    const nodes: Array<{
+      id: string
+      name: string
+      symbolSize: number
+      itemStyle: { color?: string }
+      label: { show: boolean; position: 'right'; color: string; formatter: string }
+    }> = []
+    const edges: Array<{
+      source: string
+      target: string
+      value: number
+      lineStyle: {
+        width: number
+        curveness: number
+        type: 'solid'
+        color: string
+        opacity: number
+      }
+    }> = []
 
-    const options = { alpha, alternative }
+    const corrOptions = { alpha, alternative }
     const validPairs: { source: string; target: string; rho: number; pValue: number }[] = []
 
     const numData = visibleData.length
-
-    for (let i = 0; i < numData; i++) {
-      nodesSet.add(visibleData[i][0])
-    }
+    const parsedSeries = visibleData.map(parseBiomarkerNumericSeries)
 
     let maxDatasetLen = 0
     for (let i = 0; i < numData; i++) {
-      const len = dataMap.get(visibleData[i][0])?.[1].length || 0
-      if (len > maxDatasetLen) maxDatasetLen = len
+      if (parsedSeries[i].values.length > maxDatasetLen) {
+        maxDatasetLen = parsedSeries[i].values.length
+      }
     }
 
-    const parsedSource = new Float64Array(maxDatasetLen)
-    const validIndicesArray = new Int32Array(maxDatasetLen)
     const x = new Float64Array(maxDatasetLen)
     const y = new Float64Array(maxDatasetLen)
 
     for (let i = 0; i < numData; i++) {
-      const sourceName = visibleData[i][0]
-      const sourceValuesRaw = dataMap.get(sourceName)?.[1]
-      if (!sourceValuesRaw) continue
-
-      const len = sourceValuesRaw.length
-      let validCount = 0
-
-      for (let k = 0; k < len; k++) {
-        const vNum = parseFiniteNumber(sourceValuesRaw[k])
-        if (!Number.isNaN(vNum)) {
-          parsedSource[k] = vNum
-          validIndicesArray[validCount++] = k
-        }
-      }
-
-      if (validCount < 4) continue
-
+      const source = parsedSeries[i]
       for (let j = i + 1; j < numData; j++) {
-        const targetName = visibleData[j][0]
-        const targetValuesRaw = dataMap.get(targetName)?.[1]
-        if (!targetValuesRaw) continue
-
-        let count = 0
-        for (let k = 0; k < validCount; k++) {
-          const idx = validIndicesArray[k]
-          const tNum = parseFiniteNumber(targetValuesRaw[idx])
-          if (!Number.isNaN(tNum)) {
-            x[count] = parsedSource[idx]
-            y[count] = tNum
-            count++
-          }
-        }
-
+        const target = parsedSeries[j]
+        const count = extractPairedFromParsed(source, target, x, y)
         if (count < 4) continue
 
         const xSlice = x.subarray(0, count)
         const ySlice = y.subarray(0, count)
         const result =
           method === 'pearson'
-            ? calculatePearson(xSlice, ySlice, options)
-            : calculateSpearman(xSlice, ySlice, options)
+            ? calculatePearson(xSlice, ySlice, corrOptions)
+            : calculateSpearman(xSlice, ySlice, corrOptions)
 
         if (result.pValue <= alpha) {
           validPairs.push({
-            source: sourceName,
-            target: targetName,
+            source: source.name,
+            target: target.name,
             rho: result.pcorr,
             pValue: result.pValue,
           })
@@ -109,12 +97,10 @@ const CorrelationChordDiagram = React.memo(() => {
 
     const degreeMap = new Map<string, number>()
 
-    // ⚡ Bolt Optimization: Replace validPairs.forEach with a standard for loop
     for (let i = 0; i < validPairs.length; i++) {
       const pair = validPairs[i]
       const isPositive = pair.rho > 0
       const absRho = Math.abs(pair.rho)
-      // Different styling for Chord diagram edges
       const width = 0.5 + Math.pow(absRho, 4) * 8
       const opacity = 0.1 + absRho * 0.4
 
@@ -123,11 +109,11 @@ const CorrelationChordDiagram = React.memo(() => {
         target: pair.target,
         value: pair.rho,
         lineStyle: {
-          width: width,
-          curveness: 0.3, // Curve edges across the center
+          width,
+          curveness: 0.3,
           type: 'solid',
           color: isPositive ? '#10b981' : '#ef4444',
-          opacity: opacity,
+          opacity,
         },
       })
 
@@ -135,57 +121,29 @@ const CorrelationChordDiagram = React.memo(() => {
       degreeMap.set(pair.target, (degreeMap.get(pair.target) || 0) + 1)
     }
 
-    // Ensure uniqueness of nodeItems in case visibleData has duplicates
-    const uniqueNodes = new Map<string, any>()
-    // ⚡ Bolt Optimization: Replace visibleData.forEach with a standard for loop
-    for (let i = 0; i < visibleData.length; i++) {
-      const item = visibleData[i]
-      const name = item[0]
-      if (nodesSet.has(name) && !uniqueNodes.has(name)) {
-        uniqueNodes.set(name, {
-          name: name,
-          degree: degreeMap.get(name) || 0,
-          sortTag: item[3]?.sortTag || item[3]?.tag?.[0] || 'ZZZ',
-        })
-      }
-    }
-
-    // Group and sort nodes by Tag to visually cluster them in the circular layout
-    // ⚡ Bolt Optimization: Replace Array.from(set).sort() with a pre-allocated dense array
-    // and explicitly push elements to optimize memory layout for V8 before calling .sort().
-    const nodeItems = new Array(uniqueNodes.size)
-    let idx = 0
-    for (const node of uniqueNodes.values()) {
-      nodeItems[idx++] = node
-    }
+    const nodeItems = visibleData.map((item) => ({
+      name: item[0],
+      degree: degreeMap.get(item[0]) || 0,
+      sortTag: item[3]?.sortTag || item[3]?.tag?.[0] || 'ZZZ',
+    }))
     nodeItems.sort((a, b) => a.sortTag.localeCompare(b.sortTag))
 
-    // Assign consistent colors by tag group
-    // Optimization: Replace chained .map() and Set conversion with a single-pass loop
-    // to eliminate intermediate array creation and reduce garbage collection overhead.
     const tagGroupsSet = new Set<string>()
     for (let i = 0; i < nodeItems.length; i++) {
       tagGroupsSet.add(nodeItems[i].sortTag)
     }
-    const tagGroups = new Array(tagGroupsSet.size)
-    let tgIdx = 0
-    for (const tg of tagGroupsSet) {
-      tagGroups[tgIdx++] = tg
-    }
-
     const tagColors = new Map<string, string>()
-    for (let i = 0; i < tagGroups.length; i++) {
-      tagColors.set(tagGroups[i], CHART_PALETTE[i % CHART_PALETTE.length])
+    let colorIdx = 0
+    for (const tg of tagGroupsSet) {
+      tagColors.set(tg, CHART_PALETTE[colorIdx++ % CHART_PALETTE.length])
     }
 
-    // ⚡ Bolt Optimization: Replace nodeItems.forEach with a standard for loop
     for (let i = 0; i < nodeItems.length; i++) {
       const node = nodeItems[i]
-      const size = 10 + node.degree * 2
       nodes.push({
         id: node.name,
         name: node.name,
-        symbolSize: size,
+        symbolSize: 10 + node.degree * 2,
         itemStyle: {
           color: tagColors.get(node.sortTag),
         },
@@ -202,24 +160,25 @@ const CorrelationChordDiagram = React.memo(() => {
       backgroundColor: 'transparent',
       tooltip: {
         confine: true,
-        backgroundColor: '#111111',
-        borderColor: '#3a3a3a80',
-        textStyle: { color: '#f0f0f0' },
-        formatter: (params: any) => {
-          if (params.dataType === 'edge') {
-            const rho = (params.data.value as number).toFixed(3)
+        ...DARK_TOOLTIP_STYLE,
+        formatter: (params: unknown) => {
+          const p = params as
+            | {
+                dataType?: string
+                data?: { value?: number; source?: string; target?: string }
+                name?: string
+              }
+            | undefined
+          if (!p) return ''
+          if (p.dataType === 'edge' && p.data) {
+            const rho = formatCoeff(Number(p.data.value), 3)
             const metricLabel = method === 'pearson' ? 'r' : 'Rho'
-            return `${escapeHtml(params.data.source)} ↔ ${escapeHtml(params.data.target)}<br/>${metricLabel}: <strong>${rho}</strong>`
+            return `${escapeHtml(String(p.data.source ?? ''))} ↔ ${escapeHtml(String(p.data.target ?? ''))}<br/>${metricLabel}: <strong>${rho}</strong>`
           }
-          return escapeHtml(params.name)
+          return escapeHtml(String(p.name ?? ''))
         },
       },
-      toolbox: {
-        show: true,
-        feature: {
-          saveAsImage: {},
-        },
-      },
+      toolbox: SAVE_AS_IMAGE_TOOLBOX,
       series: [
         {
           type: 'graph',
@@ -239,13 +198,23 @@ const CorrelationChordDiagram = React.memo(() => {
             },
           },
           data: nodes,
-          edges: edges,
+          edges,
         } as GraphSeriesOption,
       ],
     }
-  }, [visibleData, dataMap, alpha, alternative, method])
+  }, [visibleData, alpha, alternative, method])
 
-  if (!visibleData || visibleData.length === 0) return null
+  if (!visibleData || visibleData.length < 2) {
+    return (
+      <div
+        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/50 mt-4 flex items-center justify-center text-gray-400 text-sm italic"
+        role="status"
+        aria-live="polite"
+      >
+        At least two non-inferred biomarkers are needed to display the chord diagram.
+      </div>
+    )
+  }
 
   if (!options) {
     return (
@@ -265,7 +234,7 @@ const CorrelationChordDiagram = React.memo(() => {
       role="img"
       aria-label="Biomarker correlation network chord diagram"
     >
-      <ReactECharts
+      <EChart
         option={options}
         style={{ height: '100%', width: '100%' }}
         notMerge={true}

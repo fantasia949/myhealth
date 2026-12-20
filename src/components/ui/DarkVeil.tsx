@@ -17,7 +17,7 @@ void main(){gl_Position=vec4(position,0.0,1.0);}
 
 const fragment = `
 #ifdef GL_ES
-precision lowp float;
+precision mediump float;
 #endif
 uniform vec2 uResolution;
 uniform float uTime;
@@ -100,7 +100,7 @@ export default function DarkVeil({
     let renderer: Renderer
     try {
       renderer = new Renderer({
-        dpr: Math.min(window.devicePixelRatio, 2),
+        dpr: 1,
         canvas,
       })
     } catch {
@@ -139,42 +139,66 @@ export default function DarkVeil({
         : null
     let prefersReducedMotion = reducedMotionQuery?.matches ?? false
 
+    let gpuFailed = false
+
     const renderFrame = (timeSeconds: number) => {
-      if (gl.isContextLost() || !program || !mesh) return
-      program.uniforms.uTime.value = timeSeconds * speed
-      program.uniforms.uHueShift.value = hueShift
-      program.uniforms.uNoise.value = noiseIntensity
-      program.uniforms.uScan.value = scanlineIntensity
-      program.uniforms.uScanFreq.value = scanlineFrequency
-      program.uniforms.uWarp.value = warpAmount
-      renderer.render({ scene: mesh })
+      if (gpuFailed || gl.isContextLost() || !program || !mesh) return
+      try {
+        program.uniforms.uTime.value = timeSeconds * speed
+        program.uniforms.uHueShift.value = hueShift
+        program.uniforms.uNoise.value = noiseIntensity
+        program.uniforms.uScan.value = scanlineIntensity
+        program.uniforms.uScanFreq.value = scanlineFrequency
+        program.uniforms.uWarp.value = warpAmount
+        renderer.render({ scene: mesh })
+      } catch {
+        gpuFailed = true
+        stopLoop()
+      }
     }
 
     const cleanupGpu = () => {
-      if (geometry) {
-        geometry.remove()
+      if (gl.isContextLost()) {
         geometry = null
+        program = null
+        mesh = null
+        return
       }
-      if (program?.program) {
-        const shaders = gl.getAttachedShaders(program.program)
-        if (shaders) {
-          for (const shader of shaders) {
-            gl.deleteShader(shader)
-          }
+      try {
+        if (geometry) {
+          geometry.remove()
         }
-        gl.deleteProgram(program.program)
+        if (program?.program) {
+          const shaders = gl.getAttachedShaders(program.program)
+          if (shaders) {
+            for (const shader of shaders) {
+              gl.deleteShader(shader)
+            }
+          }
+          gl.deleteProgram(program.program)
+        }
+      } catch {
+        // Ignore GL cleanup errors on invalid/lost contexts
       }
+      geometry = null
       program = null
       mesh = null
     }
 
-    initScene()
+    try {
+      initScene()
+    } catch {
+      cleanupGpu()
+      return
+    }
 
     const start = performance.now()
+    let lastRender = -Infinity
+    const MIN_FRAME_INTERVAL_MS = 1000 / 24
     let frame = 0
     let contextLost = false
 
-    const stopLoop = () => {
+    function stopLoop() {
       if (frame !== 0) {
         cancelAnimationFrame(frame)
         frame = 0
@@ -182,32 +206,44 @@ export default function DarkVeil({
     }
 
     const loop = () => {
-      if (document.hidden || prefersReducedMotion || contextLost) {
+      if (document.hidden || prefersReducedMotion || contextLost || gpuFailed) {
         frame = 0
         return
       }
-      renderFrame((performance.now() - start) / 1000)
-      frame = requestAnimationFrame(loop)
+      const now = performance.now()
+      if (now - lastRender >= MIN_FRAME_INTERVAL_MS) {
+        lastRender = now
+        renderFrame((now - start) / 1000)
+      }
+      if (!gpuFailed) {
+        frame = requestAnimationFrame(loop)
+      }
     }
 
     const startLoop = () => {
-      if (!document.hidden && !prefersReducedMotion && !contextLost && frame === 0) {
+      if (!document.hidden && !prefersReducedMotion && !contextLost && !gpuFailed && frame === 0) {
         frame = requestAnimationFrame(loop)
       }
     }
 
     const resize = () => {
-      const w = parent.clientWidth,
-        h = parent.clientHeight
-      renderer.setSize(w * resolutionScale, h * resolutionScale)
-      if (program) {
-        program.uniforms.uResolution.value.set(
-          renderer.gl.drawingBufferWidth,
-          renderer.gl.drawingBufferHeight,
-        )
-      }
-      if (prefersReducedMotion && !contextLost) {
-        renderFrame(0)
+      if (gpuFailed || gl.isContextLost()) return
+      try {
+        const w = parent.clientWidth,
+          h = parent.clientHeight
+        renderer.setSize(w * resolutionScale, h * resolutionScale)
+        if (program) {
+          program.uniforms.uResolution.value.set(
+            renderer.gl.drawingBufferWidth,
+            renderer.gl.drawingBufferHeight,
+          )
+        }
+        if (prefersReducedMotion && !contextLost) {
+          renderFrame(0)
+        }
+      } catch {
+        gpuFailed = true
+        stopLoop()
       }
     }
 
@@ -233,17 +269,27 @@ export default function DarkVeil({
       e.preventDefault()
       contextLost = true
       stopLoop()
+      // Pre-loss GL handles become invalid once context is lost; drop refs so restore never deletes stale objects
+      geometry = null
+      program = null
+      mesh = null
     }
 
     const handleContextRestored = () => {
       contextLost = false
-      cleanupGpu()
-      initScene()
-      resize()
-      if (prefersReducedMotion) {
-        renderFrame(0)
-      } else {
-        startLoop()
+      gpuFailed = false
+      try {
+        initScene()
+        resize()
+        if (prefersReducedMotion) {
+          renderFrame(0)
+        } else {
+          startLoop()
+        }
+      } catch {
+        gpuFailed = true
+        stopLoop()
+        cleanupGpu()
       }
     }
 
@@ -278,5 +324,5 @@ export default function DarkVeil({
     warpAmount,
     resolutionScale,
   ])
-  return <canvas ref={ref} className="w-full h-full block" />
+  return <canvas ref={ref} aria-hidden="true" className="w-full h-full block" />
 }

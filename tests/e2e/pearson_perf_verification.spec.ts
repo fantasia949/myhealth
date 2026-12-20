@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('Verify Pearson correlation functionality and performance', async ({ page }) => {
   // 1. Go to the app
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // 2. Wait for table to load
   const rowLocator = page.locator('tbody tr:has(input[type="checkbox"])').first()
@@ -34,35 +34,31 @@ test('Verify Pearson correlation functionality and performance', async ({ page }
   const tbody = dialogTable.locator('tbody')
   await expect(tbody).toBeVisible()
 
-  // 7. Check if results are populated
-  // Wait for rows to appear or "No significant correlations" message
+  // 7. Require populated Pearson correlation rows (do not silently pass empty state)
   const rows = tbody.locator('tr')
   await expect(rows.first()).toBeVisible({ timeout: 5000 })
 
   const rowCount = await rows.count()
   console.log(`Found ${rowCount} rows in Pearson correlation table.`)
-
-  // Basic validation: ensure at least one row exists (either data or "No significant correlations")
   expect(rowCount).toBeGreaterThan(0)
 
-  // If there are data rows, verify structure
   const firstRowText = await rows.first().textContent()
-  if (rowCount > 1 || (rowCount === 1 && !firstRowText?.includes('No significant correlations'))) {
-    const pValueCell = rows.first().locator('td').nth(1)
-    const coeffCell = rows.first().locator('td').nth(2)
+  expect(firstRowText).not.toContain('No significant correlations')
 
-    await expect(pValueCell).toBeVisible()
-    await expect(coeffCell).toBeVisible()
+  const pValueCell = rows.first().locator('td').nth(1)
+  const coeffCell = rows.first().locator('td').nth(2)
 
-    const pValue = await pValueCell.textContent()
-    const coeff = await coeffCell.textContent()
+  await expect(pValueCell).toBeVisible()
+  await expect(coeffCell).toBeVisible()
 
-    console.log(`First Pearson result: P=${pValue}, Coeff=${coeff}`)
+  const pValue = await pValueCell.textContent()
+  const coeff = await coeffCell.textContent()
 
-    // Verify values are numeric
-    expect(parseFloat(pValue!)).not.toBeNaN()
-    expect(parseFloat(coeff!)).not.toBeNaN()
-  } else {
-    console.log('No significant correlations found with default alpha.')
-  }
+  console.log(`First Pearson result: P=${pValue}, Coeff=${coeff}`)
+
+  const pNum = parseFloat(pValue!)
+  const rNum = parseFloat(coeff!)
+  expect(Number.isFinite(pNum)).toBe(true)
+  expect(Number.isFinite(rNum)).toBe(true)
+  expect(Math.abs(rNum)).toBeLessThanOrEqual(1)
 })

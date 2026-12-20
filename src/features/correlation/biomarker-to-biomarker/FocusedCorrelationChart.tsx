@@ -1,7 +1,9 @@
 import { memo, useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { formatPValue } from '../../../utils/format'
+import EChart from '../../../components/charts/EChart'
 
 interface FocusedCorrelationChartProps {
   correlations: Array<[string, number, number, number]> // name, statistic, pValue, coeff
@@ -14,8 +16,6 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
     const isLarge = len > 20
     const displayLen = isLarge ? 20 : len
 
-    // ⚡ Bolt Optimization: Replace O(N log N) full array sort and [...correlations] spread
-    // with an O(N) single-pass loop that maintains bounded top 20 strongest correlations by |coeff|.
     let displayCorrelations: typeof correlations = []
 
     if (isLarge) {
@@ -51,25 +51,23 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
     const names: string[] = []
     const values: {
       value: number
+      pValue: number
       itemStyle: { color: string; opacity: number }
       label: { position: 'inside' | 'left' | 'right' }
     }[] = []
 
     for (let i = 0; i < displayLen; i++) {
       const c = displayCorrelations[i]
-
       names.push(c[0])
-
-      // Scale opacity based on how close the pValue is to the chosen alpha threshold
-      // Closer to 0 -> 1.0 opacity. Closer to alpha -> 0.3 opacity.
-      const ratio = Math.min(1, Math.max(0, c[2] / alpha))
+      const ratio = alpha > 0 ? Math.min(1, Math.max(0, c[2] / alpha)) : 0
       const opacity = Math.max(0.3, 1 - ratio * 0.7)
 
       values.push({
         value: c[3],
+        pValue: c[2],
         itemStyle: {
-          color: c[3] > 0 ? CHART_PALETTE[7] : CHART_PALETTE[0], // Blue for positive, Red for negative
-          opacity: opacity,
+          color: c[3] > 0 ? CHART_PALETTE[7] : c[3] < 0 ? CHART_PALETTE[0] : '#888888',
+          opacity,
         },
         label: {
           position: Math.abs(c[3]) < 0.25 ? (c[3] >= 0 ? 'right' : 'left') : 'inside',
@@ -80,13 +78,15 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
     return {
       backgroundColor: 'transparent',
       tooltip: {
-        trigger: 'axis',
+        trigger: 'axis' as const,
         confine: true,
-        axisPointer: { type: 'shadow' },
-        formatter: (params: any) => {
+        axisPointer: { type: 'shadow' as const },
+        ...DARK_TOOLTIP_STYLE,
+        formatter: (params: unknown) => {
           if (!Array.isArray(params) || params.length === 0) return ''
-          const p = params[0]
-          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${Number(p.value).toFixed(4)}</strong>`
+          const p = params[0] as { name?: string; value?: number; data?: { pValue?: number } }
+          const pText = formatPValue(Number(p?.data?.pValue))
+          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${Number(p.value).toFixed(4)}</strong><br/>P-Value: <strong>${pText}</strong>`
         },
       },
       grid: {
@@ -97,18 +97,19 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
         containLabel: true,
       },
       xAxis: {
-        type: 'value',
+        type: 'value' as const,
         min: -1,
         max: 1,
         splitLine: {
-          lineStyle: { color: '#333', type: 'dashed' },
+          lineStyle: { color: '#333', type: 'dashed' as const },
         },
       },
       yAxis: {
-        type: 'category',
+        type: 'category' as const,
         data: names,
         axisLine: { show: false },
         axisTick: { show: false },
+        axisLabel: { width: 120, overflow: 'truncate' as const },
       },
       series: [
         {
@@ -116,7 +117,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           data: values,
           label: {
             show: true,
-            formatter: (params: any) => Number(params.value).toFixed(2),
+            formatter: (params: { value?: unknown }) => Number(params.value).toFixed(2),
           },
         },
       ],
@@ -129,7 +130,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
 
   return (
     <div role="img" aria-label="Significant biomarker correlation coefficients bar chart">
-      <ReactECharts
+      <EChart
         option={options}
         style={{ height: chartHeight, width: '100%' }}
         theme="dark"

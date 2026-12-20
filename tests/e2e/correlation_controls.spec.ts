@@ -4,7 +4,7 @@ test('Correlation controls appear and are functional', async ({ page }) => {
   test.setTimeout(60000)
 
   // Go to the app
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // Wait for table to load
   await expect(page.locator('table')).toBeVisible()
@@ -23,10 +23,7 @@ test('Correlation controls appear and are functional', async ({ page }) => {
   await correlationButton.click()
 
   // Check for the Close button once lazy dialog loads
-  const closeButton = page
-    .locator('button')
-    .filter({ has: page.locator('svg') })
-    .filter({ hasText: 'Close panel' })
+  const closeButton = page.getByRole('button', { name: 'Close dialog' })
   await expect(closeButton).toBeVisible({ timeout: 15000 })
 
   // Check for new controls - now SELECT instead of INPUT for alpha

@@ -1,4 +1,5 @@
 import { converter } from '../pre/convertUnit'
+import { parseFiniteNumber } from '../stats'
 import type { Entry } from '../../types/biomarker'
 
 const MAX_VALUE = 9999
@@ -41,7 +42,7 @@ const range: Record<string, number[]> = {
   eGFR: [90, MAX_VALUE],
   'eGFR-Cystatinc-c': [90, MAX_VALUE],
   'eGFR (Creatinin-Cystatin C máu)': [90, MAX_VALUE],
-  BUN: [3.27, 10.56],
+  BUN: [7, 20], // mg/dL
   RBC: [4.4, 4.9],
   Hb: [14, 16],
   HCT: [39, 45],
@@ -142,18 +143,29 @@ export default (entry: Entry, strict?: boolean): Entry => {
   const [name, values, _unit, extra] = entry
   const appliedRange = strict ? { ...range, ...strictRange } : range
 
-  let rangeValues: (number | string)[] = appliedRange[name]
+  let rangeValues: (number | string)[] | undefined = Object.hasOwn(appliedRange, name)
+    ? appliedRange[name]
+    : undefined
   if (rangeValues && extra) {
-    const convert = converter[name]
+    const convert = Object.hasOwn(converter, name) ? converter[name] : undefined
     const hasOpenMax = rangeValues.includes(MAX_VALUE)
 
     let min = rangeValues[0] as number
     let max = rangeValues[1] as number
 
+    const normalizedUnit =
+      typeof _unit === 'string'
+        ? _unit
+            .trim()
+            .replace(/\u03bc/g, '\u00b5')
+            .toLowerCase()
+        : ''
+    const displayUnit = Object.hasOwn(CONVERTED_DISPLAY_UNITS, name)
+      ? CONVERTED_DISPLAY_UNITS[name].toLowerCase()
+      : ''
     const shouldConvertRange =
       !!convert &&
-      (Boolean(extra.originUnit) ||
-        (typeof _unit === 'string' && CONVERTED_DISPLAY_UNITS[name] === _unit))
+      (Boolean(extra.originUnit) || (normalizedUnit !== '' && displayUnit === normalizedUnit))
 
     if (shouldConvertRange) {
       if (min !== MAX_VALUE) min = +convert(min).toFixed(2)
@@ -176,8 +188,8 @@ export default (entry: Entry, strict?: boolean): Entry => {
 
     extra.isNotOptimal = (val: string | number | undefined) => {
       if (val === undefined || val === null) return false
-      const value = typeof val === 'string' ? parseFloat(val) : val
-      return !isNaN(value) && (value < min || value > max)
+      const value = parseFiniteNumber(val)
+      return Number.isFinite(value) && (value < min || (!hasOpenMax && value > max))
     }
 
     // Optimization: pre-calculate optimality using a classic loop to avoid map overhead

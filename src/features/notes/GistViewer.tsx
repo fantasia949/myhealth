@@ -1,17 +1,15 @@
-import { Fragment, useState, useRef, useEffect } from 'react'
-import { Dialog, Transition } from '@headlessui/react'
-import {
-  XMarkIcon,
-  ArrowLeftIcon,
-  ClockIcon,
-  ClipboardDocumentIcon,
-} from '@heroicons/react/24/outline'
+import { useState, useRef, useEffect } from 'react'
+import { ArrowLeftIcon, ClockIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import Markdown from 'react-markdown'
 import { useAtomValue } from 'jotai'
 import { gistTokenAtom } from '../../atom/dataAtom'
 import { getGistFiles } from '../../service/gist'
 import { GistFile } from '../../service/gist.types'
 import { Spinner } from '../../components/ui/Spinner'
+import Drawer from '../../components/ui/Drawer'
+import { markdownComponents } from '../../components/ui/markdownComponents'
+import { parseGistFilename } from '../../utils/gistFilename'
+import { getErrorMessage, isAbortError } from '../../utils/error'
 
 interface GistViewerProps {
   isOpen: boolean
@@ -29,6 +27,7 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
   const abortControllerRef = useRef<AbortController | null>(null)
   const rafIdsRef = useRef<Set<number>>(new Set())
   const backButtonRef = useRef<HTMLButtonElement | null>(null)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const lastSelectedFilenameRef = useRef<string | null>(null)
   const fileButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
 
@@ -67,6 +66,9 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
   const handleSelectFile = (file: GistFile) => {
     lastSelectedFilenameRef.current = file.filename
     setSelectedFile(file)
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0
+    }
     scheduleRaf(() => {
       backButtonRef.current?.focus()
     })
@@ -77,28 +79,13 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
     lastSelectedFilenameRef.current = null
     setSelectedFile(null)
     scheduleRaf(() => {
-      if (prevFilename) {
-        fileButtonRefs.current.get(prevFilename)?.focus()
+      const target = prevFilename ? fileButtonRefs.current.get(prevFilename) : undefined
+      if (target) {
+        target.focus()
+      } else {
+        scrollContainerRef.current?.focus()
       }
     })
-  }
-
-  const getTimestamp = (filename: string): number => {
-    const match = filename.match(/^(?:biomarker_)?.*_(\d+)\.md$/)
-    if (match) {
-      const numStr = match[1]
-      if (numStr.length === 8) {
-        // YYYYMMDD format
-        const year = parseInt(numStr.substring(0, 4), 10)
-        const month = parseInt(numStr.substring(4, 6), 10) - 1 // 0-indexed
-        const day = parseInt(numStr.substring(6, 8), 10)
-        return new Date(year, month, day).getTime()
-      } else {
-        // Standard Date.now() timestamp
-        return parseInt(numStr, 10)
-      }
-    }
-    return 0 // Fallback
   }
 
   const loadFiles = async () => {
@@ -112,13 +99,16 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
       const fetchedFiles = await getGistFiles(gistToken, controller.signal)
       if (!isMountedRef.current || reqId !== requestIdRef.current) return
 
-      // Sort by parsed timestamp descending (newest first)
-      fetchedFiles.sort((a, b) => getTimestamp(b.filename) - getTimestamp(a.filename))
+      fetchedFiles.sort(
+        (a, b) =>
+          (parseGistFilename(b.filename)?.timestamp ?? 0) -
+          (parseGistFilename(a.filename)?.timestamp ?? 0),
+      )
       setFiles(fetchedFiles)
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return
+    } catch (err: unknown) {
+      if (isAbortError(err)) return
       if (!isMountedRef.current || reqId !== requestIdRef.current) return
-      setError(err.message || 'Failed to load Gist files')
+      setError(getErrorMessage(err, 'Failed to load Gist files'))
     } finally {
       if (isMountedRef.current && reqId === requestIdRef.current) {
         setIsLoading(false)
@@ -126,30 +116,10 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
     }
   }
 
-  const formatFilename = (filename: string) => {
-    // Expected format: biomarker_KEYS_timestamp.md or KEYS_timestamp.md
-    // Handle either YYYYMMDD string or standard JS timestamp
-    const match = filename.match(/^(?:biomarker_)?(.*)_(\d+)\.md$/)
-    if (match) {
-      const keys = match[1].replace(/_/g, ', ')
-      const numStr = match[2]
-      let dateStr = ''
-
-      if (numStr.length === 8) {
-        // YYYYMMDD format
-        const year = numStr.substring(0, 4)
-        const month = numStr.substring(4, 6)
-        const day = numStr.substring(6, 8)
-        dateStr = `${year}-${month}-${day}`
-      } else {
-        // Standard Date.now() timestamp
-        const date = new Date(parseInt(numStr, 10))
-        dateStr = date.toLocaleDateString() + ' ' + date.toLocaleTimeString()
-      }
-
-      return { keys, dateStr, isParsed: true }
-    }
-    return { keys: filename, dateStr: '', isParsed: false }
+  const handleBeforeEnter = () => {
+    lastSelectedFilenameRef.current = null
+    setSelectedFile(null)
+    void loadFiles()
   }
 
   const renderContent = () => {
@@ -168,7 +138,7 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
 
     if (error) {
       return (
-        <div className="text-red-400 p-4 bg-red-900/20 rounded">
+        <div className="text-red-400 p-4 bg-red-900/20 rounded" role="alert">
           <p>Error: {error}</p>
           <button
             type="button"
@@ -184,7 +154,16 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
     if (selectedFile) {
       return (
         <div className="prose prose-invert max-w-none">
-          <Markdown>{selectedFile.content}</Markdown>
+          {selectedFile.truncated && (
+            <div
+              role="note"
+              className="not-prose mb-4 p-3 rounded border border-yellow-700 bg-yellow-900/20 text-yellow-200 text-xs"
+            >
+              This file was truncated by GitHub due to its size. Open the Gist on GitHub to view the
+              full content.
+            </div>
+          )}
+          <Markdown components={markdownComponents}>{selectedFile.content}</Markdown>
         </div>
       )
     }
@@ -193,7 +172,8 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
       return (
         <div className="flex flex-col gap-2">
           {files.map((file) => {
-            const { keys, dateStr, isParsed } = formatFilename(file.filename)
+            const parsed = parseGistFilename(file.filename)
+            const keys = parsed ? parsed.keys : file.filename
             return (
               <button
                 type="button"
@@ -206,13 +186,17 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
                   }
                 }}
                 onClick={() => handleSelectFile(file)}
-                className="text-left p-3 rounded bg-[#333333] hover:bg-[#444444] transition-colors border border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="text-left p-3 rounded bg-[#333333] hover:bg-[#444444] transition-colors border border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-w-0"
               >
-                <div className="font-medium text-blue-400 mb-1 line-clamp-2">{keys}</div>
-                <div className="text-xs text-gray-400 flex items-center gap-1">
-                  <ClockIcon className="h-3 w-3" aria-hidden="true" />
-                  {isParsed ? dateStr : file.filename}
+                <div className="font-medium text-blue-300 mb-1 line-clamp-2 break-words min-w-0">
+                  {keys}
                 </div>
+                {parsed && (
+                  <div className="text-xs text-gray-300 flex items-center gap-1 min-w-0">
+                    <ClockIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="break-words min-w-0">{parsed.dateStr}</span>
+                  </div>
+                )}
               </button>
             )
           })}
@@ -246,77 +230,39 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
   }
 
   return (
-    <Transition
-      appear
-      show={isOpen}
-      as={Fragment}
-      beforeEnter={loadFiles}
+    <Drawer
+      open={isOpen}
+      onClose={handleClose}
+      title={selectedFile ? 'Analysis Details' : 'AI History'}
+      panelClassName="w-full max-w-3xl bg-[#222222] text-dark-text p-6 border-l border-gray-700 flex flex-col"
+      headerClassName="text-lg font-medium leading-6 mb-4 pb-2 border-b border-gray-700 flex justify-between items-center shrink-0 gap-2"
+      headerLeading={
+        selectedFile ? (
+          <button
+            ref={backButtonRef}
+            type="button"
+            onClick={handleBackToList}
+            className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white mr-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded shrink-0"
+            aria-label="Back to list"
+            title="Back to list"
+          >
+            <ArrowLeftIcon className="h-5 w-5" aria-hidden="true" />
+          </button>
+        ) : undefined
+      }
+      beforeEnter={handleBeforeEnter}
       afterLeave={() => {
         setSelectedFile(null)
         setIsLoading(false)
       }}
     >
-      <Dialog as="div" className="relative z-50" onClose={handleClose}>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-300"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-200"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-black/50" />
-        </Transition.Child>
-
-        <div className="fixed inset-0 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-end p-0 text-center">
-            <Transition.Child
-              as={Fragment}
-              enter="transform transition ease-in-out duration-500 sm:duration-700"
-              enterFrom="translate-x-full"
-              enterTo="translate-x-0"
-              leave="transform transition ease-in-out duration-500 sm:duration-700"
-              leaveFrom="translate-x-0"
-              leaveTo="translate-x-full"
-            >
-              <Dialog.Panel className="flex flex-col w-full max-w-3xl transform overflow-hidden bg-[#222222] text-dark-text p-6 text-left align-middle shadow-xl transition-all h-dvh ml-auto border-l border-gray-700">
-                <Dialog.Title
-                  as="div"
-                  className="flex justify-between items-center text-lg font-medium leading-6 mb-4 pb-2 border-b border-gray-700 shrink-0"
-                >
-                  <div className="flex items-center gap-2">
-                    {selectedFile && (
-                      <button
-                        ref={backButtonRef}
-                        type="button"
-                        onClick={handleBackToList}
-                        className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white mr-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
-                        aria-label="Back to list"
-                        title="Back to list"
-                      >
-                        <ArrowLeftIcon className="h-5 w-5" aria-hidden="true" />
-                      </button>
-                    )}
-                    <span>{selectedFile ? 'Analysis Details' : 'AI History'}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
-                    aria-label="Close dialog"
-                    title="Close dialog"
-                  >
-                    <XMarkIcon className="h-6 w-6" aria-hidden="true" />
-                  </button>
-                </Dialog.Title>
-
-                <div className="flex-1 overflow-y-auto">{renderContent()}</div>
-              </Dialog.Panel>
-            </Transition.Child>
-          </div>
-        </div>
-      </Dialog>
-    </Transition>
+      <div
+        ref={scrollContainerRef}
+        tabIndex={0}
+        className="flex-1 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+      >
+        {renderContent()}
+      </div>
+    </Drawer>
   )
 }

@@ -1,12 +1,13 @@
-import { memo, useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
+import { memo, useMemo, useState } from 'react'
 import type { MarkAreaComponentOption } from 'echarts'
 import { useAtomValue } from 'jotai'
-import { dataMapAtom } from '../../atom/dataAtom'
+import { dataMapAtom, noteValuesAtom } from '../../atom/dataAtom'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
+import EChart from './EChart'
 
 interface LineChartProps {
   name: string
@@ -21,13 +22,11 @@ const echartsOptions = {
   color: CHART_PALETTE,
   animation: false,
   tooltip: {
-    trigger: 'axis',
-    backgroundColor: '#111111',
-    borderColor: '#3a3a3a80',
-    textStyle: {
-      color: '#f0f0f0',
-    },
+    trigger: 'axis' as const,
+    confine: true,
+    ...DARK_TOOLTIP_STYLE,
   },
+  toolbox: SAVE_AS_IMAGE_TOOLBOX,
   grid: {
     left: '3%',
     right: '4%',
@@ -35,25 +34,25 @@ const echartsOptions = {
     containLabel: true,
   },
   xAxis: {
-    type: 'time',
+    type: 'time' as const,
     boundaryGap: false,
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
   },
   yAxis: {
-    type: 'value',
-    scale: true, // This makes the axis adjust to the data range
-    splitLine: { lineStyle: { color: '#3a3a3a80', type: 'dashed', width: 1 } },
+    type: 'value' as const,
+    scale: true,
+    splitLine: { lineStyle: { color: '#3a3a3a80', type: 'dashed' as const, width: 1 } },
   },
 }
 
 export default memo(({ name, values, rangeStr }: LineChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
+  const noteValues = useAtomValue(noteValuesAtom)
+  const [showSuppMarkers, setShowSuppMarkers] = useState(false)
   const unit = dataMap.get(name)?.[2] || ''
 
-  // Map null/undefined/non-numeric values to '-' and pair them with labels
-  // Preserving missing points prevents misrepresenting data gaps (connectNulls: false by default)
   const { data, dataMin, dataMax, validCount } = useMemo(() => {
     const numLabels = labels.length
     const result: [string, number | string][] = []
@@ -78,6 +77,18 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
       validCount: count,
     }
   }, [values])
+
+  const suppChangeDates = useMemo(() => {
+    if (!showSuppMarkers) return []
+    const dates: { xAxis: string; name: string }[] = []
+    for (let i = 0; i < noteValues.length && i < formattedLabels.length; i++) {
+      const items = noteValues[i]?.items
+      if (items && items.length > 0) {
+        dates.push({ xAxis: formattedLabels[i], name: items.join(', ') })
+      }
+    }
+    return dates
+  }, [noteValues, showSuppMarkers])
 
   const options = useMemo(() => {
     let markArea: MarkAreaComponentOption | undefined = undefined
@@ -128,9 +139,10 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
       ...echartsOptions,
       tooltip: {
         ...echartsOptions.tooltip,
-        formatter: (params: any) => {
-          // ECharts axis trigger passes an array of series data for that axis index
-          const p = Array.isArray(params) ? params[0] : params
+        formatter: (params: unknown) => {
+          const p = (Array.isArray(params) ? params[0] : params) as
+            | { value?: [string, number | string]; marker?: string; seriesName?: string }
+            | undefined
           if (!p || !p.value) {
             return ''
           }
@@ -144,10 +156,10 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
             p.value[1] === undefined ||
             Number.isNaN(p.value[1])
           ) {
-            return `<strong>${dateLabel}</strong><br/>${p.marker} ${seriesName}: <strong>No Data</strong>`
+            return `<strong>${dateLabel}</strong><br/>${p.marker ?? ''} ${seriesName}: <strong>No Data</strong>`
           }
           const unitStr = unit ? ` ${escapeHtml(unit)}` : ''
-          return `<strong>${dateLabel}</strong><br/>${p.marker} ${seriesName}: <strong>${escapeHtml(p.value[1])}${unitStr}</strong>`
+          return `<strong>${dateLabel}</strong><br/>${p.marker ?? ''} ${seriesName}: <strong>${escapeHtml(p.value[1])}${unitStr}</strong>`
         },
       },
       title: {
@@ -162,14 +174,28 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
           name: name,
           type: 'line',
           data: data,
-          smooth: true, // Make the line smooth
+          smooth: true,
           symbol: 'circle',
           symbolSize: 6,
-          markArea: markArea,
+          markArea,
+          markLine:
+            suppChangeDates.length > 0
+              ? {
+                  symbol: 'none',
+                  silent: false,
+                  lineStyle: { color: '#6b7280', type: 'dashed', width: 1, opacity: 0.6 },
+                  label: { show: false },
+                  tooltip: {
+                    formatter: (param: { name?: string }) =>
+                      `<strong>Supplement change</strong><br/>${escapeHtml(param?.name ?? '')}`,
+                  },
+                  data: suppChangeDates,
+                }
+              : undefined,
         },
       ],
     }
-  }, [rangeStr, name, data, dataMin, dataMax, unit])
+  }, [rangeStr, name, data, dataMin, dataMax, unit, suppChangeDates])
 
   if (validCount === 0) {
     return (
@@ -184,8 +210,21 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
   }
 
   return (
-    <div role="img" aria-label={`${name} longitudinal trend chart`}>
-      <ReactECharts option={options} style={echartsOptions.style} notMerge={true} theme="dark" />
+    <div className="flex flex-col">
+      <div className="flex justify-end px-1">
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-400 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={showSuppMarkers}
+            onChange={(e) => setShowSuppMarkers(e.target.checked)}
+            className="h-3 w-3 rounded border-gray-600 bg-dark-bg text-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          />
+          Supplement changes
+        </label>
+      </div>
+      <div role="img" aria-label={`${name} longitudinal trend chart`}>
+        <EChart option={options} style={echartsOptions.style} notMerge={true} theme="dark" />
+      </div>
     </div>
   )
 })

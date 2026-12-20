@@ -1,10 +1,12 @@
 import { memo, useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
 import type { EChartsOption } from 'echarts'
 import { BioMarker } from '../../types/biomarker'
 import { CHART_PALETTE } from '../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
+import { stripTagPrefix } from '../../utils/format'
+import EChart from './EChart'
 
 interface RadarChartProps {
   data: BioMarker[]
@@ -12,6 +14,8 @@ interface RadarChartProps {
 }
 
 export default memo(({ data, tag }: RadarChartProps) => {
+  const displayTag = stripTagPrefix(tag)
+
   const options = useMemo<{ insufficientCount: number; chartOption?: EChartsOption }>(() => {
     const indicators: {
       name: string
@@ -24,8 +28,6 @@ export default memo(({ data, tag }: RadarChartProps) => {
     }[] = []
     const values: number[] = []
 
-    // Optimization: Replace Array.forEach with a traditional for-loop to eliminate closure
-    // creation and minimize garbage collection overhead during React renders.
     for (let k = 0; k < data.length; k++) {
       const entry = data[k]
       const name = entry[0]
@@ -33,7 +35,6 @@ export default memo(({ data, tag }: RadarChartProps) => {
       const unit = entry[2]
       const extra = entry[3]
 
-      // Find the latest finite numeric value
       let latestValue: number | null = null
       let latestIndex = -1
       for (let i = biomarkerValues.length - 1; i >= 0; i--) {
@@ -48,7 +49,7 @@ export default memo(({ data, tag }: RadarChartProps) => {
       if (latestValue !== null && extra && typeof extra.range === 'string') {
         const rangeStr = extra.range
         let min = 0
-        let max = latestValue * 2 // Fallback max
+        let max = latestValue * 2
 
         if (rangeStr.includes(' - ')) {
           const parts = rangeStr.split(' - ')
@@ -68,18 +69,18 @@ export default memo(({ data, tag }: RadarChartProps) => {
 
         if (Number.isNaN(min) || Number.isNaN(max)) continue
 
-        const span = Math.max(Math.abs(max - min), 1)
+        const rawSpan = Math.abs(max - min)
+        const span = rawSpan > 0 ? rawSpan : Math.max(Math.abs(max), 1)
         let paddedMax = Math.max(max + span * 0.2, latestValue)
         const paddedMin = Math.min(Math.max(0, min - span * 0.2), latestValue)
         if (paddedMax <= paddedMin) {
-          paddedMax = paddedMin + 1
+          paddedMax = paddedMin + (span > 0 ? span * 0.2 : 1)
         }
 
         indicators.push({
-          name: name,
+          name,
           max: paddedMax,
           min: paddedMin,
-          // Store original range data for tooltip
           _actualValue: latestValue,
           _unit: unit,
           _range: rangeStr,
@@ -102,17 +103,12 @@ export default memo(({ data, tag }: RadarChartProps) => {
         backgroundColor: 'transparent',
         tooltip: {
           confine: true,
-          backgroundColor: '#111111',
-          borderColor: '#3a3a3a80',
-          textStyle: {
-            color: '#f0f0f0',
-          },
-          formatter: (params: any) => {
-            const paramValues = Array.isArray(params?.value) ? params.value : null
+          ...DARK_TOOLTIP_STYLE,
+          formatter: (params: unknown) => {
+            const p = params as { value?: unknown } | undefined
+            const paramValues = Array.isArray(p?.value) ? p.value : null
             if (!paramValues) return ''
-            let html = `<strong>${escapeHtml(tag)} Analysis</strong><br/>`
-            // Optimization: Replace Array.forEach with a traditional for-loop to eliminate
-            // closure creation during tooltip rendering in ECharts.
+            let html = `<strong>${escapeHtml(displayTag)} Analysis</strong><br/>`
             for (let idx = 0; idx < indicators.length; idx++) {
               const indicator = indicators[idx]
               const val = escapeHtml(paramValues[idx] ?? indicator._actualValue)
@@ -123,9 +119,9 @@ export default memo(({ data, tag }: RadarChartProps) => {
           },
         },
         radar: {
-          radius: '56%',
+          radius: '48%',
           axisName: {
-            width: 85,
+            width: 64,
             overflow: 'truncate',
           },
           indicator: indicators,
@@ -147,7 +143,7 @@ export default memo(({ data, tag }: RadarChartProps) => {
         },
         series: [
           {
-            name: `${tag} Latest Values`,
+            name: `${displayTag} Latest Values`,
             type: 'radar',
             data: [
               {
@@ -169,7 +165,7 @@ export default memo(({ data, tag }: RadarChartProps) => {
         ],
       },
     }
-  }, [data, tag])
+  }, [data, displayTag])
 
   if (!options.chartOption) {
     if (options.insufficientCount > 0) {
@@ -190,9 +186,9 @@ export default memo(({ data, tag }: RadarChartProps) => {
     <div
       className="w-full flex justify-center my-4"
       role="img"
-      aria-label={`${tag} biomarker radar profile`}
+      aria-label={`${displayTag} biomarker radar profile`}
     >
-      <ReactECharts
+      <EChart
         option={options.chartOption}
         style={{ height: 400, width: '100%', maxWidth: 600, margin: '0 auto' }}
         notMerge={true}

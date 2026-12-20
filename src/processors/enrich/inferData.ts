@@ -38,28 +38,54 @@ const recipes: Recipe[] = [
 ]
 
 const getAge = (label?: string) => {
-  if (!label || label.length < 4) return NaN
-  const year = '20' + label.slice(0, 2)
-  const month = label.slice(2, 4)
-  const yearNum = +year + parseInt(month, 10) / 12
+  if (!label) return NaN
+  let year: number
+  let month: number
+  let day: number
+  const shortMatch = /^(\d{2})(\d{2})(\d{2})$/.exec(label)
+  const fullMatch = !shortMatch ? /^(\d{4})[/-](\d{2})[/-](\d{2})$/.exec(label) : null
+  if (shortMatch) {
+    year = 2000 + Number(shortMatch[1])
+    month = Number(shortMatch[2])
+    day = Number(shortMatch[3])
+  } else if (fullMatch) {
+    year = Number(fullMatch[1])
+    month = Number(fullMatch[2])
+    day = Number(fullMatch[3])
+  } else {
+    return NaN
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31) return NaN
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return NaN
+  }
+  const yearNum = year + month / 12
   return Number.isFinite(yearNum) ? yearNum - (1987 + 11 / 12) : NaN
 }
 
-export default (entries: BioMarker[]): BioMarker[] => {
-  if (entries.length === 0 || entries[0][1].length === 0) return entries
+export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => {
+  if (entries.length === 0) return entries
 
   let periods = 0
   for (let i = 0; i < entries.length; i++) {
     if (entries[i][1].length > periods) periods = entries[i][1].length
   }
+  if (periods === 0) return entries
 
   // Optimization: Pre-compute a lookup map of entry values to avoid O(N) Array.find()
   // calls inside the nested periods loop. This reduces complexity from O(R*P*F*N) to O(N + R*P*F).
   const entryMap = new Map<string, BioMarker[1]>()
   const entryExtraMap = new Map<string, BioMarker[3]>()
+  const entryUnitMap = new Map<string, string>()
   for (let i = 0; i < entries.length; i++) {
     entryMap.set(entries[i][0], entries[i][1])
     entryExtraMap.set(entries[i][0], entries[i][3])
+    entryUnitMap.set(entries[i][0], entries[i][2])
   }
 
   // Optimization: Replace array.map with a traditional for loop to avoid closure creation
@@ -88,6 +114,7 @@ export default (entries: BioMarker[]): BioMarker[] => {
     // Optimization: Avoid chaining Array.from({ length }).map() and inner array.map().some()
     // inside hot loops to reduce multiple array allocations and closure overheads per period.
     const values = Array<string | null>(periods)
+    const rawTgHdlRatios = name === 'TG / HDL' ? Array<number | null>(periods).fill(null) : null
     if (hasMissingField) {
       for (let i = 0; i < periods; i++) {
         values[i] = null
@@ -98,18 +125,29 @@ export default (entries: BioMarker[]): BioMarker[] => {
         const fieldValues = Array<number>(numFields)
         for (let j = 0; j < numFields; j++) {
           const v = fieldArrays[j]![i]
-          if ((v === null || v === undefined || v === '') && fields[j] !== name) {
+          if (fields[j] === name) {
+            fieldValues[j] = v as number
+            continue
+          }
+          const parsed =
+            fields[j] === 'CRP-hs' && typeof v === 'string'
+              ? parseFiniteNumber(v.replace('<', ''))
+              : parseFiniteNumber(v)
+          if (!Number.isFinite(parsed)) {
             missing = true
             break
           }
-          fieldValues[j] = v as number
+          fieldValues[j] = parsed
         }
 
         if (missing) {
           values[i] = null
         } else {
           try {
-            const computed = func(...fieldValues, getAge(labels[i]))
+            if (rawTgHdlRatios && fieldValues[1] !== 0) {
+              rawTgHdlRatios[i] = fieldValues[0] / fieldValues[1]
+            }
+            const computed = func(...fieldValues, getAge(dates[i]))
             values[i] = Number.isFinite(Number(computed)) ? computed : null
           } catch {
             values[i] = null
@@ -121,6 +159,9 @@ export default (entries: BioMarker[]): BioMarker[] => {
     if (name === 'TG / HDL') {
       const tgOrig = entryExtraMap.get('Triglyceride')?.originValues
       const hdlOrig = entryExtraMap.get('HDL')?.originValues
+      const tgUnit = (entryUnitMap.get('Triglyceride') ?? '').toLowerCase()
+      const hdlUnit = (entryUnitMap.get('HDL') ?? '').toLowerCase()
+      const inputsAreMgDl = tgUnit === 'mg/dl' && hdlUnit === 'mg/dl'
       const originValues = Array<string | number | null>(periods).fill(null)
       let hasOrig = false
       for (let i = 0; i < periods; i++) {
@@ -128,13 +169,19 @@ export default (entries: BioMarker[]): BioMarker[] => {
         const tgNum = parseFiniteNumber(tgOrig?.[i])
         const hdlNum = parseFiniteNumber(hdlOrig?.[i])
         if (Number.isFinite(tgNum) && Number.isFinite(hdlNum) && hdlNum !== 0) {
-          originValues[i] = (tgNum / hdlNum).toFixed(1)
-          hasOrig = true
-        } else {
-          const mgRatio = parseFiniteNumber(values[i])
-          if (Number.isFinite(mgRatio)) {
-            originValues[i] = (mgRatio * 0.0113 * 38.610039).toFixed(1)
+          const ratio = tgNum / hdlNum
+          if (Number.isFinite(ratio)) {
+            originValues[i] = ratio.toFixed(1)
             hasOrig = true
+          }
+        } else if (inputsAreMgDl) {
+          const mgRatio = rawTgHdlRatios?.[i] ?? parseFiniteNumber(values[i])
+          if (Number.isFinite(mgRatio)) {
+            const convertedRatio = mgRatio * 0.0113 * 38.610039
+            if (Number.isFinite(convertedRatio)) {
+              originValues[i] = convertedRatio.toFixed(1)
+              hasOrig = true
+            }
           }
         }
       }
@@ -148,7 +195,7 @@ export default (entries: BioMarker[]): BioMarker[] => {
     }
 
     if (!extra.originValues) {
-      extra.originValues = Array<string | number | null>(periods)
+      extra.originValues = Array<string | number | null>(periods).fill(null)
     }
     extra.inferred = true
     if (entryMap.has(name)) {
@@ -156,10 +203,16 @@ export default (entries: BioMarker[]): BioMarker[] => {
       const existingExtra = entryExtraMap.get(name)
       if (arr) {
         for (let i = 0; i < periods; i++) {
-          if (values[i] !== null && (arr[i] === null || arr[i] === undefined || arr[i] === '')) {
+          const isBlank =
+            arr[i] === null ||
+            arr[i] === undefined ||
+            (typeof arr[i] === 'string' && String(arr[i]).trim() === '')
+          if (values[i] !== null && isBlank) {
             arr[i] = values[i] as any
             if (existingExtra) {
-              existingExtra.inferredIndices ??= []
+              if (!existingExtra.inferredIndices) {
+                existingExtra.inferredIndices = Array<boolean>(periods).fill(false)
+              }
               existingExtra.inferredIndices[i] = true
             }
           }

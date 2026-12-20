@@ -32,7 +32,7 @@ test('Table scroll wrapper, inactive search visibility, drawer resize safety, po
   const stickyPositions = await tableRegion.evaluate((el) => {
     el.scrollLeft = 400
     const theadSticky = el.querySelector('thead th.sticky-left')
-    const tfootSticky = el.querySelector('tfoot th.sticky-left')
+    const tfootSticky = el.querySelector('tfoot td.sticky-left')
     return {
       thead: theadSticky ? getComputedStyle(theadSticky).position : null,
       tfoot: tfootSticky ? getComputedStyle(tfootSticky).position : null,
@@ -63,12 +63,36 @@ test('Table scroll wrapper, inactive search visibility, drawer resize safety, po
   await expect(suppCloseBtn).toBeVisible({ timeout: 15000 })
   await suppCloseBtn.click()
   await expect(suppCloseBtn).toBeHidden()
+})
+
+test('GistViewer focus return, NoteEditor draft preservation, and MobileMenuDrawer resize safety', async ({
+  page,
+}) => {
+  await page.route('https://api.github.com/gists/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        files: {
+          'notes.txt': { filename: 'notes.txt', content: 'Initial remote note' },
+          'biomarker_Glucose_20261118.md': {
+            filename: 'biomarker_Glucose_20261118.md',
+            content: '# Saved glucose insight',
+          },
+        },
+      }),
+    })
+  })
+
+  await page.goto('/')
+  const desktopSearch = page.getByRole('searchbox', { name: 'Search biomarkers' }).first()
+  await expect(desktopSearch).toBeVisible({ timeout: 15000 })
 
   // 4. GistViewer restores focus to selected item button when navigating back from details
   await page.getByRole('button', { name: 'History' }).click()
   const historyDialog = page.getByRole('dialog')
   const historyItemBtn = historyDialog.getByRole('button', { name: /Glucose/ })
-  await expect(historyItemBtn).toBeVisible()
+  await expect(historyItemBtn).toBeVisible({ timeout: 15000 })
   await historyItemBtn.click()
   const backBtn = historyDialog.getByRole('button', { name: 'Back to list' })
   await expect(backBtn).toBeFocused()
@@ -165,9 +189,7 @@ test('Sticky columns do not overlap under horizontal scroll, NoteEditor preserve
   const tablist = corrDialog.getByRole('tablist', { name: 'Correlation analysis views' })
   await expect(tablist).toBeVisible({ timeout: 15000 })
 
-  await expect(
-    corrDialog.getByLabel('Alpha Threshold:').locator('option[value="0.1"]'),
-  ).toHaveCount(1)
+  await expect(corrDialog.getByLabel('Alpha').locator('option[value="0.1"]')).toHaveCount(1)
 
   const chartTab = tablist.getByRole('tab', { name: 'Chart View' })
   await expect(chartTab).toHaveAttribute('aria-controls', 'corr-tabpanel-chart')
@@ -180,21 +202,21 @@ test('Sticky columns do not overlap under horizontal scroll, NoteEditor preserve
 
   // Switch to Time-Window Analysis and verify keyboard From/To selects exist
   await tablist.getByRole('tab', { name: 'Time-Window Analysis' }).click()
-  await expect(corrDialog.getByLabel('From:')).toBeVisible()
+  await expect(corrDialog.getByLabel('From:')).toBeVisible({ timeout: 15000 })
   await expect(corrDialog.getByLabel('To:')).toBeVisible()
 
   // Switch to "Greater" hypothesis -> Directional Polar fallback check when switching back to Two-sided
-  await corrDialog.getByLabel('Hypothesis:').selectOption('greater')
+  await corrDialog.getByLabel('Hypothesis').selectOption('greater')
   const polarTab = tablist.getByRole('tab', { name: 'Directional Polar View' })
   await expect(polarTab).toBeVisible()
   await polarTab.click()
   await expect(polarTab).toHaveAttribute('aria-selected', 'true')
 
-  await corrDialog.getByLabel('Hypothesis:').selectOption('two-sided')
+  await corrDialog.getByLabel('Hypothesis').selectOption('two-sided')
   await expect(chartTab).toHaveAttribute('aria-selected', 'true')
   await expect(corrDialog.locator('#corr-tabpanel-chart')).toBeVisible()
 
-  await corrDialog.getByLabel('Hypothesis:').selectOption('greater')
+  await corrDialog.getByLabel('Hypothesis').selectOption('greater')
   const dirTab = tablist.getByRole('tab', { name: 'Directional Profile' })
   await dirTab.click()
   const infoBtn = corrDialog.getByRole('button', {
@@ -209,7 +231,7 @@ test('Sticky columns do not overlap under horizontal scroll, NoteEditor preserve
   await expect(corrDialog).toBeHidden()
 
   // 3. NoteEditor concurrent edit while saving preserves newer edit as dirty across reopen
-  await page.getByLabel('Gist Token').fill('test-gist-token')
+  await page.getByRole('textbox', { name: 'Gist Token' }).fill('test-gist-token')
   await page.getByRole('button', { name: 'Quick Notes' }).click()
   const textarea = page.getByRole('textbox', { name: 'Quick notes content' })
   await expect(textarea).toHaveValue('Initial remote note', { timeout: 15000 })
@@ -218,7 +240,9 @@ test('Sticky columns do not overlap under horizontal scroll, NoteEditor preserve
   // Edit again before Save resolves
   await textarea.fill('First edit + concurrent typing')
   releaseSave?.()
-  await expect(page.getByText('Note saved to Gist successfully!')).toBeVisible()
+  await expect(
+    page.getByText('Earlier version saved, but newer edits are still unsaved.'),
+  ).toBeVisible()
   expect(savedPayloads[0]).toBe('First edit')
 
   // Closing and reopening should keep the unsaved concurrent edit instead of overwriting with remote
@@ -270,6 +294,19 @@ test('AskAI non-blocking error banner, AskAIDrawer title, MobileMenuDrawer hando
   await page.goto('/')
   await expect(page.locator('table')).toBeVisible({ timeout: 15000 })
   await expect(page.locator('#ai-model')).toHaveValue('gemini-4-hydrogen')
+
+  // Verify invalid correlation localStorage values fell back to safe defaults
+  const firstCorrBtn = page
+    .locator('tbody tr:has(input[type="checkbox"])')
+    .first()
+    .locator('button[title^="Correlate "][title$=" other biomarkers"]')
+  await firstCorrBtn.click()
+  const corrCheckDialog = page.locator('[role="dialog"]')
+  await expect(corrCheckDialog.locator('select#corr-alpha')).toHaveValue('0.01', { timeout: 15000 })
+  await expect(corrCheckDialog.locator('select#corr-alt')).toHaveValue('two-sided')
+  await expect(corrCheckDialog.locator('select#corr-method')).toHaveValue('spearman')
+  await corrCheckDialog.getByRole('button', { name: 'Close dialog' }).click()
+  await expect(corrCheckDialog).toBeHidden()
 
   // Verify .is-latest even-row striping and selected-row highlight
   const oddDataRow = page

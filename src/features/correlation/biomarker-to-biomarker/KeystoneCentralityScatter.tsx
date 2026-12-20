@@ -1,13 +1,11 @@
 import React, { useMemo, useState } from 'react'
-import ReactECharts from 'echarts-for-react'
-import { EChartsOption } from 'echarts'
+import type { EChartsOption } from 'echarts'
 import { useAtomValue } from 'jotai'
-import { nonInferredDataAtom } from '../../../atom/dataAtom'
-import { correlationMethodAtom } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../../processors/stats'
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
+import { correlationMethodAtom, keystoneCentralityAtom } from '../../../atom/correlationAtom'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import EChart from '../../../components/charts/EChart'
 
 interface KeystoneCentralityScatterProps {
   target: string
@@ -17,118 +15,8 @@ export default React.memo(function KeystoneCentralityScatter({
   target,
 }: KeystoneCentralityScatterProps) {
   const [showOptimal, setShowOptimal] = useState(false)
-  const data = useAtomValue(nonInferredDataAtom)
+  const baseData = useAtomValue(keystoneCentralityAtom)
   const method = useAtomValue(correlationMethodAtom)
-
-  const baseData = useMemo(() => {
-    if (!Array.isArray(data) || data.length === 0) return []
-
-    const validData = data.filter((d) => !CORRELATION_EXCLUDED_BIOMARKERS.includes(d[0]))
-    const n = validData.length
-
-    if (n < 2) return []
-
-    const results: { name: string; centrality: number; oorFrequency: number }[] = []
-
-    let maxLen = 0
-    for (let i = 0; i < n; i++) {
-      const len = validData[i][1].length
-      if (len > maxLen) maxLen = len
-    }
-    const parsedSource = new Float64Array(maxLen)
-    const validSourceIndices = new Int32Array(maxLen)
-    const xPair = new Float64Array(maxLen)
-    const yPair = new Float64Array(maxLen)
-    const corrOptions = { alpha: 0.05, alternative: 'two-sided' as const }
-
-    for (let i = 0; i < n; i++) {
-      const sourceItem = validData[i]
-      const sourceName = sourceItem[0]
-      const sourceValues = sourceItem[1]
-      const extra = sourceItem[3]
-
-      // Un-ranged biomarkers have no reference bounds, so skip them from OOR frequency plot
-      if (!extra.range) continue
-
-      let oorCount = 0
-      const optimality = extra.optimality
-      let totalValidOOR = 0
-      let validSourceCount = 0
-
-      for (let k = 0; k < sourceValues.length; k++) {
-        const num = parseFiniteNumber(sourceValues[k])
-        if (!Number.isNaN(num)) {
-          parsedSource[k] = num
-          validSourceIndices[validSourceCount++] = k
-          if (optimality && optimality.length > 0) {
-            totalValidOOR++
-            if (optimality[k]) {
-              oorCount++
-            }
-          }
-        }
-      }
-
-      if (totalValidOOR < 4) continue
-
-      const oorFrequency = (oorCount / totalValidOOR) * 100
-
-      // Compute Centrality
-      let sumAbsCorr = 0
-      let validCorrelations = 0
-
-      for (let j = 0; j < n; j++) {
-        if (i === j) continue // Exclude self
-
-        const targetItem = validData[j]
-        const targetValues = targetItem[1]
-        let count = 0
-        let xMin = Infinity
-        let xMax = -Infinity
-        let yMin = Infinity
-        let yMax = -Infinity
-
-        for (let k = 0; k < validSourceCount; k++) {
-          const idx = validSourceIndices[k]
-          const tNum = parseFiniteNumber(targetValues[idx])
-          if (!Number.isNaN(tNum)) {
-            const sNum = parsedSource[idx]
-            xPair[count] = sNum
-            yPair[count] = tNum
-            if (sNum < xMin) xMin = sNum
-            if (sNum > xMax) xMax = sNum
-            if (tNum < yMin) yMin = tNum
-            if (tNum > yMax) yMax = tNum
-            count++
-          }
-        }
-
-        if (count >= 4 && xMax > xMin && yMax > yMin) {
-          const xSlice = xPair.subarray(0, count)
-          const ySlice = yPair.subarray(0, count)
-          const result =
-            method === 'pearson'
-              ? calculatePearson(xSlice, ySlice, corrOptions)
-              : calculateSpearman(xSlice, ySlice, corrOptions)
-          const absCorr = Math.abs(result.pcorr)
-          if (Number.isFinite(absCorr)) {
-            sumAbsCorr += absCorr
-            validCorrelations++
-          }
-        }
-      }
-
-      const centrality = validCorrelations > 0 ? sumAbsCorr / validCorrelations : 0
-
-      results.push({
-        name: sourceName,
-        centrality,
-        oorFrequency,
-      })
-    }
-
-    return results
-  }, [data, method])
 
   const chartData = useMemo(() => {
     const filtered: {
@@ -159,20 +47,22 @@ export default React.memo(function KeystoneCentralityScatter({
       tooltip: {
         trigger: 'item',
         confine: true,
-        formatter: (params: any) => {
-          const data = params.data
+        ...DARK_TOOLTIP_STYLE,
+        formatter: (params: unknown) => {
+          const item = (params as { data?: { name?: string; value?: unknown[] } })?.data
+          if (!item || !Array.isArray(item.value) || item.value.length < 2) return ''
+          const centrality = Number(item.value[0])
+          const oor = Number(item.value[1])
           return `
-            <div style="font-weight:bold;margin-bottom:4px;">${escapeHtml(data.name)}</div>
-            Centrality: ${data.value[0].toFixed(3)}<br/>
-            Out-of-Range: ${data.value[1].toFixed(1)}%
+            <div style="font-weight:bold;margin-bottom:4px;">${escapeHtml(String(item.name ?? ''))}</div>
+            Centrality: ${Number.isFinite(centrality) ? centrality.toFixed(3) : 'N/A'}<br/>
+            Out-of-Range: ${Number.isFinite(oor) ? oor.toFixed(1) : 'N/A'}%
           `
         },
-        backgroundColor: '#1f2937',
-        borderColor: '#374151',
-        textStyle: { color: '#f3f4f6' },
       },
+      toolbox: SAVE_AS_IMAGE_TOOLBOX,
       grid: {
-        top: 24,
+        top: 32,
         right: 40,
         bottom: 40,
         left: 50,
@@ -266,7 +156,7 @@ export default React.memo(function KeystoneCentralityScatter({
         </div>
       ) : (
         <div role="img" aria-label={`Keystone centrality scatter plot for ${target}`}>
-          <ReactECharts
+          <EChart
             option={option}
             style={{ height: '400px', width: '100%' }}
             theme="dark"

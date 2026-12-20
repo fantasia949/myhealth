@@ -1,20 +1,32 @@
 import mergeEntries from '../processors/merge'
 import data from './aggregated'
+import s251015 from './20251015'
+import s251120 from './20251120'
+import s251228 from './20251228'
+import s260129 from './20260129'
+import s260305 from './20260305'
+import s260411 from './20260411'
+import s260602 from './20260602'
+import s260703 from './20260703'
+import s260829 from './20260829'
+import s261118 from './20261118'
 import type { RawEntry } from '../types/biomarker'
 import type { Notes } from '../types/notes'
 
-const addLabels = [
-  '251015',
-  '251120',
-  '251228',
-  '260129',
-  '260305',
-  '260411',
-  '260602',
-  '260703',
-  '260829',
-  '261118',
-]
+const snapshots = [
+  ['251015', s251015],
+  ['251120', s251120],
+  ['251228', s251228],
+  ['260129', s260129],
+  ['260305', s260305],
+  ['260411', s260411],
+  ['260602', s260602],
+  ['260703', s260703],
+  ['260829', s260829],
+  ['261118', s261118],
+] as const
+
+const addLabels = snapshots.map(([label]) => label)
 
 // Optimization: Pre-allocate the labels array and use a simple for-loop
 // instead of array spread and array.map to eliminate garbage collection overhead.
@@ -52,21 +64,16 @@ const mergeNotes = (inputs: Array<RawEntry>): Notes => {
   return notes
 }
 
-const loadNewData = (): Promise<RawEntry[]> =>
-  Promise.all(
-    addLabels.map((label) =>
-      import(`./20${label}.ts`).then((module) => {
-        const raw: RawEntry = Array.isArray(module.default.entries)
-          ? module.default
-          : { entries: module.default }
-        const record: RawEntry & { time?: string } = { ...raw, time: label }
-        return record
-      }),
-    ),
-  )
+const normalizedSnapshots: RawEntry[] = snapshots.map(([label, raw]) => {
+  const normalized: RawEntry =
+    typeof raw === 'object' && raw !== null && 'entries' in raw && Array.isArray(raw.entries)
+      ? (raw as RawEntry)
+      : { entries: raw as unknown as RawEntry['entries'] }
+  return { ...normalized, time: label }
+})
 
 export const loadData = async () => {
-  const newData: Array<RawEntry> = [...data, ...(await loadNewData())]
+  const newData: Array<RawEntry> = [...data, ...normalizedSnapshots]
   return [mergeEntries(newData), mergeNotes(newData)] as const
 }
 

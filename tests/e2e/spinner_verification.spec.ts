@@ -12,7 +12,7 @@ test('Ask AI button shows spinner when clicked', async ({ page }) => {
     })
   })
 
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('table')

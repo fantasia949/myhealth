@@ -1,11 +1,12 @@
 import { atom } from 'jotai'
-import { atomWithStorage, createJSONStorage, unwrap } from 'jotai/utils'
-import { loadData } from '../data'
+import { atomWithStorage, unwrap } from 'jotai/utils'
+import { loadData, labels } from '../data'
 import { processBiomarkers, processTime } from '../processors'
 import { parseFiniteNumber, rankData } from '../processors/stats'
 import { ALLOWED_GEMINI_MODELS } from '../service/askAI'
 import { BioMarker } from '../types/biomarker'
-import type { Notes } from '../types/notes'
+import type { NoteRecord, Notes } from '../types/notes'
+import { createValidatedStorage } from '../utils/validatedStorage'
 
 const sourceAtom = atom(() => loadData())
 
@@ -17,7 +18,11 @@ const asyncNotesAtom = atom((get) => get(sourceAtom).then(([, notes]) => process
 
 export const notesAtom = unwrap(asyncNotesAtom, () => ({}) as Notes)
 
-export const noteValuesAtom = atom((get) => Object.values(get(notesAtom)))
+export const noteValuesAtom = atom((get): NoteRecord[] => {
+  const notes = get(notesAtom)
+  if (Object.keys(notes).length === 0) return []
+  return labels.map((label) => notes[label] ?? { date: label, items: [], supps: [] })
+})
 
 export const dataAtom = unwrap(getBioMarkersAtom, () => [] as BioMarker[])
 
@@ -48,10 +53,12 @@ export const rankedDataMapAtom = atom((get) => {
   for (let i = 0; i < data.length; i++) {
     const item = data[i]
     const rawValues = item[1]
+    const inferredIndices = item[3]?.inferredIndices
     const len = rawValues.length
 
     let validCount = 0
     for (let j = 0; j < len; j++) {
+      if (inferredIndices?.[j]) continue
       const num = parseFiniteNumber(rawValues[j])
       if (!Number.isNaN(num)) {
         sharedBuffer[validCount] = num
@@ -129,29 +136,71 @@ const DEFAULT_AI_MODEL = 'gemini-4-hydrogen'
 const sanitizeAiModel = (value: unknown): string =>
   typeof value === 'string' && ALLOWED_GEMINI_MODELS.has(value) ? value : DEFAULT_AI_MODEL
 
-const baseAiModelStorage = createJSONStorage<string>()
-const validatedAiModelStorage = {
-  ...baseAiModelStorage,
-  getItem: (key: string, initialValue: string) =>
-    sanitizeAiModel(baseAiModelStorage.getItem(key, initialValue)),
-  setItem: (key: string, newValue: string) =>
-    baseAiModelStorage.setItem(key, sanitizeAiModel(newValue)),
-  ...(baseAiModelStorage.subscribe
-    ? {
-        subscribe: (key: string, callback: (value: string) => void, initialValue: string) =>
-          baseAiModelStorage.subscribe!(key, (val) => callback(sanitizeAiModel(val)), initialValue),
-      }
-    : {}),
-}
+const validatedAiModelStorage = createValidatedStorage(sanitizeAiModel)
 
-export const aiKeyAtom = atomWithStorage<string | null>('key', null)
+const sanitizeNullableString = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null
+
+const validatedNullableStringStorage = createValidatedStorage(sanitizeNullableString)
+
+export const aiKeyAtom = atomWithStorage<string | null>('key', null, validatedNullableStringStorage)
 export const aiModelAtom = atomWithStorage<string>(
   'model',
   DEFAULT_AI_MODEL,
   validatedAiModelStorage,
 )
-export const gistTokenAtom = atomWithStorage<string | null>('gistToken', null)
-export const averageCountAtom = atom('')
+export const gistTokenAtom = atomWithStorage<string | null>(
+  'gistToken',
+  null,
+  validatedNullableStringStorage,
+)
+export const supplementFrequenciesAtom = atom((get) => {
+  const noteValues = get(noteValuesAtom)
+  const counts = new Map<string, number>()
+  for (let i = 0; i < noteValues.length; i++) {
+    const note = noteValues[i]
+    if (note && note.supps) {
+      for (let j = 0; j < note.supps.length; j++) {
+        const supp = note.supps[j]
+        counts.set(supp, (counts.get(supp) || 0) + 1)
+      }
+    }
+  }
+  return counts
+})
+
+export const uniqueSupplementsAtom = atom((get) => {
+  const frequencies = get(supplementFrequenciesAtom)
+  return Array.from(frequencies.keys()).sort((a, b) =>
+    a.toLowerCase().localeCompare(b.toLowerCase()),
+  )
+})
+
+const ALLOWED_AVERAGE_COUNTS = new Set(['', '3', '5', '10', '15'])
+const sanitizeAverageCount = (value: unknown): string =>
+  typeof value === 'string' && ALLOWED_AVERAGE_COUNTS.has(value) ? value : ''
+
+const ALLOWED_SHOW_RECORDS = new Set([0, 3, 5, 10, 15])
+const sanitizeShowRecords = (value: unknown): number =>
+  typeof value === 'number' && ALLOWED_SHOW_RECORDS.has(value) ? value : 5
+
+const sanitizeBoolean = (value: unknown): boolean => typeof value === 'boolean' && value
+
+export const averageCountAtom = atomWithStorage<string>(
+  'averageCount',
+  '',
+  createValidatedStorage(sanitizeAverageCount),
+)
+export const showRecordsAtom = atomWithStorage<number>(
+  'showRecords',
+  5,
+  createValidatedStorage(sanitizeShowRecords),
+)
+export const showOrigColumnsAtom = atomWithStorage<boolean>(
+  'showOrigColumns',
+  false,
+  createValidatedStorage(sanitizeBoolean),
+)
 
 export const nonInferredDataAtom = atom((get) => {
   const data = get(dataAtom)

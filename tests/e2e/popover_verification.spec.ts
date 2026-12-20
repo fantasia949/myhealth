@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('supplements popover functionality', async ({ page }) => {
   // Navigate to the app
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to be present
   const table = page.locator('table')
@@ -31,14 +31,12 @@ test('supplements popover functionality', async ({ page }) => {
   // Click the button
   await popoverButton.click()
 
-  // Check for the Popover content
-  // We added a heading "Supplements"
-  const popoverContent = page.getByText('Supplements', { exact: true })
-  await expect(popoverContent).toBeVisible()
+  // Check for the Popover heading with date label
+  const popoverHeading = page.getByRole('heading', { name: /^Supplements\b/ })
+  await expect(popoverHeading).toBeVisible()
 
-  // Check for list items
-  // The popover contains a ul with class list-disc
-  const list = page.locator('.list-disc')
+  // Check for list items inside the popover
+  const list = popoverHeading.locator('..').locator('ul')
   await expect(list).toBeVisible()
 
   // Check that there is at least one item
@@ -49,5 +47,5 @@ test('supplements popover functionality', async ({ page }) => {
   await page.locator('body').click({ position: { x: 0, y: 0 } })
 
   // Verify it closes (might need a small wait or retry)
-  await expect(popoverContent).not.toBeVisible()
+  await expect(popoverHeading).not.toBeVisible()
 })

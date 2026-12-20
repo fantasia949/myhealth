@@ -1,8 +1,10 @@
 import React, { useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
+import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import { CorrelationResult } from '../types'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { formatCoeff, formatPValue } from '../../../utils/format'
+import EChart from '../../../components/charts/EChart'
 
 interface GraphProps {
   biomarkerId: string
@@ -16,7 +18,15 @@ const BiomarkerCorrelationGraph = React.memo(
       if (!correlations || correlations.length === 0) return {}
 
       const centerNodeId = `biomarker:${biomarkerId}`
-      const nodes = [
+      const nodes: Array<{
+        id: string
+        name: string
+        symbolSize: number
+        rho?: number
+        pValue?: number
+        itemStyle: { color: string }
+        label: { show: boolean; color: string; position: 'top' | 'bottom' }
+      }> = [
         {
           id: centerNodeId,
           name: biomarkerId,
@@ -28,23 +38,21 @@ const BiomarkerCorrelationGraph = React.memo(
         },
       ]
 
-      const edges: {
+      const edges: Array<{
         source: string
         target: string
         sourceName: string
         targetName: string
         value: number
+        pValue: number
         lineStyle: {
           width: number
           curveness: number
           color: string
           opacity: number
         }
-      }[] = []
+      }> = []
 
-      // ⚡ Bolt Optimization: Replace O(N log N) full sort and slice with an O(N) top-K loop
-      // to eliminate intermediate array allocations and avoid sorting thousands of correlations
-      // when we only need the top 15 to avoid clutter.
       const topCorr: typeof correlations = []
       for (let i = 0; i < correlations.length; i++) {
         const c = correlations[i]
@@ -66,24 +74,23 @@ const BiomarkerCorrelationGraph = React.memo(
         }
       }
 
-      // ⚡ Bolt Optimization: Replace .forEach() with a standard for-loop to eliminate closure allocation overhead.
       for (let i = 0; i < topCorr.length; i++) {
         const corr = topCorr[i]
         const isPositive = corr.rho > 0
         const absRho = Math.abs(corr.rho)
         const targetNodeId = `supplement:${corr.name}`
-        // Exaggerate node size scaling based on absRho (0 to 1) to make differences clearer
-        // e.g., an absRho of 0.2 will be roughly 14, an absRho of 0.8 will be roughly 61
         const size = 10 + Math.pow(absRho, 2) * 80
 
         nodes.push({
           id: targetNodeId,
           name: corr.name,
           symbolSize: size,
+          rho: corr.rho,
+          pValue: corr.pValue,
           itemStyle: {
-            color: isPositive ? '#10b981' : '#ef4444', // Emerald for positive, red for negative
+            color: isPositive ? '#10b981' : '#ef4444',
           },
-          label: { show: true, color: '#a3a3a3', position: 'bottom' } as any,
+          label: { show: true, color: '#a3a3a3', position: 'bottom' },
         })
 
         edges.push({
@@ -92,8 +99,8 @@ const BiomarkerCorrelationGraph = React.memo(
           sourceName: biomarkerId,
           targetName: corr.name,
           value: corr.rho,
+          pValue: corr.pValue,
           lineStyle: {
-            // Exaggerate edge thickness as well for stronger visual cues
             width: 1 + Math.pow(absRho, 2) * 8,
             curveness: 0.2,
             color: isPositive ? '#10b981' : '#ef4444',
@@ -108,17 +115,37 @@ const BiomarkerCorrelationGraph = React.memo(
         backgroundColor: 'transparent',
         tooltip: {
           confine: true,
-          backgroundColor: '#111111',
-          borderColor: '#3a3a3a80',
-          textStyle: { color: '#f0f0f0' },
-          formatter: (params: any) => {
-            if (params.dataType === 'edge') {
-              const rho = (params.data.value as number).toFixed(3)
-              const sourceLabel = escapeHtml(params.data.sourceName ?? params.data.source)
-              const targetLabel = escapeHtml(params.data.targetName ?? params.data.target)
-              return `${sourceLabel} ↔ ${targetLabel}<br/>${metricLabel}: <strong>${rho}</strong>`
+          ...DARK_TOOLTIP_STYLE,
+          formatter: (params: unknown) => {
+            const p = params as
+              | {
+                  dataType?: string
+                  name?: string
+                  data?: {
+                    value?: number
+                    pValue?: number
+                    rho?: number
+                    sourceName?: string
+                    targetName?: string
+                    source?: string
+                    target?: string
+                  }
+                }
+              | undefined
+            if (!p) return ''
+            if (p.dataType === 'edge' && p.data) {
+              const rho = formatCoeff(Number(p.data.value), 3)
+              const pVal = formatPValue(Number(p.data.pValue))
+              const sourceLabel = escapeHtml(p.data.sourceName ?? p.data.source)
+              const targetLabel = escapeHtml(p.data.targetName ?? p.data.target)
+              return `${sourceLabel} ↔ ${targetLabel}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pVal}</strong>`
             }
-            return escapeHtml(params.name)
+            if (p.dataType === 'node' && p.data && p.data.rho !== undefined) {
+              const rho = formatCoeff(Number(p.data.rho), 3)
+              const pVal = formatPValue(Number(p.data.pValue))
+              return `${escapeHtml(String(p.name ?? ''))}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pVal}</strong>`
+            }
+            return escapeHtml(String(p.name ?? ''))
           },
         },
         series: [
@@ -130,11 +157,11 @@ const BiomarkerCorrelationGraph = React.memo(
               show: true,
             },
             force: {
-              repulsion: 150,
-              edgeLength: 80,
+              repulsion: 260,
+              edgeLength: 110,
             },
             data: nodes,
-            edges: edges,
+            edges,
           },
         ],
       }
@@ -148,7 +175,7 @@ const BiomarkerCorrelationGraph = React.memo(
         role="img"
         aria-label={`Supplement correlation graph for ${biomarkerId}`}
       >
-        <ReactECharts
+        <EChart
           option={options}
           style={{ height: '100%', width: '100%' }}
           notMerge={true}

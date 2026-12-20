@@ -22,6 +22,7 @@ interface Measurement {
   date: string
   value: string
   originValue?: string
+  originUnit?: string
 }
 
 interface NormalizedBiomarker {
@@ -87,12 +88,12 @@ function normalizeUnit(unit: unknown): string {
 }
 
 function escapeCell(text: string): string {
-  return text.replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ')
+  return text.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' ')
 }
 
-function formatMeasuredValue(m: Measurement, originUnit?: string): string {
-  if (m.originValue && originUnit) {
-    return `${m.value} (${m.originValue} ${originUnit})`
+function formatMeasuredValue(m: Measurement): string {
+  if (m.originValue && m.originUnit) {
+    return `${m.value} (${m.originValue} ${m.originUnit})`
   }
   return m.value
 }
@@ -166,16 +167,9 @@ function computeSignificantCorrelations(
     }
   }
 
-  let maxLen = totalDates
-  for (let i = 0; i < eligible.length; i++) {
-    for (const idx of eligible[i].numericByIndex.keys()) {
-      if (idx + 1 > maxLen) maxLen = idx + 1
-    }
-  }
-
   const pairs: CorrelationPair[] = []
-  const xBuf = new Float64Array(maxLen)
-  const yBuf = new Float64Array(maxLen)
+  const xBuf = new Float64Array(totalDates)
+  const yBuf = new Float64Array(totalDates)
   const options = { alpha, alternative: 'two-sided' as const }
 
   for (let i = 0; i < eligible.length; i++) {
@@ -305,6 +299,7 @@ export function generateLlmsTxt(
         date,
         value: val,
         originValue: rawOrigin ?? undefined,
+        originUnit: rawOrigin !== null ? originUnit : undefined,
       })
     }
   }
@@ -349,7 +344,9 @@ export function generateLlmsTxt(
     group.push(item)
   }
 
-  const sortedCategoryKeys = Array.from(categoryMap.keys()).sort((a, b) => a.localeCompare(b))
+  const sortedCategoryKeys = Array.from(categoryMap.keys()).sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )
   const latestDrawDate = isoDates[latestDrawIndex] ?? 'N/A'
   const prevDrawDate = prevDrawIndex >= 0 ? isoDates[prevDrawIndex] : undefined
 
@@ -370,7 +367,7 @@ export function generateLlmsTxt(
   )
 
   const lines: string[] = []
-  lines.push(`# ${title}`)
+  lines.push(`# ${title.replaceAll(/\r?\n/g, ' ')}`)
   lines.push('')
   lines.push(
     '> Personal longitudinal blood biomarker tracking dashboard. This document lists measured (non-inferred) biomarkers from the latest blood draw alongside their previous draw values and statistically significant pairwise correlations.',
@@ -385,7 +382,7 @@ export function generateLlmsTxt(
     lines.push(`- **Previous blood draw date**: ${prevDrawDate}`)
   }
   lines.push(
-    '- **Conventions**: Values use dashboard display units (with original lab units in parentheses when unit-converted). If a biomarker was not tested on the immediately preceding draw, its most recent prior value is shown with its date.',
+    '- **Conventions**: Values use dashboard display units (with original lab units in parentheses in Latest/Previous columns when unit-converted). If a biomarker was not tested on the immediately preceding draw, its most recent prior value is shown with its date.',
   )
   lines.push('')
 
@@ -408,7 +405,7 @@ export function generateLlmsTxt(
   for (let c = 0; c < sortedCategoryKeys.length; c++) {
     const categoryKey = sortedCategoryKeys[c]
     const items = categoryMap.get(categoryKey)!
-    const categoryName = formatCategoryName(categoryKey)
+    const categoryName = formatCategoryName(categoryKey).replaceAll(/\r?\n/g, ' ')
 
     lines.push(`### ${categoryName}`)
     lines.push('')
@@ -430,14 +427,14 @@ export function generateLlmsTxt(
 
       let prevText = '-'
       if (prev) {
-        const formatted = formatMeasuredValue(prev, item.originUnit)
+        const formatted = formatMeasuredValue(prev)
         prevText =
           prevDrawDate && prev.date !== prevDrawDate ? `${formatted} [${prev.date}]` : formatted
       }
 
       const row = [
         escapeCell(item.name),
-        escapeCell(formatMeasuredValue(latest, item.originUnit)),
+        escapeCell(formatMeasuredValue(latest)),
         escapeCell(prevText),
         escapeCell(item.unit || '-'),
       ]

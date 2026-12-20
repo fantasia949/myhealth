@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm dev --port 5173',
     url: 'http://localhost:5173',
-    reuseExistingServer: true,
+    reuseExistingServer: !(globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI,
     timeout: 30_000,
   },
 })

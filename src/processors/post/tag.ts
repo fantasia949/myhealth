@@ -147,7 +147,7 @@ for (const [tagName, entries] of Object.entries(tag)) {
 
 export default ([name, values, unit, extra]: Entry): Entry => {
   if (extra) {
-    extra.tag = taggedDic[name] || ['b-Others']
+    extra.tag = Object.hasOwn(taggedDic, name) ? [...taggedDic[name]] : ['b-Others']
   }
   return [name, values, unit, extra]
 }

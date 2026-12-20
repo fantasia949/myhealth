@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('Shows dynamic empty state and allows clearing filters', async ({ page }) => {
-  await page.goto('http://localhost:5173')
+  await page.goto('/')
 
   // Wait for table to load
   await page.waitForSelector('tbody tr')

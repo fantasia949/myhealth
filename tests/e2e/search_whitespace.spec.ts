@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('search with whitespace only should return no results', async ({ page }) => {
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
   const searchInput = page.getByRole('searchbox', { name: 'Search biomarkers' })
 
   // Verify initial state (some rows exist)

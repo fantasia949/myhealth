@@ -149,19 +149,20 @@ test('supplements popover button has accessible label', async ({ page }) => {
 
   // Find the button with visible text "?"
   // We use filter hasText to find the button element containing "?"
-  const popoverButton = page
-    .locator('button[aria-label^="View "][aria-label$=" supplement"]')
-    .or(page.locator('button[aria-label^="View "][aria-label$=" supplements"]'))
-    .first()
+  const popoverButton = page.locator('tfoot button[aria-label^="View "]').first()
 
   // Verify it's visible
   await expect(popoverButton).toBeVisible()
 
-  // Verify it has the expected aria-label
-  await expect(popoverButton).toHaveAttribute('aria-label', /^View \d+ supplements?$/)
-
-  // Verify it has the expected title
-  await expect(popoverButton).toHaveAttribute('title', /^View \d+ supplements? taken on this date$/)
+  // Verify it has the expected date-qualified aria-label and title
+  await expect(popoverButton).toHaveAttribute(
+    'aria-label',
+    /^View \d+ supplements? for \d{2}\/\d{2}$/,
+  )
+  await expect(popoverButton).toHaveAttribute(
+    'title',
+    /^View \d+ supplements? taken on \d{2}\/\d{2}$/,
+  )
 })
 
 test('table row checkboxes have unique HTML ids across grouped tags', async ({ page }) => {

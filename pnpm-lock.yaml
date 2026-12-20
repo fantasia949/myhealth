@@ -203,9 +203,6 @@ importers:
       echarts-for-react:
         specifier: ^3.1.0
         version: 3.1.0(echarts@6.1.0)(react@19.3.1)
-      echarts-stat:
-        specifier: ^1.2.0
-        version: 1.2.0
       jotai:
         specifier: ^3.1.0
         version: 3.1.0(@types/react@19.3.3)(react@19.3.1)
@@ -2121,9 +2118,6 @@ packages:
     peerDependencies:
       echarts: ^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0
       react: ^15.0.0 || >=16.0.0
-
-  echarts-stat@1.2.0:
-    resolution: {integrity: sha512-zLd7Kgs+tuTSeaK0VQEMNmnMivEkhvHIk1gpBtLzpRerfcIQ+Bd5XudOMmtwpaTc1WDZbA7d1V//iiBccR46Qg==}
 
   echarts@6.1.0:
     resolution: {integrity: sha512-q0yaFPggC9FUdsWH4blavRWFmxdrIodbkoKNAjJudAI6CA9gNPxHtV2RcZNEepZVlk4yvBYkOkbk6HIVpIyHZA==}
@@ -5065,8 +5059,6 @@ snapshots:
       react: 19.3.1
       size-sensor: 1.0.2
       tslib: 2.8.1
-
-  echarts-stat@1.2.0: {}
 
   echarts@6.1.0:
     dependencies:

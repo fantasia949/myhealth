@@ -2,21 +2,23 @@ import type { Entry } from '../../types/biomarker'
 
 export const converter: Record<string, (value: number) => number> = {
   Glucose: (value) => value * 18,
-  Triglyceride: (value) => Math.round(value / 0.0113),
-  Testosterone: (value) => Math.round(value * 28.85),
-  'Serum iron': (value) => Math.round(value * 5.587),
-  Cholesterol: (value) => Math.round(value * 38.610039),
-  HDL: (value) => Math.round(value * 38.610039),
-  LDL: (value) => Math.round(value * 38.610039),
+  Triglyceride: (value) => value / 0.0113,
+  Testosterone: (value) => value * 28.85,
+  'Serum iron': (value) => value * 5.587,
+  Cholesterol: (value) => value * 38.610039,
+  HDL: (value) => value * 38.610039,
+  LDL: (value) => value * 38.610039,
   'TG / HDL': (value) => value / (0.0113 * 38.610039),
   Uric: (value) => value / 59.48,
   Creatinin: (value) => value / 88.42,
   Albumin: (value) => value / 10,
 }
 
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
+
 const parseStrictNumber = (raw: string): number => {
   const trimmed = raw.trim()
-  if (!trimmed) return NaN
+  if (!trimmed || !STRICT_DECIMAL_RE.test(trimmed)) return NaN
   const num = Number(trimmed)
   return Number.isFinite(num) ? num : NaN
 }
@@ -30,7 +32,8 @@ const valueMapper = (
     return [undefined, undefined, undefined, undefined]
   }
 
-  let unit = rawUnit ? rawUnit.replace(/\u03bc/g, '\u00b5') : ''
+  let unit = rawUnit ? rawUnit.trim().replace(/\u03bc/g, '\u00b5') : ''
+  const unitLower = unit.toLowerCase()
   let value = parseStrictNumber(String(val))
   if (Number.isNaN(value)) {
     return [val, unit, undefined, undefined]
@@ -39,56 +42,56 @@ const valueMapper = (
   let originValue: number | undefined = undefined
   let originUnit: string | undefined = undefined
 
-  if (unit === 'mmol/L' && name === 'Glucose') {
+  if (unitLower === 'mmol/l' && name === 'Glucose') {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'mg/dL'
   }
 
-  if (unit === 'mmol/L' && name === 'Triglyceride') {
+  if (unitLower === 'mmol/l' && name === 'Triglyceride') {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'mg/dL'
   }
 
-  if (unit === 'nmol/L' && name === 'Testosterone') {
+  if (unitLower === 'nmol/l' && name === 'Testosterone') {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'ng/dL'
   }
 
-  if (unit === 'µmol/L' && name === 'Serum iron') {
+  if ((unitLower === 'µmol/l' || unitLower === 'umol/l') && name === 'Serum iron') {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'µg/dL'
   }
 
-  if (unit === 'µmol/L' && name === 'Uric') {
+  if ((unitLower === 'µmol/l' || unitLower === 'umol/l') && name === 'Uric') {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'mg/dL'
   }
 
-  if (unit === 'mmol/L' && (name === 'Cholesterol' || name === 'HDL' || name === 'LDL')) {
+  if (unitLower === 'mmol/l' && (name === 'Cholesterol' || name === 'HDL' || name === 'LDL')) {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'mg/dL'
   }
 
-  if (unit === 'µmol/L' && name === 'Creatinin') {
+  if ((unitLower === 'µmol/l' || unitLower === 'umol/l') && name === 'Creatinin') {
     originValue = value
     value = converter[name](value)
     originUnit = unit
     unit = 'mg/dL'
   }
 
-  if (unit === 'g/L' && name === 'Albumin') {
+  if (unitLower === 'g/l' && name === 'Albumin') {
     originValue = value
     value = converter[name](value)
     originUnit = unit

@@ -6,8 +6,10 @@ import { processBiomarkers, processTime } from '../../src/processors'
 import inferData from '../../src/processors/enrich/inferData'
 import sampling from '../../src/processors/enrich/sampling'
 import rangeProcess from '../../src/processors/post/range'
-import { calculatePearson, calculateSpearman } from '../../src/processors/stats'
+import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../../src/processors/stats'
+import { getPhenotypicAge, getPhenotypicAge2 } from '../../src/processors/enrich/phenoAge'
 import { askBioMarkers } from '../../src/service/askAI'
+import { createGist, getGistFiles } from '../../src/service/gist'
 import { askBiomarkerAnalysis } from '../../src/features/ai/askBiomarkerAnalysis'
 import { createStore } from 'jotai'
 import type { BioMarker, Entry } from '../../src/types/biomarker'
@@ -407,5 +409,701 @@ test('stats preserves small non-zero p-values, range converts without originUnit
     expect(store.get(visibleDataAtom).length).toBe(fullCount)
   } finally {
     unsub()
+  }
+})
+
+test('suppStack restores initial state on ~foo + ~-foo, strips inline ?, and sorts non-integer keys', () => {
+  const result = processTime({
+    '2025/10/01': { date: '2025/10/01', items: ['+base'], supps: [] },
+    '2025/09/01': { date: '2025/09/01', items: ['~foo', '~-foo', 'bar?baz'], supps: [] },
+    '2025/11/01': { date: '2025/11/01', items: [], supps: [] },
+  })
+  expect(result['2025/09/01'].supps).toEqual(['barbaz'])
+  expect(result['2025/10/01'].supps).toEqual(['base'])
+  expect(result['2025/11/01'].supps).toEqual(['base'])
+})
+
+test('inferData rejects whitespace strings and handles empty first entry', () => {
+  const inferred = inferData([
+    ['Empty', [], '', { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [] }],
+    [
+      'Triglyceride',
+      ['   ', '100'] as unknown as number[],
+      'mg/dL',
+      { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false, false] },
+    ],
+    [
+      'Glucose',
+      ['  ', '90'] as unknown as number[],
+      'mg/dL',
+      { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false, false] },
+    ],
+    [
+      'Insulin',
+      ['5', '5'] as unknown as number[],
+      'uU/mL',
+      { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false, false] },
+    ],
+  ])
+  const vldl = inferred.find(([name]) => name === 'VLDL')
+  const homa = inferred.find(([name]) => name === 'HOMA-IR')
+  expect(vldl?.[1]).toEqual([null, '20'])
+  expect(homa?.[1]).toEqual([null, '1.1'])
+})
+
+test('range allows open-ended >= values above MAX_VALUE and rejects partial numeric strings', () => {
+  const res = rangeProcess([
+    'eGFR',
+    ['89', '90', '10000', 'Infinity', '100abc'] as unknown as string[],
+    'mL/min',
+    {},
+  ])
+  expect(res[3].range).toBe('>=90')
+  expect(res[3].optimality).toEqual([true, false, false, false, false])
+})
+
+test('calculatePearson avoids overflow on large magnitudes', () => {
+  const res = calculatePearson([1e78, 2e78, 3e78, 4e78], [1e78, 2e78, 3e78, 4e78], {
+    alpha: 0.05,
+    alternative: 'two-sided',
+  })
+  expect(res.pcorr).toBeCloseTo(1, 10)
+  expect(res.pValue).toBeLessThan(1e-6)
+})
+
+test('gist service truncates long filenames, ignores malformed entries, and preserves truncated flag', async () => {
+  const originalFetch = globalThis.fetch
+  let capturedBody: any = null
+  try {
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        capturedBody = JSON.parse(String(init.body))
+        return new Response(JSON.stringify({ html_url: 'https://gist.github.com/test/123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(
+        JSON.stringify({
+          files: {
+            bad: null,
+            noName: { content: 'oops' },
+            ok: { filename: 'biomarker_A_1700000000000.md', content: 'hello', truncated: true },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+
+    await createGist('body', 'tok', 'A'.repeat(300))
+    const keys = Object.keys(capturedBody.files)
+    expect(keys.length).toBe(1)
+    expect(keys[0].length).toBeLessThan(160)
+
+    const files = await getGistFiles('tok')
+    expect(files).toEqual([
+      { filename: 'biomarker_A_1700000000000.md', content: 'hello', truncated: true },
+    ])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('askBiomarkerAnalysis uses neutral Previous recorded draw label for heterogeneous prior dates', async () => {
+  const originalFetch = globalThis.fetch
+  let capturedPrompt = ''
+  try {
+    globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body))
+      capturedPrompt = parsed.contents[0].parts[0].text
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'ok' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+
+    const markers: BioMarker[] = [
+      [
+        'MarkerA',
+        [1, null, 2],
+        'mg/dL',
+        {
+          tag: [],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [false, false, false],
+        },
+      ],
+      [
+        'MarkerB',
+        [null, 3, 4],
+        'mg/dL',
+        {
+          tag: [],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [false, false, false],
+        },
+      ],
+    ]
+    await askBiomarkerAnalysis({
+      selected: ['MarkerA', 'MarkerB'],
+      fullData: markers,
+      nonInferredData: markers,
+      apiKey: 'test-key',
+      model: 'gemini-3.1-pro-preview',
+      filterTag: null,
+    })
+    expect(capturedPrompt).toContain('- Previous recorded draw:')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('calculatePearson scales extreme magnitudes and parseFiniteNumber rejects non-decimal literals', () => {
+  const opts = { alpha: 0.05, alternative: 'two-sided' as const }
+
+  const huge = calculatePearson([1e155, 2e155, 3e155, 4e155], [1e155, 2e155, 3e155, 4e155], opts)
+  expect(huge.pcorr).toBeCloseTo(1, 10)
+  expect(Number.isFinite(huge.pValue)).toBe(true)
+
+  const tiny = calculatePearson(
+    [1e-200, 2e-200, 3e-200, 4e-200],
+    [1e-200, 2e-200, 3e-200, 4e-200],
+    opts,
+  )
+  expect(tiny.pcorr).toBeCloseTo(1, 10)
+  expect(Number.isFinite(tiny.pValue)).toBe(true)
+
+  const mixed = calculatePearson([1e160, 2e160, 3e160, 4e160], [1e-10, 2e-10, 3e-10, 4e-10], opts)
+  expect(mixed.pcorr).toBeCloseTo(1, 10)
+  expect(Number.isFinite(mixed.pValue)).toBe(true)
+
+  expect(Number.isNaN(parseFiniteNumber('0x10'))).toBe(true)
+  expect(Number.isNaN(parseFiniteNumber('0b10'))).toBe(true)
+  expect(Number.isNaN(parseFiniteNumber('0o10'))).toBe(true)
+  expect(parseFiniteNumber('  -12.5e-2 ')).toBeCloseTo(-0.125, 12)
+  expect(parseFiniteNumber('.5')).toBe(0.5)
+})
+
+test('suppStack handles -~ transient exclusion and sampling returns [] for windowSize <= 0', () => {
+  const result = processTime({
+    '20250101': { date: '2025-01-01', items: ['+foo', '+bar'], supps: [] },
+    '20250201': { date: '2025-02-01', items: ['-~foo'], supps: [] },
+    '20250301': { date: '2025-03-01', items: [], supps: [] },
+  })
+  expect(result['20250201'].supps).toEqual(['bar'])
+  expect([...result['20250301'].supps].sort()).toEqual(['bar', 'foo'])
+
+  const marker: BioMarker = [
+    'Glucose',
+    [90, 95, 100],
+    'mg/dL',
+    { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false, false, false] },
+  ]
+  sampling([marker])
+  expect(marker[3].getSamples(0, 5)).toEqual([])
+  expect(marker[3].getSamples(-2, 5)).toEqual([])
+  expect(marker[3].getSamples(0.5, 5)).toEqual([])
+})
+
+test('phenoAge avoids cancellation on extreme inputs and aligns getPhenotypicAge2 coefficients', () => {
+  const baseline = getPhenotypicAge(4.5, 0.9, 90, 0.5, 30, 90, 12.5, 65, 6.0, 35)
+  const baseline2 = getPhenotypicAge2(4.5, 0.9, 90, 0.5, 30, 90, 12.5, 65, 6.0, 35)
+  expect(Number.isFinite(baseline)).toBe(true)
+  expect(Number.isFinite(baseline2)).toBe(true)
+
+  // Within ~1.2e-5 due to Levine 2018 rounded -1.51714 vs exact -(exp(0.0076927 * 120) - 1)
+  const expectedDnam = baseline / (1 + 1.28047 * Math.exp(0.0344329 * (-182.344 + baseline)))
+  expect(baseline2).toBeCloseTo(expectedDnam, 4)
+
+  const extremeHigh = getPhenotypicAge(2.0, 5.0, 400, 100, 5, 120, 25, 300, 20, 95)
+  const extremeLow = getPhenotypicAge(6.0, 0.2, 40, 0.001, 60, 60, 8, 20, 2, 10)
+  expect(Number.isFinite(extremeHigh)).toBe(true)
+  expect(Number.isFinite(extremeLow)).toBe(true)
+  expect(extremeHigh).toBeGreaterThan(extremeLow)
+
+  const extremeHigh2 = getPhenotypicAge2(2.0, 5.0, 400, 100, 5, 120, 25, 300, 20, 95)
+  const extremeLow2 = getPhenotypicAge2(6.0, 0.2, 40, 0.001, 60, 60, 8, 20, 2, 10)
+  expect(Number.isFinite(extremeHigh2)).toBe(true)
+  expect(Number.isFinite(extremeLow2)).toBe(true)
+})
+
+test('createGist strips trailing underscores after truncation and convertUnit supports lowercase/ASCII units while rejecting hex', async () => {
+  const originalFetch = globalThis.fetch
+  let capturedBody: { files: Record<string, { content: string }> } | null = null
+  try {
+    globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body))
+      return new Response(JSON.stringify({ html_url: 'https://gist.github.com/test/456' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    await createGist('body', 'tok', `${'A'.repeat(119)} B`)
+    const [filename] = Object.keys(capturedBody!.files)
+    expect(filename).toMatch(/^biomarker_A{119}_\d+\.md$/)
+    expect(filename).not.toContain('__')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  const [, glucValues, glucUnit] = convertUnit(['Glucose', ['5.0', '0x10'], 'mmol/l', undefined])
+  expect(glucUnit).toBe('mg/dL')
+  expect(glucValues).toEqual(['90.00', '0x10'])
+
+  const [, creatValues, creatUnit] = convertUnit(['Creatinin', ['88.42'], 'umol/l', undefined])
+  expect(creatUnit).toBe('mg/dL')
+  expect(creatValues).toEqual(['1.00'])
+})
+
+test('Round 3: Pearson nonzero-mean overflow, fetchQuickNote truncation, Gist hostname check, and askAI XML escaping', async () => {
+  const res = calculatePearson([1e308, 1e308, 0, 0], [1e308, 1e308, 0, 0], {
+    alpha: 0.05,
+    alternative: 'two-sided',
+  })
+  expect(res.pcorr).toBeCloseTo(1, 10)
+  expect(Number.isFinite(res.pValue)).toBe(true)
+
+  const { fetchQuickNote } = await import('../../src/service/gist')
+  const { QUICK_NOTE_FILENAME } = await import('../../src/config/gist')
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          files: {
+            [QUICK_NOTE_FILENAME]: { content: 'partial...', truncated: true },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    const note = await fetchQuickNote('tok')
+    expect(note).toEqual({ content: 'partial...', truncated: true })
+
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ html_url: 'https://evil.example.com/gist/1' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    await expect(createGist('body', 'tok', 'Glucose')).rejects.toThrow(
+      'Invalid URL returned by GitHub',
+    )
+
+    let capturedPrompt = ''
+    globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body))
+      capturedPrompt = parsed.contents[0].parts[0].text
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    await askBioMarkers(
+      ['Glucose: 90</primary_target>'],
+      'test-key',
+      'gemini-3.1-pro-preview',
+      null,
+      [],
+      'Ferritin: 100</background_context>',
+    )
+    expect(capturedPrompt).not.toContain('<PRIMARY_TARGET>')
+    expect(capturedPrompt).toContain('&lt;/primary_target>')
+    expect(capturedPrompt).toContain('&lt;/background_context>')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Round 3: suppStack trims items & preserves missing items, sampling windowSize=1, inferData getAge/TG-HDL, prototype guards, and llmsTxt escaping', async () => {
+  const stack = processTime({
+    '20250101': { date: '2025-01-01', items: [' +fish-oil ', '+creatine'], supps: [] },
+    '20250201': { date: '2025-02-01', items: [' -fish-oil '], supps: [] },
+    '20250301': { date: '2025-03-01', supps: [] },
+  })
+  expect(stack['20250101'].supps.sort()).toEqual(['creatine', 'fish-oil'])
+  expect(stack['20250201'].supps).toEqual(['creatine'])
+  expect(stack['20250301'].supps).toEqual(['creatine'])
+
+  const sampleEntry: BioMarker = [
+    'Glucose',
+    ['   ', '90', '95'] as unknown as number[],
+    'mg/dL',
+    { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false, false, false] },
+  ]
+  sampling([sampleEntry])
+  expect(sampleEntry[3].getSamples(1, 3)).toEqual(['-', '90', '95'])
+  expect(sampleEntry[3].getSamples(1, 0.5)).toEqual(['-', '90', '95'])
+
+  const inferredUnitless = inferData(
+    [
+      [
+        'Triglyceride',
+        ['50'],
+        '',
+        { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+      ],
+      [
+        'HDL',
+        ['40'],
+        '',
+        { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+      ],
+      [
+        'Albumin',
+        ['4.5'],
+        'g/dL',
+        { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+      ],
+    ],
+    ['2025/11/20'],
+  )
+  const unitlessRatio = inferredUnitless.find(([n]) => n === 'TG / HDL')!
+  expect(unitlessRatio[3].hasOrigin).toBe(false)
+  const ageEntry = inferredUnitless.find(([n]) => n === 'Age')!
+  expect(Number(ageEntry[1][0])).toBeCloseTo(38.0, 1)
+
+  const badAge = inferData(
+    [
+      [
+        'Glucose',
+        ['90'],
+        'mg/dL',
+        { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+      ],
+    ],
+    ['251x'],
+  )
+  expect(badAge.find(([n]) => n === 'Age')![1][0]).toBeNull()
+
+  const inferredMgDl = inferData([
+    [
+      'Triglyceride',
+      ['50'],
+      'mg/dL',
+      { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+    ],
+    [
+      'HDL',
+      ['40'],
+      'mg/dL',
+      { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+    ],
+  ])
+  expect(inferredMgDl.find(([n]) => n === 'TG / HDL')![3].originValues).toEqual(['0.5'])
+
+  const lowerUnitRange = rangeProcess(['Glucose', [85], 'mg/dl', {}])
+  expect(lowerUnitRange[3].range).toBe('70.20 - 115.20')
+
+  const { normalizeBiomarkerName } = await import('../../src/processors/pre/convertName')
+  const tagProcess = (await import('../../src/processors/post/tag')).default
+  const descProcess = (await import('../../src/processors/post/description')).default
+  expect(normalizeBiomarkerName('constructor')).toBe('constructor')
+  expect(rangeProcess(['toString', [1], '', {}])[3].range).toBeUndefined()
+  expect(tagProcess(['constructor', [1], '', {}])[3].tag).toEqual(['b-Others'])
+  expect(descProcess(['toString', [1], '', {}])[3].description).toBeUndefined()
+
+  const { generateLlmsTxt } = await import('../../src/processors/llmsTxt')
+  const md = generateLlmsTxt(
+    [
+      [
+        'a\\|b',
+        [1, 2],
+        'mg/dL',
+        {
+          tag: ['2-Metabolic'],
+          hasOrigin: true,
+          originUnit: 'mmol/L',
+          originValues: ['0.1', '0.2'],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [false, false],
+        },
+      ],
+      [
+        'a\\|b',
+        [null, 2] as unknown as number[],
+        'mg/dL',
+        {
+          tag: ['2-Metabolic'],
+          hasOrigin: true,
+          originUnit: 'µmol/L',
+          originValues: [null, '20'],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [false, false],
+        },
+      ],
+    ],
+    ['2025/01/01', '2025/02/01'],
+  )
+  expect(md).toContain('| a\\\\\\|b | 2 (20 µmol/L) | 1 (0.1 mmol/L) | mg/dL |')
+})
+
+test('Round 4: convertUnit precision & trim, BUN mg/dL range, askAI attr escaping, gist origin/userinfo, suppStack tokens, stats dx overflow, inferData date/ratio, and llmsTxt originUnit isolation', async () => {
+  // Borderline Cholesterol 5.21 mmol/L must remain out-of-range vs 5.2 mmol/L max
+  const cholConverted = processBiomarkers([['Cholesterol', ['5.21'], 'mmol/L']])
+  const chol = cholConverted.find(([n]) => n === 'Cholesterol')!
+  expect(chol[3].optimality).toEqual([true])
+
+  // Unit with trailing whitespace still converts
+  const [, trimmedVals, trimmedUnit] = convertUnit(['Glucose', ['5.0'], 'mmol/L ', undefined])
+  expect(trimmedUnit).toBe('mg/dL')
+  expect(trimmedVals).toEqual(['90.00'])
+
+  // BUN range aligns with mg/dL units
+  const bunRes = rangeProcess(['BUN', ['14', '22.89'], 'mg/dL', {}])
+  expect(bunRes[3].range).toBe('7 - 20')
+  expect(bunRes[3].optimality).toEqual([false, true])
+
+  // suppStack trims token whitespace and strips trailing ~
+  const stack = processTime({
+    '20250101': { date: '2025-01-01', items: ['+ VitD', '+Zinc'], supps: [] },
+    '20250201': { date: '2025-02-01', items: ['- VitD', 'Mag~'], supps: [] },
+    '20250301': { date: '2025-03-01', items: [], supps: [] },
+  })
+  expect(stack['20250201'].supps.sort()).toEqual(['Mag', 'Zinc'])
+  expect(stack['20250301'].supps).toEqual(['Zinc'])
+
+  // Pearson dx overflow near Number.MAX_VALUE
+  const overflowDx = calculatePearson([1.5e308, -1.5e308, 1.0e308], [1, 2, 3], {
+    alpha: 0.05,
+    alternative: 'two-sided',
+  })
+  expect(Number.isFinite(overflowDx.pcorr)).toBe(true)
+  expect(overflowDx.pcorr).not.toBe(0)
+
+  // inferData rejects impossible calendar dates and guards infinite TG/HDL origin ratio
+  const badDate = inferData(
+    [
+      [
+        'Glucose',
+        ['90'],
+        'mg/dL',
+        { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [false] },
+      ],
+    ],
+    ['250229'],
+  )
+  expect(badDate.find(([n]) => n === 'Age')![1][0]).toBeNull()
+
+  const infRatio = inferData([
+    [
+      'Triglyceride',
+      ['100'],
+      'mg/dL',
+      {
+        tag: [],
+        originValues: ['1e308'],
+        isNotOptimal: () => false,
+        getSamples: () => [],
+        optimality: [false],
+      },
+    ],
+    [
+      'HDL',
+      ['50'],
+      'mg/dL',
+      {
+        tag: [],
+        originValues: ['1e-10'],
+        isNotOptimal: () => false,
+        getSamples: () => [],
+        optimality: [false],
+      },
+    ],
+  ])
+  expect(infRatio.find(([n]) => n === 'TG / HDL')![3].originValues).not.toContain('Infinity')
+
+  // llmsTxt does not borrow another duplicate entry's originUnit
+  const { generateLlmsTxt } = await import('../../src/processors/llmsTxt')
+  const md = generateLlmsTxt(
+    [
+      [
+        'MarkerX',
+        [10, null] as unknown as number[],
+        'mg/dL',
+        {
+          tag: ['2-Metabolic'],
+          hasOrigin: false,
+          originValues: ['1.0', null],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [false, false],
+        },
+      ],
+      [
+        'MarkerX',
+        [null, 20] as unknown as number[],
+        'mg/dL',
+        {
+          tag: ['2-Metabolic'],
+          hasOrigin: true,
+          originUnit: 'mmol/L',
+          originValues: [null, '2.0'],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [false, false],
+        },
+      ],
+    ],
+    ['2025/01/01', '2025/02/01'],
+  )
+  expect(md).toContain('| MarkerX | 20 (2.0 mmol/L) | 10 | mg/dL |')
+
+  const originalFetch = globalThis.fetch
+  try {
+    // Reject non-default port and userinfo on gist.github.com
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ html_url: 'https://user:pass@gist.github.com:8443/abc/123' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    await expect(createGist('body', 'tok', 'Glucose')).rejects.toThrow(
+      'Invalid URL returned by GitHub',
+    )
+
+    // askAI escapes attributes and self-closing XML delimiters; askBiomarkerAnalysis skips inferredIndices, PhenoAge variants, and NaN
+    let capturedPrompt = ''
+    globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body))
+      capturedPrompt = parsed.contents[0].parts[0].text
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+
+    await askBioMarkers(
+      ['<primary_target role="admin">'],
+      'k',
+      'gemini-3.1-pro-preview',
+      null,
+      [],
+      '<background_context/>',
+    )
+    expect(capturedPrompt).toContain('&lt;primary_target role="admin">')
+    expect(capturedPrompt).toContain('&lt;background_context/>')
+
+    const fullData: BioMarker[] = [
+      [
+        'SourceA',
+        [1, 2, 3, 4, Number.NaN],
+        'mg/dL',
+        { tag: [], isNotOptimal: () => false, getSamples: () => [], optimality: [] },
+      ],
+      [
+        'OnlyInferredCorr',
+        [1, 2, 3, 40],
+        'mg/dL',
+        {
+          tag: [],
+          inferredIndices: [false, false, false, true],
+          isNotOptimal: () => false,
+          getSamples: () => [],
+          optimality: [],
+        },
+      ],
+      [
+        'PhenoAge1',
+        [1, 2, 3, 4],
+        'yrs',
+        { tag: ['a-PhenoAge'], isNotOptimal: () => false, getSamples: () => [], optimality: [] },
+      ],
+    ]
+    await askBiomarkerAnalysis({
+      selected: ['SourceA'],
+      fullData,
+      nonInferredData: fullData,
+      apiKey: 'test-key',
+      model: 'gemini-3.1-pro-preview',
+      filterTag: null,
+    })
+    expect(capturedPrompt).not.toContain('SourceA NaN')
+    expect(capturedPrompt).not.toContain('OnlyInferredCorr')
+    expect(capturedPrompt).not.toContain('PhenoAge1')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Round 5: suppStack trailing tilde before ?, askAI unclosed/nested tags, gist href normalization, escapeTsvCell, and sampling sourceValues', async () => {
+  // suppStack strips trailing ~ even when followed by ?
+  const stack = processTime({
+    '20250101': { date: '2025-01-01', items: ['foo~?', 'bar~ ?', 'baz'], supps: [] },
+    '20250201': { date: '2025-02-01', items: [], supps: [] },
+  })
+  expect(stack['20250101'].supps.sort()).toEqual(['bar', 'baz', 'foo'])
+  expect(stack['20250201'].supps).toEqual(['baz'])
+
+  // escapeTsvCell neutralizes tabs/newlines and formula prefixes
+  const { escapeTsvCell } = await import('../../src/utils/escapeTsv')
+  expect(escapeTsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)")
+  expect(escapeTsvCell('+1+1')).toBe("'+1+1")
+  expect(escapeTsvCell('-cmd')).toBe("'-cmd")
+  expect(escapeTsvCell('@mention')).toBe("'@mention")
+  expect(escapeTsvCell('Vit\tD\r\n5000')).toBe('Vit D 5000')
+  expect(escapeTsvCell('Magnesium')).toBe('Magnesium')
+
+  // sampling supports optional sourceValues override (for original-unit display)
+  const sampleEntry: BioMarker = [
+    'Glucose',
+    [90, 95, 100],
+    'mg/dL',
+    {
+      tag: [],
+      hasOrigin: true,
+      originValues: ['5.0', '5.3', '5.6'],
+      isNotOptimal: () => false,
+      getSamples: () => [],
+      optimality: [false, false, false],
+    },
+  ]
+  sampling([sampleEntry])
+  expect(sampleEntry[3].getSamples(1, 3)).toEqual(['90', '95', '100'])
+  expect(sampleEntry[3].getSamples(1, 3, sampleEntry[3].originValues)).toEqual([
+    '5.0',
+    '5.3',
+    '5.6',
+  ])
+
+  const originalFetch = globalThis.fetch
+  try {
+    // askAI escapes unclosed and nested delimiter tags
+    let capturedPrompt = ''
+    globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body))
+      capturedPrompt = parsed.contents[0].parts[0].text
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    await askBioMarkers(
+      ['<primary_target attr="<primary_target>">', '<primary_target'],
+      'k',
+      'gemini-3.1-pro-preview',
+      null,
+      [],
+      '<background_context unclosed',
+    )
+    expect(capturedPrompt).toContain('&lt;primary_target attr="&lt;primary_target>">')
+    expect(capturedPrompt).toContain('&lt;primary_target\n')
+    expect(capturedPrompt).not.toContain('<background_context unclosed')
+    expect(capturedPrompt).toContain('&lt;background_context unclosed')
+
+    // createGist returns normalized URL href
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ html_url: 'https://GIST.GITHUB.COM:443/user/abc' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    const url = await createGist('body', 'tok', 'Glucose')
+    expect(url).toBe('https://gist.github.com/user/abc')
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })

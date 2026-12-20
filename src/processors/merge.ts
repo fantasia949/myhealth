@@ -29,11 +29,11 @@ export default (inputs: Array<RawEntry>): Entry[] => {
         // ⚡ Bolt Optimization: Replaced `Array.from<string>({ length: len })` with
         // `new Array<string>(len).fill(undefined as any)` to avoid closure allocation
         // and iteration overhead during pre-allocation in this hot loop.
-        const values = new Array<string>(len).fill(undefined as any)
+        const values: (string | undefined)[] = new Array<string | undefined>(len).fill(undefined)
         const units = new Array<string>(len).fill('')
         values[index] = strValue
         units[index] = unit ?? ''
-        matchedEntry = [name, values, (unit ?? '') as string, { ...extra, units }]
+        matchedEntry = [name, values as string[], (unit ?? '') as string, { ...extra, units }]
         map.set(name, matchedEntry)
       }
     }

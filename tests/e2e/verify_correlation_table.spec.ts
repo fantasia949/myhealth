@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('Correlation results are rendered in a semantic table', async ({ page }) => {
   // Go to the app
-  await page.goto('http://localhost:5173/')
+  await page.goto('/')
 
   // Wait for table to load
   await expect(page.locator('table').first()).toBeVisible()

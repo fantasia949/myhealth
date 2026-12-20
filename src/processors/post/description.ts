@@ -14,15 +14,15 @@ const description: Record<string, string> = {
   ALP: 'Alkaline Phosphatase',
   Ure: 'Ure blood',
   Creatinin: 'Creatinin blood',
-  eGFR: 'crcl: (140 - Age) * Weight * 1 / ( 72 * creatinine )',
+  eGFR: 'Estimated GFR (Cockcroft-Gault CrCl: (140 - Age) * Weight / (72 * Creatinine))',
   BUN: 'Blood Urea Nitrogen',
   RBC: 'Số lượng hồng cầu',
   Hb: 'Hemoglobin',
   HCT: 'Hematocrit: Hb * 3',
-  MCV: 'Mean Corpuscular Volume: HCT / RBC',
-  MCH: 'Mean Corpuscular Hemoglobin: Hb / RBC',
-  MCHC: 'Mean Corpuscular Hemoglobin Concentration: Hb / HCT',
-  'RDW-CV': 'Red Blood Cell Distribution: RDW-SD / MCV',
+  MCV: 'Mean Corpuscular Volume: (HCT / RBC) * 10',
+  MCH: 'Mean Corpuscular Hemoglobin: (Hb / RBC) * 10',
+  MCHC: 'Mean Corpuscular Hemoglobin Concentration: (Hb / HCT) * 100',
+  'RDW-CV': 'Red Blood Cell Distribution: (RDW-SD / MCV) * 100 (approx.)',
   PLT: 'Số lượng tiểu cầu',
   MPV: 'Thể tích trung bình TC',
   PCT: 'Thể tích khối tiểu cầu',
@@ -38,10 +38,8 @@ const description: Record<string, string> = {
 
 export default (entry: Entry): Entry => {
   const [name, _values, _unit, extra] = entry
-  if (description[name]) {
-    if (extra) {
-      extra.description = description[name]
-    }
+  if (Object.hasOwn(description, name) && extra) {
+    extra.description = description[name]
   }
   return entry
 }

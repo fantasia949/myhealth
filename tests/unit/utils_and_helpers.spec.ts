@@ -1,0 +1,175 @@
+import { test, expect } from '@playwright/test'
+import { parseGistFilename } from '../../src/utils/gistFilename'
+import { formatCoeff, formatPValue, stripTagPrefix } from '../../src/utils/format'
+import { getErrorMessage, isAbortError } from '../../src/utils/error'
+import { deterministicKMeans } from '../../src/features/analysis/kMeans'
+import {
+  extractPairedFromParsed,
+  extractPairedValues,
+  filterCorrelationEligible,
+  parseBiomarkerNumericSeries,
+} from '../../src/processors/correlationHelpers'
+import type { BioMarker } from '../../src/types/biomarker'
+
+const makeMarker = (
+  name: string,
+  values: (string | number | null | undefined)[],
+  inferredIndices?: boolean[],
+): BioMarker => [
+  name,
+  values,
+  'mg/dL',
+  {
+    tag: ['2-Metabolic'],
+    inferredIndices,
+    isNotOptimal: () => false,
+    getSamples: () => [],
+    optimality: values.map(() => false),
+  },
+]
+
+test.describe('parseGistFilename', () => {
+  test('parses valid 8-digit YYYYMMDD filenames', () => {
+    const parsed = parseGistFilename('biomarker_Glucose_HbA1c_20261118.md')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.keys).toBe('Glucose, HbA1c')
+    expect(parsed!.dateStr).toBe('2026-11-18')
+    expect(Number.isFinite(parsed!.timestamp)).toBe(true)
+  })
+
+  test('parses valid 10-digit epoch seconds and 13-digit epoch ms filenames', () => {
+    const sec = parseGistFilename('biomarker_Glucose_1700000000.md')
+    expect(sec).not.toBeNull()
+    expect(sec!.timestamp).toBe(1700000000 * 1000)
+
+    const ms = parseGistFilename('Glucose_1700000000000.md')
+    expect(ms).not.toBeNull()
+    expect(ms!.timestamp).toBe(1700000000000)
+    expect(ms!.keys).toBe('Glucose')
+  })
+
+  test('parses bare biomarker_<timestamp>.md filenames', () => {
+    const parsed = parseGistFilename('biomarker_20261118.md')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.keys).toBe('Biomarker Analysis')
+    expect(parsed!.dateStr).toBe('2026-11-18')
+  })
+
+  test('rejects invalid calendar dates and unparseable filenames', () => {
+    expect(parseGistFilename('biomarker_Glucose_20260230.md')).toBeNull()
+    expect(parseGistFilename('biomarker_Glucose_20261301.md')).toBeNull()
+    expect(parseGistFilename('notes.txt')).toBeNull()
+    expect(parseGistFilename('biomarker_Glucose_1234.md')).toBeNull()
+  })
+})
+
+test.describe('deterministicKMeans', () => {
+  test('returns deterministic labels ordered by cluster mean X then Y', () => {
+    const points: [number, number][] = [
+      [100, 90],
+      [98, 92],
+      [10, 12],
+      [12, 8],
+      [50, 50],
+      [52, 48],
+    ]
+    const first = deterministicKMeans(points, 3)
+    const second = deterministicKMeans(points, 3)
+    expect(first).toEqual(second)
+    // Lowest X cluster (indices 2,3) -> 0, middle (4,5) -> 1, highest (0,1) -> 2
+    expect(first).toEqual([2, 2, 0, 0, 1, 1])
+  })
+
+  test('clamps k and handles duplicate points without NaN or empty clusters', () => {
+    const pts: [number, number][] = [
+      [5, 5],
+      [5, 5],
+      [5, 5],
+    ]
+    expect(deterministicKMeans(pts, 5)).toEqual([0, 0, 0])
+    expect(deterministicKMeans(pts, 0)).toEqual([0, 0, 0])
+    expect(deterministicKMeans([[1, 2]], 3)).toEqual([0])
+
+    const twoClusters: [number, number][] = [
+      [0, 0],
+      [0, 0],
+      [100, 100],
+    ]
+    const res = deterministicKMeans(twoClusters, 3)
+    expect(res).toEqual([0, 0, 1])
+  })
+})
+
+test.describe('correlationHelpers', () => {
+  test('filterCorrelationEligible deduplicates names and excludes configured markers', () => {
+    const data: BioMarker[] = [
+      makeMarker('Glucose', [90, 95, 100, 92]),
+      makeMarker('Glucose', [91, 96, 101, 93]),
+      makeMarker('Age', [30, 31, 32, 33]),
+      makeMarker('HbA1c', [5.1, 5.2, 5.0, 5.1]),
+    ]
+    const eligible = filterCorrelationEligible(data)
+    expect(eligible.map((d) => d[0])).toEqual(['Glucose', 'HbA1c'])
+  })
+
+  test('parseBiomarkerNumericSeries and paired extraction skip inferred and non-finite entries', () => {
+    const a = makeMarker('A', ['10', '20', 'bad', 40, 50], [false, true, false, false, false])
+    const b = makeMarker('B', [1, 2, 3, 4, null], [false, false, false, false, false])
+
+    const parsedA = parseBiomarkerNumericSeries(a)
+    const parsedB = parseBiomarkerNumericSeries(b)
+    expect(Array.from(parsedA.validMask)).toEqual([1, 0, 0, 1, 1])
+    expect(parsedA.values[0]).toBe(10)
+    expect(parsedA.values[3]).toBe(40)
+
+    const x1 = new Float64Array(5)
+    const y1 = new Float64Array(5)
+    const n1 = extractPairedValues(a, b, x1, y1)
+    expect(n1).toBe(2)
+    expect(Array.from(x1.subarray(0, n1))).toEqual([10, 40])
+    expect(Array.from(y1.subarray(0, n1))).toEqual([1, 4])
+
+    const x2 = new Float64Array(5)
+    const y2 = new Float64Array(5)
+    const n2 = extractPairedFromParsed(parsedA, parsedB, x2, y2)
+    expect(n2).toBe(2)
+    expect(Array.from(x2.subarray(0, n2))).toEqual([10, 40])
+    expect(Array.from(y2.subarray(0, n2))).toEqual([1, 4])
+
+    const nRange = extractPairedValues(a, b, x1, y1, 1, 4)
+    expect(nRange).toBe(1)
+    expect(Array.from(x1.subarray(0, nRange))).toEqual([40])
+  })
+})
+
+test.describe('format and error helpers', () => {
+  test('formatPValue, formatCoeff, and stripTagPrefix format edge cases cleanly', () => {
+    expect(formatPValue(0.00001)).toBe('< 0.0001')
+    expect(formatPValue(0.04231)).toBe('0.0423')
+    expect(formatPValue(0.005, 2)).toBe('< 0.01')
+    expect(formatPValue(NaN)).toBe('N/A')
+    expect(formatPValue(null)).toBe('N/A')
+
+    expect(formatCoeff(0.8123, 3, { signed: true })).toBe('+0.812')
+    expect(formatCoeff(-0.5, 2, { signed: true })).toBe('-0.50')
+    expect(formatCoeff(0, 3, { signed: true })).toBe('0.000')
+    expect(formatCoeff(undefined)).toBe('N/A')
+
+    expect(stripTagPrefix('2-Metabolic')).toBe('Metabolic')
+    expect(stripTagPrefix('Inflammation')).toBe('Inflammation')
+  })
+
+  test('getErrorMessage and isAbortError handle Error instances and DOMException-like objects', () => {
+    expect(getErrorMessage(new Error('Boom'), 'fallback')).toBe('Boom')
+    expect(getErrorMessage({ message: 'Obj err' }, 'fallback')).toBe('Obj err')
+    expect(getErrorMessage('', 'fallback')).toBe('fallback')
+    expect(getErrorMessage(null, 'fallback')).toBe('fallback')
+
+    const abortErr = new Error('aborted')
+    abortErr.name = 'AbortError'
+    expect(isAbortError(abortErr)).toBe(true)
+    expect(isAbortError({ name: 'AbortError' })).toBe(true)
+    expect(isAbortError(new Error('other'))).toBe(false)
+    expect(isAbortError(null)).toBe(false)
+  })
+})
