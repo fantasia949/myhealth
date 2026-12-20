@@ -202,6 +202,8 @@ export const showOrigColumnsAtom = atomWithStorage<boolean>(
   createValidatedStorage(sanitizeBoolean),
 )
 
+export const exportTsvHandlerAtom = atom<{ fn: (() => void) | null }>({ fn: null })
+
 export const nonInferredDataAtom = atom((get) => {
   const data = get(dataAtom)
   // Optimization: Replace Array.filter with a traditional for-loop to avoid closure creation and garbage collection overhead in derived Jotai atoms.

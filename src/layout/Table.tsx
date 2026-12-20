@@ -1,6 +1,6 @@
 import React from 'react'
 import cn from 'classnames'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { useTable, flexRender, GroupingState, ExpandedState } from '@tanstack/react-table'
 import {
   ChevronRightIcon,
@@ -19,6 +19,7 @@ import {
   filterTextAtom,
   tagAtom,
   averageCountAtom,
+  exportTsvHandlerAtom,
 } from '../atom/dataAtom'
 import { tableSetupFeatures, columns } from './table/columns'
 import { TableRow } from './table/TableRow'
@@ -43,6 +44,7 @@ export default React.memo(
     const convertedEntries = useAtomValue(visibleDataAtom)
     const averageCountValue = useAtomValue(averageCountAtom)
     const notes = useAtomValue(notesAtom)
+    const setExportTsvHandler = useSetAtom(exportTsvHandlerAtom)
     const [correlationBiomarker, setCorrelationBiomarker] = React.useState<string | null>(null)
     const [hasBiomarkerCorrMounted, setHasBiomarkerCorrMounted] = React.useState(false)
     const handleOpenBiomarkerCorr = React.useCallback((name: string | null) => {
@@ -352,6 +354,17 @@ export default React.memo(
       URL.revokeObjectURL(url)
     }, [displayedEntries, effectiveShowRecords, showOrigColumns])
 
+    React.useEffect(() => {
+      if (displayedEntries.length === 0) {
+        setExportTsvHandler({ fn: null })
+      } else {
+        setExportTsvHandler({ fn: handleExportTsv })
+      }
+      return () => {
+        setExportTsvHandler({ fn: null })
+      }
+    }, [displayedEntries.length, handleExportTsv, setExportTsvHandler])
+
     const [grouping, setGrouping] = React.useState<GroupingState>(['tag'])
     const [expanded, setExpanded] = React.useState<ExpandedState>(true)
 
@@ -400,19 +413,6 @@ export default React.memo(
             className="fixed bottom-4 left-4 z-50 px-4 py-2 rounded-lg border border-red-700 bg-red-950/95 text-red-100 text-xs shadow-xl"
           >
             {copyError}
-          </div>
-        )}
-        {displayedEntries.length > 0 && (
-          <div className="flex justify-end px-4 py-1.5 bg-dark-bg/40 border-b border-gray-800/70">
-            <button
-              type="button"
-              onClick={handleExportTsv}
-              className="min-h-[24px] px-2.5 py-1 text-xs text-gray-300 hover:text-white border border-gray-700 hover:border-gray-500 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              title="Export visible biomarkers as TSV"
-              aria-label="Export visible biomarkers as TSV"
-            >
-              Export TSV
-            </button>
           </div>
         )}
         <div

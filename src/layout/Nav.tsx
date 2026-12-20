@@ -11,6 +11,7 @@ import {
   BeakerIcon,
   SparklesIcon,
   DocumentTextIcon,
+  ArrowDownTrayIcon,
 } from '@heroicons/react/24/outline'
 import { tags } from '../processors'
 import { askBiomarkerAnalysis } from '../features/ai/askBiomarkerAnalysis'
@@ -23,6 +24,7 @@ import {
   aiModelAtom,
   nonInferredDataAtom,
   averageCountAtom,
+  exportTsvHandlerAtom,
 } from '../atom/dataAtom'
 import { Spinner } from '../components/ui/Spinner'
 import { ErrorBoundary } from '../components/ui/ErrorBoundary'
@@ -90,6 +92,7 @@ export default React.memo<NavProps>(
     const gistToken = useAtomValue(gistTokenAtom)
     const fullData = useAtomValue(dataAtom)
     const nonInferredData = useAtomValue(nonInferredDataAtom)
+    const exportTsvHandler = useAtomValue(exportTsvHandlerAtom)
 
     const [show, setShow] = React.useState(false)
     const [isAsking, setIsAsking] = React.useState(false)
@@ -568,6 +571,23 @@ export default React.memo<NavProps>(
               >
                 <DocumentTextIcon className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
                 <span className="hidden md:inline">Notes</span>
+              </button>
+
+              {/* Export TSV - Positioned immediately after Notes */}
+              <button
+                type="button"
+                onClick={() => exportTsvHandler.fn?.()}
+                disabled={!exportTsvHandler.fn}
+                className={cn(
+                  'min-w-[24px] min-h-[24px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
+                  'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
+                  'disabled:opacity-30 disabled:cursor-not-allowed',
+                )}
+                title="Export visible biomarkers as TSV"
+                aria-label="Export visible biomarkers as TSV"
+              >
+                <ArrowDownTrayIcon className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
+                <span className="hidden md:inline">Export TSV</span>
               </button>
             </div>
           </div>

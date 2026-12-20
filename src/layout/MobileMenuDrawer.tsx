@@ -11,9 +11,10 @@ import {
   BeakerIcon,
   SparklesIcon,
   DocumentTextIcon,
+  ArrowDownTrayIcon,
   ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
-import { uniqueSupplementsAtom } from '../atom/dataAtom'
+import { uniqueSupplementsAtom, exportTsvHandlerAtom } from '../atom/dataAtom'
 import { tags } from '../processors'
 
 const subscribeLgMediaQuery = (callback: () => void) => {
@@ -92,6 +93,7 @@ export default React.memo(function MobileMenuDrawer({
   onOpenHistory,
 }: MobileMenuDrawerProps) {
   const uniqueSupplements = useAtomValue(uniqueSupplementsAtom)
+  const exportTsvHandler = useAtomValue(exportTsvHandlerAtom)
   const [showSupplements, setShowSupplements] = useState(false)
 
   const isDesktop = useSyncExternalStore(subscribeLgMediaQuery, getLgMatches, () => false)
@@ -420,6 +422,24 @@ export default React.memo(function MobileMenuDrawer({
                               aria-hidden="true"
                             />
                             Quick Notes
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={!exportTsvHandler.fn}
+                            onClick={() => {
+                              const exportFn = exportTsvHandler.fn
+                              if (exportFn) {
+                                runAfterDrawerClose(exportFn)
+                              }
+                            }}
+                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <ArrowDownTrayIcon
+                              className="h-5 w-5 text-blue-400"
+                              aria-hidden="true"
+                            />
+                            Export TSV
                           </button>
                         </div>
                       </section>

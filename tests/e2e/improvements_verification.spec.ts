@@ -182,3 +182,36 @@ test('Search shortcut Ctrl+K focuses search and Escape clears query', async ({ p
   await desktopSearch.press('Escape')
   await expect(desktopSearch).toHaveValue('')
 })
+
+test('Export TSV button is positioned immediately after Quick Notes in header and triggers download', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const header = page.getByRole('banner')
+  const notesBtn = header.getByRole('button', { name: 'Quick Notes' })
+  const exportBtn = header.getByRole('button', { name: 'Export visible biomarkers as TSV' })
+  await expect(notesBtn).toBeVisible({ timeout: 15000 })
+  await expect(exportBtn).toBeEnabled()
+
+  // Positioned immediately after Notes in DOM and visual order
+  const isImmediatelyAfter = await notesBtn.evaluate((el) => {
+    const next = el.nextElementSibling
+    return !!next && next.getAttribute('aria-label') === 'Export visible biomarkers as TSV'
+  })
+  expect(isImmediatelyAfter).toBe(true)
+
+  const notesBox = await notesBtn.boundingBox()
+  const exportBox = await exportBtn.boundingBox()
+  expect(notesBox).not.toBeNull()
+  expect(exportBox).not.toBeNull()
+  expect(exportBox!.x).toBeGreaterThanOrEqual(notesBox!.x + notesBox!.width - 1)
+
+  // Removed from table toolbar above the table
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'Export visible biomarkers as TSV' }),
+  ).toHaveCount(0)
+
+  // Clicking triggers TSV download
+  const [download] = await Promise.all([page.waitForEvent('download'), exportBtn.click()])
+  expect(download.suggestedFilename()).toBe('myhealth-biomarkers.tsv')
+})
