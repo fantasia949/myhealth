@@ -36,7 +36,7 @@ test('group header toggle button is accessible', async ({ page }) => {
 
   // Locate the first group header button
   // It's inside a tr with specific classes and td
-  const groupButton = page.locator('tr.bg-dark-accent.font-bold button').first()
+  const groupButton = page.getByRole('button', { name: /^Toggle group / }).first()
 
   await expect(groupButton).toBeVisible()
 

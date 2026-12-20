@@ -162,8 +162,8 @@ export const TableRow = React.memo(
       ? 'text-gray-600 cursor-not-allowed opacity-50'
       : 'hover:text-blue-400'
     const stickyBgClass = isSelected
-      ? 'bg-[#192848] group-hover/row:bg-[#1f3258]'
-      : 'bg-dark-table-row-solid group-odd/row:bg-[#2a2a2a] group-hover/row:bg-gray-700'
+      ? 'bg-[#192848]/70 backdrop-blur-md group-hover/row:bg-[#1f3258]/80'
+      : 'bg-dark-table-row-solid/55 backdrop-blur-md group-odd/row:bg-[#2a2a2a]/55 group-hover/row:bg-gray-700/65'
 
     return (
       <React.Fragment>
@@ -173,7 +173,7 @@ export const TableRow = React.memo(
             'group/row border-b border-gray-700 transition-colors',
             isSelected
               ? 'bg-blue-900/40 hover:bg-blue-900/50'
-              : 'hover:bg-gray-700 odd:bg-dark-accent',
+              : 'hover:bg-gray-700/50 odd:bg-dark-accent-solid/30',
           )}
         >
           <td
@@ -302,7 +302,7 @@ export const TableRow = React.memo(
           )}
         </tr>
         {isExpanded && (
-          <tr id={`expanded-chart-${safeNameId}`} className="bg-gray-800">
+          <tr id={`expanded-chart-${safeNameId}`} className="bg-gray-900/65 backdrop-blur-sm">
             <td colSpan={visibleLeafColumnsCount} className="border border-gray-700">
               <React.Suspense
                 fallback={

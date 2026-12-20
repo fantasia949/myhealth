@@ -2,9 +2,9 @@
 
 @theme {
   --color-dark-bg: #111111;
-  --color-dark-table-header: #2c2c2c80;
+  --color-dark-table-header: #2424248c;
   --color-dark-table-header-solid: #242424;
-  --color-dark-table-row: #22222280;
+  --color-dark-table-row: #18181c47;
   --color-dark-table-row-solid: #1a1a1a;
   --color-dark-text: #f0f0f0;
   --color-dark-accent: #3a3a3a80;
@@ -94,20 +94,20 @@ body {
     }
   }
   .is-latest {
-    background-color: #0a0a0a;
+    background-color: rgba(10, 10, 12, 0.45);
   }
 }
 tbody tr:nth-child(even) td.is-latest:not(.v-bad) {
-  background-color: #0007;
+  background-color: rgba(0, 0, 0, 0.25);
 }
 tbody tr:hover td.is-latest:not(.v-bad) {
-  background-color: color-mix(in srgb, var(--color-gray-700) 70%, #000c);
+  background-color: color-mix(in srgb, var(--color-gray-700) 55%, rgba(0, 0, 0, 0.4));
 }
 tbody tr[data-selected='true'] td.is-latest:not(.v-bad) {
-  background-color: color-mix(in srgb, var(--color-blue-900) 60%, #000c);
+  background-color: color-mix(in srgb, var(--color-blue-900) 55%, rgba(0, 0, 0, 0.35));
 }
 tbody tr[data-selected='true']:hover td.is-latest:not(.v-bad) {
-  background-color: color-mix(in srgb, var(--color-blue-900) 75%, #0009);
+  background-color: color-mix(in srgb, var(--color-blue-900) 68%, rgba(0, 0, 0, 0.3));
 }
 
 .v-bad,

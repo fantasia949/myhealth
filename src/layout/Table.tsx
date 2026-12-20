@@ -422,7 +422,7 @@ export default React.memo(
           aria-label="Biomarker measurements table"
         >
           <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
-            <thead className="sticky top-0 z-10 bg-dark-table-header-solid">
+            <thead className="sticky top-0 z-10">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
                   {headerGroup.headers.map((header) => {
@@ -435,13 +435,14 @@ export default React.memo(
                         scope="col"
                         title={notes[meta?.title as string]?.items?.join('\n')}
                         className={cn(
-                          'p-2 border border-gray-700 whitespace-nowrap',
+                          'p-2 border border-gray-700 whitespace-nowrap backdrop-blur-md',
                           {
                             relative: !isStickyCol,
+                            'bg-dark-table-header-solid/55': !isStickyCol && !meta?.isLatest,
                             'text-right': meta?.isRecord,
                             'text-center': meta?.align === 'center',
                             'is-latest': meta?.isLatest,
-                            'sticky-left z-20 bg-dark-table-header-solid': isStickyCol,
+                            'sticky-left z-20 bg-dark-table-header-solid/65': isStickyCol,
                             'left-0': header.id === 'selection',
                             'left-[40px]': header.id === 'expand',
                             'left-[152px]': header.id === 'name',
@@ -462,7 +463,7 @@ export default React.memo(
                 <tr>
                   <td
                     colSpan={visibleLeafColumnsCount}
-                    className="p-16 text-center border border-gray-700 bg-dark-bg"
+                    className="p-16 text-center border border-gray-700 bg-dark-bg/50 backdrop-blur-sm"
                   >
                     <div className="flex flex-col items-center justify-center gap-4">
                       <div className="bg-gray-800/50 rounded-full p-4 mb-2">
@@ -506,7 +507,7 @@ export default React.memo(
                   {rows.map((row, rowIndex, allRows) => {
                     if (row.getIsGrouped()) {
                       return (
-                        <tr key={row.id} className="bg-dark-accent font-bold">
+                        <tr key={row.id} className="bg-dark-accent-solid/35 font-bold">
                           <td
                             colSpan={visibleLeafColumnsCount}
                             className="p-2 border border-gray-700"
@@ -566,7 +567,7 @@ export default React.memo(
                                         e.stopPropagation()
                                         toggleShowHidden(groupTag)
                                       }}
-                                      className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                      className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800/75 hover:bg-gray-700/85 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                       aria-label={ariaLabel}
                                       title={buttonTitle}
                                     >
@@ -605,7 +606,10 @@ export default React.memo(
                     )
                   })}
                   {hiddenOnlyGroups.map((group) => (
-                    <tr key={`hidden-group-${group.tag}`} className="bg-dark-accent font-bold">
+                    <tr
+                      key={`hidden-group-${group.tag}`}
+                      className="bg-dark-accent-solid/35 font-bold"
+                    >
                       <td colSpan={visibleLeafColumnsCount} className="p-2 border border-gray-700">
                         <div className="flex items-center justify-between w-full">
                           <span className="p-1 text-gray-300">{group.displayTag} (0)</span>
@@ -615,7 +619,7 @@ export default React.memo(
                               e.stopPropagation()
                               toggleShowHidden(group.tag)
                             }}
-                            className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800/75 hover:bg-gray-700/85 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             aria-label={`Show ${group.count} inactive ${group.displayTag} biomarkers`}
                             title={`Show inactive ${group.displayTag} biomarkers`}
                           >
@@ -648,7 +652,8 @@ export default React.memo(
                           {
                             relative: !isStickyCol,
                             'is-latest': meta?.isLatest,
-                            'sticky-left z-10 bg-dark-table-row-solid': isStickyCol,
+                            'sticky-left z-10 bg-dark-table-row-solid/60 backdrop-blur-md':
+                              isStickyCol,
                             'left-0': header.id === 'selection',
                             'left-[40px]': header.id === 'expand',
                             'left-[152px]': header.id === 'name',
