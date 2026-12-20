@@ -232,6 +232,10 @@ export default function DarkVeil({
         const w = parent.clientWidth,
           h = parent.clientHeight
         renderer.setSize(w * resolutionScale, h * resolutionScale)
+        // OGL's setSize writes pixel dimensions to inline style, which would shrink
+        // the canvas to the top-left corner when resolutionScale < 1.
+        canvas.style.width = '100%'
+        canvas.style.height = '100%'
         if (program) {
           program.uniforms.uResolution.value.set(
             renderer.gl.drawingBufferWidth,

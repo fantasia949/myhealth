@@ -215,3 +215,19 @@ test('Export TSV button is positioned immediately after Quick Notes in header an
   const [download] = await Promise.all([page.waitForEvent('download'), exportBtn.click()])
   expect(download.suggestedFilename()).toBe('myhealth-biomarkers.tsv')
 })
+
+test('DarkVeil background canvas covers the full viewport despite resolutionScale', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await expect(page.getByRole('region', { name: 'Biomarker measurements table' })).toBeVisible({
+    timeout: 15000,
+  })
+  const canvas = page.locator('canvas[aria-hidden="true"]').first()
+  await expect(canvas).toBeVisible()
+  const box = await canvas.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.width).toBeGreaterThanOrEqual(1279)
+  expect(box!.height).toBeGreaterThanOrEqual(719)
+})
