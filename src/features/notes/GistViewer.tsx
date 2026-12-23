@@ -8,6 +8,7 @@ import { GistFile } from '../../service/gist.types'
 import { Spinner } from '../../components/ui/Spinner'
 import Drawer from '../../components/ui/Drawer'
 import CopyButton from '../../components/ui/CopyButton'
+import { ErrorBoundary } from '../../components/ui/ErrorBoundary'
 import { markdownComponents } from '../../components/ui/markdownComponents'
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
 import { parseGistFilename } from '../../utils/gistFilename'
@@ -245,20 +246,22 @@ export default function GistViewer({ isOpen, onClose }: GistViewerProps) {
                 to view the full content.
               </div>
             )}
-            <React.Suspense
-              fallback={
-                <div
-                  role="status"
-                  aria-busy="true"
-                  className="flex items-center gap-2 py-4 text-gray-400"
-                >
-                  <Spinner />
-                  <span>Rendering analysis...</span>
-                </div>
-              }
-            >
-              <Markdown components={markdownComponents}>{selectedFile.content}</Markdown>
-            </React.Suspense>
+            <ErrorBoundary variant="inline" resetLabel="Retry">
+              <React.Suspense
+                fallback={
+                  <div
+                    role="status"
+                    aria-busy="true"
+                    className="flex items-center gap-2 py-4 text-gray-400"
+                  >
+                    <Spinner />
+                    <span>Rendering analysis...</span>
+                  </div>
+                }
+              >
+                <Markdown components={markdownComponents}>{selectedFile.content}</Markdown>
+              </React.Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       )

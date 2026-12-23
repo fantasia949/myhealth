@@ -204,7 +204,33 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       uniqueCoords.size === 2 ? 2 : Math.min(3, timepoints.length - 1, uniqueCoords.size - 1)
     const assignments = deterministicKMeans(coords, targetClusters)
     const assignedSet = new Set(assignments)
-    const clusteredRows = timepoints.map((row, idx) => [...row, assignments[idx]])
+
+    const groupedByCoord = new Map<
+      string,
+      { x: number; y: number; clusterId: number; entries: { date: string; supps: string }[] }
+    >()
+    for (let i = 0; i < timepoints.length; i++) {
+      const [m1Score, m2Score, supps, date] = timepoints[i]
+      const key = `${m1Score}:${m2Score}`
+      const existing = groupedByCoord.get(key)
+      if (existing) {
+        existing.entries.push({ date, supps })
+      } else {
+        groupedByCoord.set(key, {
+          x: m1Score,
+          y: m2Score,
+          clusterId: assignments[i],
+          entries: [{ date, supps }],
+        })
+      }
+    }
+    const groupedRows = Array.from(groupedByCoord.values()).map((g) => [
+      g.x,
+      g.y,
+      g.entries.map((e) => `${e.date} (${e.supps})`).join('\n'),
+      g.entries.length,
+      g.clusterId,
+    ])
 
     const pieces = [...assignedSet]
       .sort((a, b) => a - b)
@@ -223,27 +249,37 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       ...echartsOptions,
       tooltip: {
         ...echartsOptions.tooltip,
+        extraCssText: 'max-height: 260px; overflow-y: auto;',
         formatter: (params: unknown) => {
           const p = params as { seriesType?: string; value?: unknown; name?: string } | undefined
           if (p?.seriesType === 'scatter') {
             if (!Array.isArray(p.value)) return ''
-            const [xVal, yVal, suppsVal, dateVal, clusterId] = p.value
+            const [xVal, yVal, detailsRaw, countVal, clusterId] = p.value
             const val1 =
               typeof xVal === 'number' && Number.isFinite(xVal) ? `${xVal.toFixed(0)}%` : '-'
             const val2 =
               typeof yVal === 'number' && Number.isFinite(yVal) ? `${yVal.toFixed(0)}%` : '-'
-            const supps = escapeHtml(String(suppsVal || 'None'))
-            const date = escapeHtml(String(dateVal || ''))
+            const count = typeof countVal === 'number' && Number.isFinite(countVal) ? countVal : 1
             const phaseLabel =
               typeof clusterId === 'number' && Number.isFinite(clusterId)
-                ? ` (Phase ${clusterId + 1})`
+                ? `Phase ${clusterId + 1}`
                 : ''
-            return `<strong>${date}</strong>${phaseLabel}<br/>Supplements: <strong>${supps}</strong><br/>${xTooltipLabel} Optimality: ${val1}<br/>${yTooltipLabel} Optimality: ${val2}`
+            const header =
+              count > 1
+                ? `<strong>${count} draws</strong>${phaseLabel ? ` (${phaseLabel})` : ''}`
+                : `<strong>${escapeHtml(String(detailsRaw || '').split(' (')[0])}</strong>${phaseLabel ? ` (${phaseLabel})` : ''}`
+            const lines = String(detailsRaw || '')
+              .split('\n')
+              .slice(0, 8)
+              .map((line) => escapeHtml(line))
+              .join('<br/>')
+            const extra = count > 8 ? `<br/><em>+${count - 8} more draws</em>` : ''
+            return `${header}<br/>${xTooltipLabel}: ${val1} &middot; ${yTooltipLabel}: ${val2}<br/>${lines}${extra}`
           }
           return escapeHtml(String(p?.name || ''))
         },
       },
-      dataset: [{ source: clusteredRows }],
+      dataset: [{ source: groupedRows }],
       visualMap: {
         type: 'piecewise',
         dimension: 4,
@@ -255,13 +291,15 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       },
       xAxis: {
         ...echartsOptions.xAxis,
-        scale: true,
+        min: 0,
+        max: 100,
         name: `${xSystemLabel} Optimality (%)`,
         nameTextStyle: { overflow: 'truncate', width: 220 },
       },
       yAxis: {
         ...echartsOptions.yAxis,
-        scale: true,
+        min: 0,
+        max: 100,
         name: `${ySystemLabel} Optimality (%)`,
         nameTextStyle: { overflow: 'truncate', width: 220 },
       },
@@ -269,11 +307,15 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
         {
           type: 'scatter',
           datasetIndex: 0,
-          symbolSize: 12,
+          symbolSize: (val: unknown) => {
+            const count = Array.isArray(val) && typeof val[3] === 'number' ? val[3] : 1
+            return Math.min(28, 12 + (count - 1) * 4)
+          },
           emphasis: {
             focus: 'series',
           },
           itemStyle: {
+            opacity: 0.85,
             borderColor: '#ffffff',
             borderWidth: 1,
           },
@@ -346,7 +388,11 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                         className="bg-[#111111] text-white border border-[#3a3a3a] rounded p-2 text-sm focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                       >
                         {availableTags.map((t) => (
-                          <option key={t} value={t}>
+                          <option
+                            key={t}
+                            value={t}
+                            disabled={availableTags.length > 1 && t === effectiveYAxisTag}
+                          >
                             {stripTagPrefix(t)}
                           </option>
                         ))}
@@ -366,7 +412,11 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                         className="bg-[#111111] text-white border border-[#3a3a3a] rounded p-2 text-sm focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                       >
                         {availableTags.map((t) => (
-                          <option key={t} value={t}>
+                          <option
+                            key={t}
+                            value={t}
+                            disabled={availableTags.length > 1 && t === effectiveXAxisTag}
+                          >
                             {stripTagPrefix(t)}
                           </option>
                         ))}

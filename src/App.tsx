@@ -13,6 +13,8 @@ import {
   gistTokenAtom,
   showRecordsAtom,
   showOrigColumnsAtom,
+  abortAIHandlerAtom,
+  askErrorActiveAtom,
 } from './atom/dataAtom'
 import { BioMarker } from './types/biomarker'
 import { PasswordInput } from './components/ui/PasswordInput'
@@ -52,6 +54,8 @@ export default function App() {
     React.useState(false)
   const data = useAtomValue(getBioMarkersAtom)
   const dataMap = useAtomValue(dataMapAtom)
+  const abortAIHandler = useAtomValue(abortAIHandlerAtom)
+  const askErrorActive = useAtomValue(askErrorActiveAtom)
   const [{ selected, isChartOpen }, setSelectionState] = React.useState<{
     selected: string[]
     isChartOpen: boolean
@@ -191,6 +195,7 @@ export default function App() {
     const first = dataMap.get(selected[0])
     const second = dataMap.get(selected[1])
     if (!first || !second) return
+    abortAIHandler.fn?.()
     setHasPValueMounted(true)
     setSourceTarget((v) => {
       if (v && first === v[0] && second === v[1]) {
@@ -198,34 +203,46 @@ export default function App() {
       }
       return [first, second]
     })
-  }, [selected, dataMap])
+  }, [selected, dataMap, abortAIHandler])
 
-  const onSupplementCorrelation = React.useCallback((name: string) => {
-    setHasSupplementCorrelationMounted(true)
-    setCorrelationSupplement((v) => {
-      if (name === v) {
-        return null
-      }
-      return name
-    })
-  }, [])
-
-  const onSetCorrelationSupplement = React.useCallback((name: string | null) => {
-    if (name) {
+  const onSupplementCorrelation = React.useCallback(
+    (name: string) => {
+      abortAIHandler.fn?.()
       setHasSupplementCorrelationMounted(true)
-    }
-    setCorrelationSupplement(name)
-  }, [])
+      setCorrelationSupplement((v) => {
+        if (name === v) {
+          return null
+        }
+        return name
+      })
+    },
+    [abortAIHandler],
+  )
 
-  const onCorrelation = React.useCallback((name: string) => {
-    setHasCorrelationMounted(true)
-    setCorrelationKey((v) => {
-      if (name === v) {
-        return null
+  const onSetCorrelationSupplement = React.useCallback(
+    (name: string | null) => {
+      if (name) {
+        abortAIHandler.fn?.()
+        setHasSupplementCorrelationMounted(true)
       }
-      return name
-    })
-  }, [])
+      setCorrelationSupplement(name)
+    },
+    [abortAIHandler],
+  )
+
+  const onCorrelation = React.useCallback(
+    (name: string) => {
+      abortAIHandler.fn?.()
+      setHasCorrelationMounted(true)
+      setCorrelationKey((v) => {
+        if (name === v) {
+          return null
+        }
+        return name
+      })
+    },
+    [abortAIHandler],
+  )
 
   const onClearSelection = React.useCallback(() => {
     setSelectionState({ selected: [], isChartOpen: false })
@@ -251,9 +268,10 @@ export default function App() {
   }, [setFilterText])
 
   const onOpenClustering = React.useCallback(() => {
+    abortAIHandler.fn?.()
     setHasClusteringMounted(true)
     setIsClusteringOpen(true)
-  }, [])
+  }, [abortAIHandler])
   const onToggleMatrixView = React.useCallback(
     () => setActiveAnalysisView((prev) => (prev === 'matrix' ? 'none' : 'matrix')),
     [],
@@ -438,21 +456,42 @@ export default function App() {
       <Nav {...navProps} />
       {hasPValueMounted && (
         <ErrorBoundary variant="inline" onReset={onPValueClose} resetLabel="Dismiss">
-          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
+          <React.Suspense
+            fallback={
+              <FloatingStatusToast
+                label="Loading module..."
+                className={askErrorActive ? 'bottom-20' : 'bottom-4'}
+              />
+            }
+          >
             <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
           </React.Suspense>
         </ErrorBoundary>
       )}
       {hasCorrelationMounted && (
         <ErrorBoundary variant="inline" onReset={onCorrelationClose} resetLabel="Dismiss">
-          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
+          <React.Suspense
+            fallback={
+              <FloatingStatusToast
+                label="Loading module..."
+                className={askErrorActive ? 'bottom-20' : 'bottom-4'}
+              />
+            }
+          >
             <Correlation target={correlationKey} onClose={onCorrelationClose} />
           </React.Suspense>
         </ErrorBoundary>
       )}
       {hasSupplementCorrelationMounted && (
         <ErrorBoundary variant="inline" onReset={onSupplementCorrelationClose} resetLabel="Dismiss">
-          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
+          <React.Suspense
+            fallback={
+              <FloatingStatusToast
+                label="Loading module..."
+                className={askErrorActive ? 'bottom-20' : 'bottom-4'}
+              />
+            }
+          >
             <SupplementCorrelation
               supplementName={correlationSupplement}
               onClose={onSupplementCorrelationClose}
@@ -462,13 +501,28 @@ export default function App() {
       )}
       {hasClusteringMounted && (
         <ErrorBoundary variant="inline" onReset={onClusteringClose} resetLabel="Dismiss">
-          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
+          <React.Suspense
+            fallback={
+              <FloatingStatusToast
+                label="Loading module..."
+                className={askErrorActive ? 'bottom-20' : 'bottom-4'}
+              />
+            }
+          >
             <SystemClustering isOpen={isClusteringOpen} onClose={onClusteringClose} />
           </React.Suspense>
         </ErrorBoundary>
       )}
-      <main id="main-content" tabIndex={-1}>
-        <ErrorBoundary variant="inline">
+      <main id="main-content" tabIndex={-1} className="scroll-mt-24">
+        <h1 className="sr-only">MyHealth Biomarker Dashboard</h1>
+        <ErrorBoundary
+          variant="inline"
+          onReset={() => {
+            setActiveAnalysisView('none')
+            setSelectionState((prev) => ({ ...prev, isChartOpen: false }))
+          }}
+          resetLabel="Close view"
+        >
           <React.Suspense
             fallback={
               <div
@@ -488,14 +542,20 @@ export default function App() {
         {!(isNetworkViewOpen || isMatrixViewOpen || isEvolutionViewOpen) && (
           <Table {...tableProps} />
         )}
-        <div className="flex flex-wrap justify-center gap-4 mt-4 mb-6 mx-auto w-fit max-w-[calc(100%-2rem)] px-5 py-4 rounded-xl bg-dark-bg/80 backdrop-blur-md border border-gray-800/80">
+        <section
+          aria-labelledby="credentials-heading"
+          className="flex flex-wrap justify-center gap-4 mt-4 mb-6 mx-auto w-fit max-w-[calc(100%-2rem)] px-5 py-4 rounded-xl bg-dark-bg/80 backdrop-blur-md border border-gray-800/80"
+        >
+          <h2 id="credentials-heading" className="sr-only">
+            AI and Gist Settings
+          </h2>
           <div className="flex flex-col gap-1">
             <label htmlFor="ai-model" className="text-xs text-gray-300 font-medium ml-1">
               AI Model
             </label>
             <select
               id="ai-model"
-              className="min-h-[24px] px-3 py-2 bg-dark-bg text-dark-text border border-gray-600 rounded focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+              className="min-h-[24px] px-3 py-2 bg-dark-bg text-dark-text border border-gray-500 rounded focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               value={aiModel}
               onChange={onAiModelChange}
             >
@@ -513,7 +573,7 @@ export default function App() {
               onChange={onAiKeyChange}
               id="gemini-key"
               placeholder="Gemini key"
-              autoComplete="off"
+              autoComplete="new-password"
               show={showAiKey}
               setShow={setShowAiKey}
               toggleLabel="Gemini API key"
@@ -529,13 +589,13 @@ export default function App() {
               onChange={onGistTokenChange}
               id="gist-token"
               placeholder="Gist token"
-              autoComplete="off"
+              autoComplete="new-password"
               show={showGistToken}
               setShow={setShowGistToken}
               toggleLabel="Gist token"
             />
           </div>
-        </div>
+        </section>
       </main>
     </>
   )

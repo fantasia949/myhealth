@@ -12,10 +12,12 @@ import {
   parseFiniteNumber,
   rankData,
 } from '../../../processors/stats'
-import { extractPairedValues } from '../../../processors/correlationHelpers'
+import {
+  extractPairedValues,
+  filterCorrelationEligible,
+} from '../../../processors/correlationHelpers'
 import { formattedLabels } from '../../../data'
 import { CHART_PALETTE } from '../../../config/chartPalette'
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 import { DARK_TOOLTIP_STYLE, buildSupplementMarkLine } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
 import { formatCoeff, formatPValue } from '../../../utils/format'
@@ -37,12 +39,13 @@ export default memo(
     const [showSuppMarkers, setShowSuppMarkers] = useState(false)
     const windowStartSelectRef = useRef<HTMLSelectElement>(null)
 
-    // Candidate biomarkers list (non-inferred, non-excluded, excluding target)
+    // Candidate biomarkers list (non-inferred, non-excluded, deduplicated, excluding target)
     const candidateBiomarkers = useMemo(() => {
+      const eligible = filterCorrelationEligible(nonInferredData)
       const list: string[] = []
-      for (let i = 0; i < nonInferredData.length; i++) {
-        const name = nonInferredData[i][0]
-        if (name !== target && !CORRELATION_EXCLUDED_BIOMARKERS.includes(name)) {
+      for (let i = 0; i < eligible.length; i++) {
+        const name = eligible[i][0]
+        if (name !== target) {
           list.push(name)
         }
       }
@@ -362,7 +365,11 @@ export default memo(
               const p = raw as { value?: unknown[]; marker?: string; seriesName?: string }
               const rawVal = p?.value?.[1]
               const numVal = rawVal !== null && rawVal !== undefined ? Number(rawVal) : NaN
-              const displayVal = Number.isFinite(numVal) ? numVal.toFixed(2) : 'N/A'
+              const displayVal = Number.isFinite(numVal)
+                ? method === 'pearson'
+                  ? numVal.toFixed(2)
+                  : `Rank ${numVal.toFixed(1)}`
+                : 'N/A'
               html += `${p?.marker ?? ''} ${escapeHtml(String(p?.seriesName ?? ''))}: <strong>${displayVal}</strong><br/>`
             }
             return html
@@ -400,7 +407,7 @@ export default memo(
           type: 'category',
           data: formattedLabels,
           axisLine: { lineStyle: { color: '#4b5563' } },
-          axisLabel: { color: '#9ca3af', rotate: 30, fontSize: 10 },
+          axisLabel: { color: '#9ca3af', rotate: 30, fontSize: 10, hideOverlap: true },
         },
         yAxis: {
           type: 'value',
@@ -421,11 +428,6 @@ export default memo(
             data: trajectoryData.series1,
             lineStyle: { width: 2, color: CHART_PALETTE[7] }, // Blue
             itemStyle: { color: CHART_PALETTE[7] },
-            markArea: {
-              silent: true,
-              data: markAreaPoints,
-            },
-            markLine: buildSupplementMarkLine(suppChangeDates),
           },
           {
             name: secondary,
@@ -436,6 +438,17 @@ export default memo(
             data: trajectoryData.series2,
             lineStyle: { width: 2, color: CHART_PALETTE[3] }, // Amber/Orange
             itemStyle: { color: CHART_PALETTE[3] },
+          },
+          {
+            type: 'line',
+            data: [],
+            silent: true,
+            tooltip: { show: false },
+            markArea: {
+              silent: true,
+              data: markAreaPoints,
+            },
+            markLine: buildSupplementMarkLine(suppChangeDates),
           },
         ],
       }

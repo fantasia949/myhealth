@@ -99,7 +99,9 @@ const LongitudinalRankParallel = React.memo(() => {
       const label = labels[idx]
       const displayDate = formattedLabels[idx] || label
       // Only display date name on spaced interval axes to prevent horizontal text truncation/overlap
-      const showName = idx === 0 || idx === labels.length - 1 || idx % labelStep === 0
+      const lastIdx = labels.length - 1
+      const showName =
+        idx === 0 || idx === lastIdx || (idx % labelStep === 0 && lastIdx - idx >= labelStep)
 
       parallelAxis.push({
         dim: idx,
@@ -218,6 +220,7 @@ const LongitudinalRankParallel = React.memo(() => {
           const p = params as {
             seriesName?: string
             name?: string
+            color?: string
             value?: unknown
             data?: { name?: string; value?: unknown }
           }
@@ -247,7 +250,9 @@ const LongitudinalRankParallel = React.memo(() => {
             measuredRows.push(`${dateStr}: <strong>${escapeHtml(val)}%</strong> (${rawValStr})`)
           }
 
-          let tooltipHtml = `<strong style="color: #60a5fa">${escapeHtml(bmName || 'Biomarker')}</strong><br/>`
+          const headerColor =
+            typeof p.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(p.color) ? p.color : '#60a5fa'
+          let tooltipHtml = `<strong style="color: ${headerColor}">${escapeHtml(bmName || 'Biomarker')}</strong><br/>`
           if (measuredRows.length === 0) {
             return `${tooltipHtml}<span style="color:#888">No Measurements</span>`
           }

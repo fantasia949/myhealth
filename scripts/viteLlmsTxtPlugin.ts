@@ -99,6 +99,7 @@ export function llmsTxtPlugin(): Plugin {
       if (
         normalized.includes('/src/data/') ||
         normalized.includes('/src/processors/') ||
+        normalized.includes('/src/utils/format.ts') ||
         normalized.includes('/src/config/correlations.ts')
       ) {
         generation += 1
@@ -113,7 +114,7 @@ export function llmsTxtPlugin(): Plugin {
         configFile: false,
         server: { middlewareMode: true, ws: false, hmr: false, watch: null },
         appType: 'custom',
-        logLevel: 'silent',
+        logLevel: 'warn',
         optimizeDeps: { noDiscovery: true },
       })
 

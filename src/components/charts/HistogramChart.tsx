@@ -63,6 +63,7 @@ function computeHistogramBins(rawValues: number[]): {
   bins: HistogramBin[]
   decimals: number
   useExponential: boolean
+  expDigits: number
 } {
   let minVal = Infinity
   let maxVal = -Infinity
@@ -81,16 +82,29 @@ function computeHistogramBins(rawValues: number[]): {
       bins: [{ x0: minVal, x1: maxVal, count: rawValues.length, label: valStr }],
       decimals,
       useExponential,
+      expDigits: 2,
     }
   }
 
   const targetBins = Math.max(2, Math.min(12, Math.ceil(Math.log2(rawValues.length) + 1)))
   const step = maxVal / targetBins - minVal / targetBins
-  const useExponential = step > 0 && (step < 1e-4 || step >= 1e9)
+  if (!(step > 0 && Number.isFinite(step))) {
+    const absMin = Math.abs(minVal)
+    const useExponential = absMin > 0 && (absMin < 1e-4 || absMin >= 1e9)
+    const decimals = absMin > 0 && absMin < 0.1 ? 4 : 2
+    const valStr = formatEdge(minVal, decimals, useExponential)
+    return {
+      bins: [{ x0: minVal, x1: maxVal, count: rawValues.length, label: valStr }],
+      decimals,
+      useExponential,
+      expDigits: 2,
+    }
+  }
+  const useExponential = step < 1e-4 || step >= 1e9
   const decimals = getStepPrecision(step)
   const maxAbsEdge = Math.max(Math.abs(minVal), Math.abs(maxVal))
   const expDigits =
-    useExponential && step > 0 && maxAbsEdge > 0
+    useExponential && maxAbsEdge > 0
       ? Math.min(8, Math.max(2, Math.ceil(Math.log10(maxAbsEdge / step)) + 1))
       : 2
 
@@ -107,20 +121,20 @@ function computeHistogramBins(rawValues: number[]): {
 
   for (let i = 0; i < rawValues.length; i++) {
     const v = rawValues[i]
-    const ratio = step > 0 && Number.isFinite(step) ? v / step - minVal / step : 0
+    const ratio = v / step - minVal / step
     const rawIdx = Math.floor(ratio)
     const idx = Number.isFinite(rawIdx) ? Math.max(0, Math.min(targetBins - 1, rawIdx)) : 0
     bins[idx].count += 1
   }
 
-  return { bins, decimals, useExponential }
+  return { bins, decimals, useExponential, expDigits }
 }
 
 export default memo(({ name, values }: HistogramChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
   const unit = dataMap.get(name)?.[2] || ''
 
-  const { numericValues, bins, decimals, useExponential } = useMemo(() => {
+  const { numericValues, bins, decimals, useExponential, expDigits } = useMemo(() => {
     const valid: number[] = []
     for (let i = 0; i < values.length; i++) {
       const val = parseFiniteNumber(values[i])
@@ -134,6 +148,7 @@ export default memo(({ name, values }: HistogramChartProps) => {
         bins: [] as HistogramBin[],
         decimals: 2,
         useExponential: false,
+        expDigits: 2,
       }
     }
     const result = computeHistogramBins(valid)
@@ -187,16 +202,17 @@ export default memo(({ name, values }: HistogramChartProps) => {
           tooltip: {
             formatter: (params: { data?: { x0?: number; x1?: number; value?: number } }) => {
               const d = params?.data
-              const x0 = formatEdge(Number(d?.x0), decimals, useExponential)
-              const x1 = formatEdge(Number(d?.x1), decimals, useExponential)
+              const x0 = formatEdge(Number(d?.x0), decimals, useExponential, expDigits)
+              const x1 = formatEdge(Number(d?.x1), decimals, useExponential, expDigits)
               const count = typeof d?.value === 'number' && Number.isFinite(d.value) ? d.value : 0
-              return `<strong>${escapedName} Range</strong><br/>${x0} - ${x1}${unitSuffix}<br/>Frequency: ${count}`
+              const rangeLabel = isConstant ? `${x0}${unitSuffix}` : `${x0} - ${x1}${unitSuffix}`
+              return `<strong>${escapedName} Range</strong><br/>${rangeLabel}<br/>Frequency: ${count}`
             },
           },
         },
       ],
     }
-  }, [numericValues.length, bins, decimals, useExponential, name, unit])
+  }, [numericValues.length, bins, decimals, useExponential, expDigits, name, unit])
 
   if (!options) {
     return (

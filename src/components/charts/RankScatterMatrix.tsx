@@ -106,6 +106,8 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
         const yMin = varMin[i] !== Infinity ? Math.max(0, Math.floor(varMin[i])) : 1
         const yMax = varMax[i] !== -Infinity ? Math.ceil(varMax[i]) : 1
 
+        const nameWidth = numVars <= 2 ? 140 : numVars === 3 ? 100 : 72
+
         xAxes.push({
           gridIndex: gridIndex,
           type: 'value',
@@ -115,7 +117,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           name: showXLabel ? keys[j] : '',
           nameLocation: 'middle',
           nameGap: 28,
-          nameTextStyle: { fontSize: 10, width: 64, overflow: 'truncate' },
+          nameTextStyle: { fontSize: 10, width: nameWidth, overflow: 'truncate' },
           splitLine: { show: false },
           axisLabel: { show: showXLabel && !isDiagonal, hideOverlap: true, fontSize: 10 },
           axisTick: { show: showXLabel && !isDiagonal },
@@ -131,7 +133,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           name: showYLabel ? keys[i] : '',
           nameLocation: 'middle',
           nameGap: 28,
-          nameTextStyle: { fontSize: 10, width: 64, overflow: 'truncate' },
+          nameTextStyle: { fontSize: 10, width: nameWidth, overflow: 'truncate' },
           splitLine: { show: false },
           axisLabel: { show: showYLabel && !isDiagonal, hideOverlap: true, fontSize: 10 },
           axisTick: { show: showYLabel && !isDiagonal },
@@ -182,7 +184,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
             const valY = escapeHtml(params.value[yIdx])
             const nameX = escapeHtml(keys[xIdx - 1])
             const nameY = escapeHtml(keys[yIdx - 1])
-            return `<strong>${date}</strong><br/>${params.marker ?? ''} ${nameX}: <strong>${valX}</strong><br/>${params.marker ?? ''} ${nameY}: <strong>${valY}</strong>`
+            return `<strong>${date}</strong><br/>${params.marker ?? ''} ${nameX}: <strong>Rank ${valX}</strong><br/>${params.marker ?? ''} ${nameY}: <strong>Rank ${valY}</strong>`
           }
           return ''
         },

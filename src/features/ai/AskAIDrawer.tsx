@@ -3,6 +3,7 @@ import { createGist } from '../../service/gist'
 import { Spinner } from '../../components/ui/Spinner'
 import Drawer from '../../components/ui/Drawer'
 import CopyButton from '../../components/ui/CopyButton'
+import { ErrorBoundary } from '../../components/ui/ErrorBoundary'
 import { markdownComponents } from '../../components/ui/markdownComponents'
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
 import { getErrorMessage, isAbortError } from '../../utils/error'
@@ -149,20 +150,22 @@ export default function AskAIDrawer({
         aria-label="AI biomarker analysis content"
         className="mt-2 prose prose-invert max-w-none overflow-y-auto flex-1 min-h-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
       >
-        <React.Suspense
-          fallback={
-            <div
-              role="status"
-              aria-busy="true"
-              className="flex items-center gap-2 py-4 text-gray-400"
-            >
-              <Spinner />
-              <span>Rendering response...</span>
-            </div>
-          }
-        >
-          <Markdown components={markdownComponents}>{activeText}</Markdown>
-        </React.Suspense>
+        <ErrorBoundary variant="inline" resetLabel="Retry">
+          <React.Suspense
+            fallback={
+              <div
+                role="status"
+                aria-busy="true"
+                className="flex items-center gap-2 py-4 text-gray-400"
+              >
+                <Spinner />
+                <span>Rendering response...</span>
+              </div>
+            }
+          >
+            <Markdown components={markdownComponents}>{activeText}</Markdown>
+          </React.Suspense>
+        </ErrorBoundary>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 shrink-0">
@@ -176,7 +179,7 @@ export default function AskAIDrawer({
         />
         <button
           type="button"
-          className="px-4 py-2 bg-accent text-white rounded hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="px-4 py-2 bg-accent text-white rounded hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           disabled={isGistLoading || !!gistUrl}
           aria-busy={isGistLoading}
           title={gistUrl ? 'Analysis already saved to Gist' : 'Save analysis to Gist'}

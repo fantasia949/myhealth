@@ -163,11 +163,23 @@ export default memo(({ name, values }: BoxplotChartProps) => {
   const options = useMemo(() => {
     if (!data || periods.length === 0) return null
     const unitSuffix = unit ? ` ${escapeHtml(unit)}` : ''
+    const fmtNum = (raw: unknown) => {
+      const n = Number(raw)
+      if (!Number.isFinite(n)) return escapeHtml(raw)
+      const abs = Math.abs(n)
+      return abs > 0 && abs < 0.1 ? String(Number(n.toPrecision(3))) : n.toFixed(2)
+    }
     return {
       ...echartsOptions,
       xAxis: {
         ...echartsOptions.xAxis,
         data: periods,
+        axisLabel: {
+          ...(echartsOptions.xAxis && typeof echartsOptions.xAxis === 'object'
+            ? (echartsOptions.xAxis as { axisLabel?: Record<string, unknown> }).axisLabel
+            : undefined),
+          hideOverlap: true,
+        },
       },
       title: {
         text: `${name} Distribution`,
@@ -188,17 +200,14 @@ export default memo(({ name, values }: BoxplotChartProps) => {
           tooltip: {
             formatter: (param: { data?: unknown }) => {
               if (!Array.isArray(param?.data) || param.data.length < 6) return ''
-              const fmt = (raw: unknown) => {
-                const n = Number(raw)
-                return Number.isFinite(n) ? n.toFixed(2) : escapeHtml(raw)
-              }
+              const periodLabel = periods[Number(param.data[0])] || ''
               return [
-                `<strong>${escapeHtml(name)} Distribution</strong>`,
-                `Max: ${fmt(param.data[5])}${unitSuffix}`,
-                `Q3: ${fmt(param.data[4])}${unitSuffix}`,
-                `Median: ${fmt(param.data[3])}${unitSuffix}`,
-                `Q1: ${fmt(param.data[2])}${unitSuffix}`,
-                `Min: ${fmt(param.data[1])}${unitSuffix}`,
+                `<strong>${escapeHtml(name)}${periodLabel ? ` (${escapeHtml(periodLabel)})` : ''}</strong>`,
+                `Max: ${fmtNum(param.data[5])}${unitSuffix}`,
+                `Q3: ${fmtNum(param.data[4])}${unitSuffix}`,
+                `Median: ${fmtNum(param.data[3])}${unitSuffix}`,
+                `Q1: ${fmtNum(param.data[2])}${unitSuffix}`,
+                `Min: ${fmtNum(param.data[1])}${unitSuffix}`,
               ].join('<br/>')
             },
           },
@@ -213,9 +222,9 @@ export default memo(({ name, values }: BoxplotChartProps) => {
           tooltip: {
             formatter: (param: { data?: unknown }) => {
               if (!Array.isArray(param?.data) || param.data.length < 2) return ''
-              const val = Number(param.data[1])
-              const formatted = Number.isFinite(val) ? val.toFixed(2) : escapeHtml(param.data[1])
-              return `<strong>Outlier</strong><br/>Value: ${formatted}${unitSuffix}`
+              const periodLabel = periods[Number(param.data[0])] || ''
+              const formatted = fmtNum(param.data[1])
+              return `<strong>${escapeHtml(name)} Outlier</strong>${periodLabel ? ` (${escapeHtml(periodLabel)})` : ''}<br/>Value: ${formatted}${unitSuffix}`
             },
           },
         },

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, type MutableRefObject, type ReactNode } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 
@@ -14,6 +14,7 @@ interface DrawerProps {
   headerActions?: ReactNode
   backdropClassName?: string
   dialogClassName?: string
+  initialFocus?: MutableRefObject<HTMLElement | null>
   beforeEnter?: () => void
   afterLeave?: () => void
   closeLabel?: string
@@ -32,6 +33,7 @@ export default function Drawer({
   headerActions,
   backdropClassName = 'fixed inset-0 bg-black/50',
   dialogClassName = 'relative z-50',
+  initialFocus,
   beforeEnter,
   afterLeave,
   closeLabel = 'Close dialog',
@@ -39,7 +41,7 @@ export default function Drawer({
 }: DrawerProps) {
   return (
     <Transition appear show={open} as={Fragment} beforeEnter={beforeEnter} afterLeave={afterLeave}>
-      <Dialog as="div" className={dialogClassName} onClose={onClose}>
+      <Dialog as="div" className={dialogClassName} initialFocus={initialFocus} onClose={onClose}>
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-300"
@@ -65,7 +67,7 @@ export default function Drawer({
             >
               <Dialog.Panel
                 id={panelId}
-                className={`pointer-events-auto transform overflow-hidden text-left align-middle shadow-xl transition-all h-dvh ml-auto ${panelClassName}`}
+                className={`pointer-events-auto transform overflow-hidden text-left align-middle shadow-xl h-dvh ml-auto ${panelClassName}`}
               >
                 <div className={headerClassName}>
                   <div className="flex items-center gap-2 min-w-0 flex-1">

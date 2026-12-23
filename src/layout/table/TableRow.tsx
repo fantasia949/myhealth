@@ -93,9 +93,6 @@ const DataCell = React.memo(
         >
           {displayValue}
         </button>
-        <span className="sr-only" aria-live="polite">
-          {copied ? 'Copied to clipboard' : ''}
-        </span>
         {copied && (
           <span
             aria-hidden="true"
@@ -166,10 +163,10 @@ export const TableRow = React.memo(
       : `Correlate ${name} with other biomarkers`
     const correlationClass = isCorrelationExcluded
       ? 'text-gray-400 opacity-35 cursor-not-allowed'
-      : 'hover:text-blue-400'
+      : 'hover:text-blue-200'
     const stickyBgClass = isSelected
-      ? 'sm:bg-[#192848]/88 sm:backdrop-blur-md sm:group-hover/row:bg-[#1f3258]/92'
-      : 'sm:bg-dark-table-row-solid/85 sm:backdrop-blur-md sm:group-odd/row:bg-[#2a2a2a]/85 sm:group-hover/row:bg-gray-700/88'
+      ? 'bg-[#192848]/88 sm:backdrop-blur-md group-hover/row:bg-[#1f3258]/92'
+      : 'bg-dark-table-row-solid/88 sm:backdrop-blur-md group-odd/row:bg-[#2a2a2a]/88 group-hover/row:bg-gray-700/90'
 
     return (
       <React.Fragment>
@@ -212,7 +209,7 @@ export const TableRow = React.memo(
                 type="button"
                 onClick={() => toggleExpand(rowId)}
                 title={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
-                className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center hover:text-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
+                className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center hover:text-blue-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
                 aria-label={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
                 aria-expanded={isExpanded}
                 aria-controls={isExpanded ? expandedId : undefined}
@@ -245,7 +242,7 @@ export const TableRow = React.memo(
                 className={`min-w-[24px] min-h-[24px] inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${
                   isCorrelationExcluded
                     ? 'text-gray-400 opacity-35 cursor-not-allowed'
-                    : 'hover:text-blue-400'
+                    : 'hover:text-blue-200'
                 }`}
                 aria-label={
                   isCorrelationExcluded
@@ -260,18 +257,18 @@ export const TableRow = React.memo(
           <th
             scope="row"
             className={cn(
-              'p-2 border-b border-r border-gray-700 whitespace-nowrap sticky-left left-[152px] transition-colors',
+              'p-0 border-b border-r border-gray-700 whitespace-nowrap sticky-left left-[152px] transition-colors',
               stickyBgClass,
             )}
             title={extra.description}
           >
             <label
               htmlFor={checkboxId}
-              className="cursor-pointer hover:text-blue-200 block w-full h-full select-none"
+              className="p-2 cursor-pointer hover:text-blue-200 block w-full h-full select-none"
             >
               {name}
               {useOrigin && (
-                <span className="block sm:hidden text-[10px] font-normal text-blue-300">
+                <span className="block sm:hidden text-[10px] font-normal text-blue-200">
                   {extra.originUnit || 'orig'}
                 </span>
               )}
@@ -333,7 +330,7 @@ export const TableRow = React.memo(
               colSpan={visibleLeafColumnsCount}
               className="border-b border-r border-l border-gray-700"
             >
-              <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+              <div className="sticky left-0 max-w-[calc(100vw-2rem)]">
                 <ErrorBoundary
                   variant="inline"
                   onReset={() => toggleExpand(rowId)}

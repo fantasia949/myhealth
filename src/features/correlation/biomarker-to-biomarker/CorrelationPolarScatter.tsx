@@ -90,10 +90,10 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
         axisLabel: {
           color: '#999',
           formatter: (value: number) => {
-            if (value === 0) return '0° (+Strong)'
-            if (value === 90) return '90° (+Weak)'
-            if (value === 180) return '180° (-Strong)'
-            if (value === 270) return '270° (-Weak)'
+            if (value === 0) return '+Strong'
+            if (value === 90) return '+Weak'
+            if (value === 180) return '-Strong'
+            if (value === 270) return '-Weak'
             if (value === 360) return ''
             return `${value}°`
           },

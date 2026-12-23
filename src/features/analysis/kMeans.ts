@@ -22,11 +22,8 @@ export function deterministicKMeans(points: [number, number][], requestedK: numb
   }
 
   const centroids: [number, number][] = [[points[firstIdx][0], points[firstIdx][1]]]
-  const distSqToPoint = (p: [number, number], c: [number, number]) => {
-    const dx = p[0] - c[0]
-    const dy = p[1] - c[1]
-    return dx * dx + dy * dy
-  }
+  const distSqToPoint = (p: [number, number], c: [number, number]) =>
+    Math.hypot(p[0] - c[0], p[1] - c[1])
 
   while (centroids.length < k) {
     let bestIdx = -1

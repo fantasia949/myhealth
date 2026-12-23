@@ -107,8 +107,12 @@ export async function createGist(
     throw new Error('Gist token is required to create a gist.')
   }
   const prefix = 'biomarker'
+  const normalizedKeys = keys
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, (c) => (c === 'đ' ? 'd' : 'D'))
   const sanitizedKeys =
-    (keys.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'analysis')
+    (normalizedKeys.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'analysis')
       .slice(0, 120)
       .replace(/_+$/g, '') || 'analysis'
   const fileName = `${prefix}_${sanitizedKeys}_${Date.now()}.md`

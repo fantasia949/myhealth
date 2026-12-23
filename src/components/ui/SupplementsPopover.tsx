@@ -32,8 +32,6 @@ export default function SupplementsPopover({
   const triggerTitle = hasSupps
     ? `View ${suppCount} supplement${suppCount !== 1 ? 's' : ''} taken${dateContext}`
     : `View ${itemCount} stack change${itemCount !== 1 ? 's' : ''}${dateContext}`
-  const StackHeading = hasSupps ? 'h4' : 'h3'
-
   return (
     <Popover className="w-full h-full flex justify-center items-center">
       <PopoverButton
@@ -52,9 +50,9 @@ export default function SupplementsPopover({
           <>
             {hasSupps && (
               <>
-                <h3 className="font-semibold text-gray-400 text-xs uppercase tracking-wider mb-1">
+                <p className="font-semibold text-gray-400 text-xs uppercase tracking-wider mb-1">
                   Supplements{dateLabel ? ` (${dateLabel})` : ''}
-                </h3>
+                </p>
                 <ul className="list-none pl-0 space-y-1">
                   {supps.map((supp, idx) => (
                     <li
@@ -91,9 +89,9 @@ export default function SupplementsPopover({
             )}
             {hasItems && (
               <div className={hasSupps ? 'border-t border-gray-700 pt-2 mt-1' : ''}>
-                <StackHeading className="font-semibold text-gray-400 text-xs uppercase tracking-wider mb-1">
+                <p className="font-semibold text-gray-400 text-xs uppercase tracking-wider mb-1">
                   Stack Changes{!hasSupps && dateLabel ? ` (${dateLabel})` : ''}
-                </StackHeading>
+                </p>
                 <ul className="list-disc pl-4 space-y-0.5 text-xs text-gray-300">
                   {items.map((item, idx) => (
                     <li key={`${item}-${idx}`} className="break-words">

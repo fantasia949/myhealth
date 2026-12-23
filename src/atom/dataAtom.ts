@@ -3,7 +3,7 @@ import { atomWithStorage, unwrap } from 'jotai/utils'
 import { loadData, labels, formattedLabels } from '../data'
 import { processBiomarkers, processTime } from '../processors'
 import { parseFiniteNumber, rankData } from '../processors/stats'
-import { ALLOWED_GEMINI_MODELS } from '../service/askAI'
+import { ALLOWED_GEMINI_MODELS, DEFAULT_AI_MODEL } from '../config/ai'
 import { BioMarker } from '../types/biomarker'
 import type { NoteRecord, Notes } from '../types/notes'
 import { createValidatedStorage } from '../utils/validatedStorage'
@@ -144,8 +144,6 @@ export const visibleDataAtom = atom((get) => {
   return data
 })
 
-const DEFAULT_AI_MODEL = 'gemini-4-hydrogen'
-
 const sanitizeAiModel = (value: unknown): string =>
   typeof value === 'string' && ALLOWED_GEMINI_MODELS.has(value) ? value : DEFAULT_AI_MODEL
 
@@ -216,6 +214,8 @@ export const showOrigColumnsAtom = atomWithStorage<boolean>(
 )
 
 export const exportTsvHandlerAtom = atom<{ fn: (() => void) | null }>({ fn: null })
+export const abortAIHandlerAtom = atom<{ fn: (() => void) | null }>({ fn: null })
+export const askErrorActiveAtom = atom(false)
 
 export const nonInferredDataAtom = atom((get) => {
   const data = get(dataAtom)

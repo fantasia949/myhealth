@@ -18,6 +18,7 @@ import { escapeHtml } from '../../../utils/escapeHtml'
 import { formatCoeff, formatPValue } from '../../../utils/format'
 import type { GraphSeriesOption } from 'echarts'
 import EChart from '../../../components/charts/EChart'
+import CorrelationSettings from '../CorrelationSettings'
 
 const CorrelationChordDiagram = React.memo(() => {
   const filteredData = useAtomValue(visibleDataAtom)
@@ -97,7 +98,14 @@ const CorrelationChordDiagram = React.memo(() => {
       name: string
       symbolSize: number
       itemStyle: { color?: string }
-      label: { show: boolean; position: 'right'; color: string; formatter: string }
+      label: {
+        show: boolean
+        position: 'right'
+        color: string
+        width: number
+        overflow: 'truncate'
+        formatter: string
+      }
     }> = []
     const edges: Array<{
       source: string
@@ -140,11 +148,13 @@ const CorrelationChordDiagram = React.memo(() => {
       degreeMap.set(pair.target, (degreeMap.get(pair.target) || 0) + 1)
     }
 
-    const nodeItems = visibleData.map((item) => ({
-      name: item[0],
-      degree: degreeMap.get(item[0]) || 0,
-      sortTag: item[3]?.sortTag || item[3]?.tag?.[0] || 'ZZZ',
-    }))
+    const nodeItems = visibleData
+      .map((item) => ({
+        name: item[0],
+        degree: degreeMap.get(item[0]) || 0,
+        sortTag: item[3]?.sortTag || item[3]?.tag?.[0] || 'ZZZ',
+      }))
+      .filter((item) => item.degree > 0)
     nodeItems.sort((a, b) => a.sortTag.localeCompare(b.sortTag) || a.name.localeCompare(b.name))
 
     const tagGroupsSet = new Set<string>()
@@ -170,6 +180,8 @@ const CorrelationChordDiagram = React.memo(() => {
           show: true,
           position: 'right',
           color: '#a3a3a3',
+          width: 120,
+          overflow: 'truncate',
           formatter: '{b}',
         },
       })
@@ -236,30 +248,37 @@ const CorrelationChordDiagram = React.memo(() => {
     )
   }
 
-  if (!options) {
-    return (
-      <div
-        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/80 backdrop-blur-sm mt-4 flex items-center justify-center text-gray-300 text-sm italic"
-        role="status"
-        aria-live="polite"
-      >
-        No significant correlations found (p ≤ {alpha}) to display in chord diagram.
-      </div>
-    )
-  }
-
   return (
-    <div
-      className="w-full h-[460px] sm:h-[640px] lg:h-[800px] border border-gray-700 rounded bg-dark-bg/75 backdrop-blur-sm mt-4 overflow-hidden relative"
-      role="region"
-      aria-label="Biomarker correlation network chord diagram"
-    >
-      <EChart
-        option={options}
-        style={{ height: '100%', width: '100%' }}
-        notMerge={true}
-        theme="dark"
+    <div className="w-full h-[520px] sm:h-[680px] lg:h-[820px] border border-gray-700 rounded bg-dark-bg/75 backdrop-blur-sm mt-4 overflow-hidden relative flex flex-col">
+      <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 bg-[#222222] border-b border-gray-700">
+        <h3 className="text-sm font-medium text-gray-200">Correlation Chord Diagram</h3>
+      </div>
+      <CorrelationSettings
+        idPrefix="chord-corr"
+        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0"
       />
+      {!options ? (
+        <div
+          className="flex-1 flex items-center justify-center text-gray-300 text-sm italic p-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          No significant correlations found (p ≤ {alpha}) to display in chord diagram.
+        </div>
+      ) : (
+        <div
+          className="flex-1 min-h-0"
+          role="region"
+          aria-label="Biomarker correlation network chord diagram"
+        >
+          <EChart
+            option={options}
+            style={{ height: '100%', width: '100%' }}
+            notMerge={true}
+            theme="dark"
+          />
+        </div>
+      )}
     </div>
   )
 })

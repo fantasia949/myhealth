@@ -127,10 +127,7 @@ const REDUNDANT_PERCENT_ABSOLUTE_PAIRS: ReadonlyArray<readonly [string, string]>
   ['% các tb non lớn', 'sl tb non lớn'],
 ]
 
-function isTrivialPercentAbsolutePair(nameA: string, nameB: string): boolean {
-  const a = nameA.trim().toLowerCase()
-  const b = nameB.trim().toLowerCase()
-
+function isTrivialPercentAbsolutePairNormalized(a: string, b: string): boolean {
   // Same biomarker expressed as percentage (`% X`) vs absolute count (`SL X`)
   if (a.startsWith('% ') && b.startsWith('sl ') && a.slice(2).trim() === b.slice(3).trim()) {
     return true
@@ -159,6 +156,7 @@ function computeSignificantCorrelations(
   if (items.length < 2 || totalDates < minSamples) return []
 
   const eligible: NormalizedBiomarker[] = []
+  const eligibleLowerNames: string[] = []
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     if (
@@ -166,6 +164,7 @@ function computeSignificantCorrelations(
       !CORRELATION_EXCLUDED_BIOMARKERS.includes(item.name)
     ) {
       eligible.push(item)
+      eligibleLowerNames.push(item.name.trim().toLowerCase())
     }
   }
 
@@ -176,10 +175,15 @@ function computeSignificantCorrelations(
 
   for (let i = 0; i < eligible.length; i++) {
     const a = eligible[i]
+    const lowerA = eligibleLowerNames[i]
     for (let j = i + 1; j < eligible.length; j++) {
       const b = eligible[j]
-      if (isTrivialPercentAbsolutePair(a.name, b.name)) continue
+      if (isTrivialPercentAbsolutePairNormalized(lowerA, eligibleLowerNames[j])) continue
       let count = 0
+      let xMin = Infinity
+      let xMax = -Infinity
+      let yMin = Infinity
+      let yMax = -Infinity
 
       // Pairwise-complete overlapping numeric measurements to avoid spurious
       // missing-data correlations between sparse biomarkers.
@@ -188,11 +192,15 @@ function computeSignificantCorrelations(
         if (valB !== undefined) {
           xBuf[count] = valA
           yBuf[count] = valB
+          if (valA < xMin) xMin = valA
+          if (valA > xMax) xMax = valA
+          if (valB < yMin) yMin = valB
+          if (valB > yMax) yMax = valB
           count++
         }
       }
 
-      if (count < minSamples) continue
+      if (count < minSamples || !(xMax > xMin && yMax > yMin)) continue
 
       const ranksX = rankData(xBuf.subarray(0, count))
       const ranksY = rankData(yBuf.subarray(0, count))

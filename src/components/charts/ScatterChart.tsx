@@ -119,6 +119,10 @@ export default memo(({ keys }: ScatterChartProps) => {
         nameLocation: 'middle',
         nameRotate: isEven ? 90 : -90,
         nameGap: 45,
+        nameTextStyle: {
+          width: 220,
+          overflow: 'truncate',
+        },
         axisLine: {
           show: true,
           lineStyle: {
@@ -126,6 +130,8 @@ export default memo(({ keys }: ScatterChartProps) => {
           },
         },
         axisLabel: {
+          width: 52,
+          overflow: 'truncate',
           formatter: '{value}',
         },
         scale: true,

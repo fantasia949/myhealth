@@ -17,6 +17,7 @@ import { escapeHtml } from '../../../utils/escapeHtml'
 import { formatCoeff, formatPValue } from '../../../utils/format'
 import type { HeatmapSeriesOption } from 'echarts'
 import EChart from '../../../components/charts/EChart'
+import CorrelationSettings from '../CorrelationSettings'
 
 const CorrelationHeatmap = React.memo(() => {
   const visibleData = useAtomValue(visibleDataAtom)
@@ -168,7 +169,10 @@ const CorrelationHeatmap = React.memo(() => {
         xAxis: {
           type: 'category' as const,
           data: names,
-          splitArea: { show: true },
+          splitArea: {
+            show: true,
+            areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.04)'] },
+          },
           axisLabel: {
             interval: 'auto' as const,
             rotate: 45,
@@ -179,7 +183,10 @@ const CorrelationHeatmap = React.memo(() => {
         yAxis: {
           type: 'category' as const,
           data: names,
-          splitArea: { show: true },
+          splitArea: {
+            show: true,
+            areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.04)'] },
+          },
           axisLabel: { width: 110, overflow: 'truncate' as const },
         },
         visualMap: isRho
@@ -273,6 +280,10 @@ const CorrelationHeatmap = React.memo(() => {
           </button>
         </div>
       </div>
+      <CorrelationSettings
+        idPrefix="matrix-corr"
+        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0"
+      />
       <div
         className="flex-1 min-h-0"
         role="region"

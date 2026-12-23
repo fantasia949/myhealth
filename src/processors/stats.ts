@@ -120,6 +120,52 @@ function studentT_twoSidedTail(t: number, df: number) {
   return betai(df / 2.0, 0.5, x)
 }
 
+function scaleAndCorrelate(
+  x: number[] | Float64Array | Int8Array,
+  y: number[] | Float64Array | Int8Array,
+  n: number,
+): number {
+  let maxAbsX = 0
+  let maxAbsY = 0
+  for (let i = 0; i < n; i++) {
+    const ax = Math.abs(x[i])
+    const ay = Math.abs(y[i])
+    if (ax > maxAbsX) maxAbsX = ax
+    if (ay > maxAbsY) maxAbsY = ay
+  }
+  if (maxAbsX === 0 || maxAbsY === 0 || !Number.isFinite(maxAbsX) || !Number.isFinite(maxAbsY)) {
+    return 0
+  }
+  const sx = new Float64Array(n)
+  const sy = new Float64Array(n)
+  let sumX = 0
+  let sumY = 0
+  for (let i = 0; i < n; i++) {
+    sx[i] = x[i] / maxAbsX
+    sy[i] = y[i] / maxAbsY
+    sumX += sx[i]
+    sumY += sy[i]
+  }
+  const meanX = sumX / n
+  const meanY = sumY / n
+  if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return 0
+  let sumDXDY = 0
+  let sumDX2 = 0
+  let sumDY2 = 0
+  for (let i = 0; i < n; i++) {
+    const dx = sx[i] - meanX
+    const dy = sy[i] - meanY
+    sumDXDY += dx * dy
+    sumDX2 += dx * dx
+    sumDY2 += dy * dy
+  }
+  const denom = Math.sqrt(sumDX2) * Math.sqrt(sumDY2)
+  if (!Number.isFinite(denom) || denom === 0) return 0
+  const r = sumDXDY / denom
+  if (!Number.isFinite(r)) return 0
+  return r > 1 ? 1 : r < -1 ? -1 : r
+}
+
 export const calculatePearsonValue = (
   x: number[] | Float64Array | Int8Array,
   y: number[] | Float64Array | Int8Array,
@@ -139,32 +185,7 @@ export const calculatePearsonValue = (
   let ys: number[] | Float64Array | Int8Array = y
 
   if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) {
-    let maxAbsX = 0
-    let maxAbsY = 0
-    for (let i = 0; i < n; i++) {
-      const ax = Math.abs(x[i])
-      const ay = Math.abs(y[i])
-      if (ax > maxAbsX) maxAbsX = ax
-      if (ay > maxAbsY) maxAbsY = ay
-    }
-    if (maxAbsX === 0 || maxAbsY === 0 || !Number.isFinite(maxAbsX) || !Number.isFinite(maxAbsY)) {
-      return 0
-    }
-    const sx = new Float64Array(n)
-    const sy = new Float64Array(n)
-    sumX = 0
-    sumY = 0
-    for (let i = 0; i < n; i++) {
-      sx[i] = x[i] / maxAbsX
-      sy[i] = y[i] / maxAbsY
-      sumX += sx[i]
-      sumY += sy[i]
-    }
-    xs = sx
-    ys = sy
-    meanX = sumX / n
-    meanY = sumY / n
-    if (!Number.isFinite(meanX) || !Number.isFinite(meanY)) return 0
+    return scaleAndCorrelate(x, y, n)
   }
 
   let sumDXDY = 0
@@ -189,44 +210,7 @@ export const calculatePearsonValue = (
   if (maxAbsDX === 0 || maxAbsDY === 0) return 0
 
   if (xs === x && (!Number.isFinite(maxAbsDX) || !Number.isFinite(maxAbsDY))) {
-    let scaleX = 0
-    let scaleY = 0
-    for (let i = 0; i < n; i++) {
-      const ax = Math.abs(x[i])
-      const ay = Math.abs(y[i])
-      if (ax > scaleX) scaleX = ax
-      if (ay > scaleY) scaleY = ay
-    }
-    if (scaleX === 0 || scaleY === 0 || !Number.isFinite(scaleX) || !Number.isFinite(scaleY)) {
-      return 0
-    }
-    const sx = new Float64Array(n)
-    const sy = new Float64Array(n)
-    let sSumX = 0
-    let sSumY = 0
-    for (let i = 0; i < n; i++) {
-      sx[i] = x[i] / scaleX
-      sy[i] = y[i] / scaleY
-      sSumX += sx[i]
-      sSumY += sy[i]
-    }
-    const sMeanX = sSumX / n
-    const sMeanY = sSumY / n
-    let sDXDY = 0
-    let sDX2 = 0
-    let sDY2 = 0
-    for (let i = 0; i < n; i++) {
-      const dx = sx[i] - sMeanX
-      const dy = sy[i] - sMeanY
-      sDXDY += dx * dy
-      sDX2 += dx * dx
-      sDY2 += dy * dy
-    }
-    const sDenom = Math.sqrt(sDX2) * Math.sqrt(sDY2)
-    if (!Number.isFinite(sDenom) || sDenom === 0) return 0
-    const sr = sDXDY / sDenom
-    if (!Number.isFinite(sr)) return 0
-    return sr > 1 ? 1 : sr < -1 ? -1 : sr
+    return scaleAndCorrelate(x, y, n)
   }
 
   const prod = sumDX2 * sumDY2
@@ -348,24 +332,7 @@ function pcorrtest_manual(
   return new CorrelationResult(s.pcorr, s.statistic, s.pValue, s.rejected, s.alpha, s.alternative)
 }
 
-const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
-
-/**
- * Parses a biomarker cell into a finite number, returning NaN for null, undefined,
- * empty/whitespace strings, or non-numeric strings (e.g. '<0.15', '0x10').
- */
-export function parseFiniteNumber(val: unknown): number {
-  if (typeof val === 'number') {
-    return Number.isFinite(val) ? val : NaN
-  }
-  if (typeof val === 'string') {
-    const trimmed = val.trim()
-    if (trimmed === '' || !STRICT_DECIMAL_RE.test(trimmed)) return NaN
-    const num = Number(trimmed)
-    return Number.isFinite(num) ? num : NaN
-  }
-  return NaN
-}
+export { parseFiniteNumber } from '../utils/number'
 
 /**
  * Custom quicksort to sort indices based on array values.
@@ -497,7 +464,10 @@ export function calculateSpearmanValue(
   x: number[] | Float64Array,
   y: number[] | Float64Array,
 ): number {
-  return calculatePearsonValue(rankData(x), rankData(y))
+  const n = Math.min(x.length, y.length)
+  const xs = x.length === n ? x : x.slice(0, n)
+  const ys = y.length === n ? y : y.slice(0, n)
+  return calculatePearsonValue(rankData(xs), rankData(ys))
 }
 
 export function calculateSpearman(
@@ -505,7 +475,10 @@ export function calculateSpearman(
   y: number[] | Float64Array,
   options: { alpha: number; alternative: 'two-sided' | 'less' | 'greater' },
 ) {
-  return calculateSpearmanRanked(rankData(x), rankData(y), options)
+  const n = Math.min(x.length, y.length)
+  const xs = x.length === n ? x : x.slice(0, n)
+  const ys = y.length === n ? y : y.slice(0, n)
+  return calculateSpearmanRanked(rankData(xs), rankData(ys), options)
 }
 
 export function calculatePearson(

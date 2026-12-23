@@ -21,12 +21,20 @@ export default (entries: BioMarker[]): BioMarker[] => {
         }
         const maxCount = Number.isFinite(count) ? Math.floor(count) : 0
         if (windowSize === 1) {
-          const all = targetValues.map((v) => {
-            if (v === null || v === undefined) return '-'
-            const str = String(v)
-            return str.trim() === '' ? '-' : str
-          })
-          return maxCount > 0 ? all.slice(-maxCount) : all
+          const len = targetValues.length
+          const start = maxCount > 0 ? Math.max(0, len - maxCount) : 0
+          const outLen = len - start
+          const output = Array<string>(outLen)
+          for (let i = 0; i < outLen; i++) {
+            const v = targetValues[start + i]
+            if (v === null || v === undefined) {
+              output[i] = '-'
+            } else {
+              const str = String(v)
+              output[i] = str.trim() === '' ? '-' : str
+            }
+          }
+          return output
         }
         const output: string[] = []
         for (let i = targetValues.length - 1; i >= 0; i = i - windowSize) {

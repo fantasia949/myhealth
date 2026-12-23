@@ -97,6 +97,7 @@ export default memo(({ data, tag }: RadarChartProps) => {
         backgroundColor: 'transparent',
         tooltip: {
           confine: true,
+          extraCssText: 'max-height: 280px; overflow-y: auto;',
           ...DARK_TOOLTIP_STYLE,
           formatter: (params: unknown) => {
             const p = params as { value?: unknown } | undefined
@@ -116,9 +117,9 @@ export default memo(({ data, tag }: RadarChartProps) => {
           },
         },
         radar: {
-          radius: '48%',
+          radius: '60%',
           axisName: {
-            width: 64,
+            width: 96,
             overflow: 'truncate',
           },
           indicator: indicators,

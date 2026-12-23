@@ -1,6 +1,6 @@
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
-import { nonInferredDataAtom } from './dataAtom'
+import { nonInferredDataAtom, rankedDataMapAtom } from './dataAtom'
 import {
   extractPairedFromParsed,
   filterCorrelationEligible,
@@ -86,6 +86,7 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
     if (len > maxLen) maxLen = len
   }
 
+  const rankedMap = method === 'spearman' ? get(rankedDataMapAtom) : null
   const xPair = new Float64Array(maxLen)
   const yPair = new Float64Array(maxLen)
   const sumAbsCorrArr = new Float64Array(n)
@@ -95,13 +96,19 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
     if (validCounts[i] < 4) continue
     const sourceSeries = parsedSeries[i]
     const sourceHasRange = hasRangeFlags[i] === 1
+    const sourceLen = sourceSeries.values.length
+    const sourceComplete = validCounts[i] === sourceLen
+    const sourceRanked = rankedMap ? rankedMap.get(validData[i][0]) : undefined
     for (let j = i + 1; j < n; j++) {
       if (validCounts[j] < 4) continue
       const targetHasRange = hasRangeFlags[j] === 1
       // Skip pairs where neither biomarker is ranged (neither needs a centrality score)
       if (!sourceHasRange && !targetHasRange) continue
 
-      const count = extractPairedFromParsed(sourceSeries, parsedSeries[j], xPair, yPair)
+      const targetSeries = parsedSeries[j]
+      const targetLen = targetSeries.values.length
+      const targetComplete = validCounts[j] === targetLen
+      const count = extractPairedFromParsed(sourceSeries, targetSeries, xPair, yPair)
       if (count < 4) continue
 
       let xMin = Infinity
@@ -118,12 +125,24 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
       }
       if (!(xMax > xMin && yMax > yMin)) continue
 
-      const xSlice = xPair.subarray(0, count)
-      const ySlice = yPair.subarray(0, count)
-      const coeff =
-        method === 'pearson'
-          ? calculatePearsonValue(xSlice, ySlice)
-          : calculateSpearmanValue(xSlice, ySlice)
+      let coeff: number
+      if (method === 'pearson') {
+        coeff = calculatePearsonValue(xPair.subarray(0, count), yPair.subarray(0, count))
+      } else if (
+        sourceComplete &&
+        targetComplete &&
+        sourceLen === targetLen &&
+        sourceRanked &&
+        sourceRanked.length === count
+      ) {
+        const targetRanked = rankedMap!.get(validData[j][0])
+        coeff =
+          targetRanked && targetRanked.length === count
+            ? calculatePearsonValue(sourceRanked, targetRanked)
+            : calculateSpearmanValue(xPair.subarray(0, count), yPair.subarray(0, count))
+      } else {
+        coeff = calculateSpearmanValue(xPair.subarray(0, count), yPair.subarray(0, count))
+      }
       const absCorr = Math.abs(coeff)
       if (Number.isFinite(absCorr)) {
         if (sourceHasRange) {

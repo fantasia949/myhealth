@@ -113,6 +113,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
           data,
           symbolSize: 8,
           markLine: {
+            symbol: 'none',
             silent: true,
             lineStyle: { type: 'dashed', color: '#ccc' },
             data: [

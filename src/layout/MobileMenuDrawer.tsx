@@ -106,6 +106,9 @@ export default React.memo(function MobileMenuDrawer({
 
   const isDesktop = useSyncExternalStore(subscribeLgMediaQuery, getLgMatches, () => false)
   const effectiveShow = show && !isDesktop
+  if (isDesktop && showSupplements) {
+    setShowSupplements(false)
+  }
 
   const pendingActionRef = React.useRef<(() => void) | null>(null)
   const searchInputRef = React.useRef<HTMLInputElement>(null)
@@ -245,7 +248,7 @@ export default React.memo(function MobileMenuDrawer({
                               handleCloseDrawer()
                             }}
                             className={cn(
-                              'px-4 py-2 rounded-lg text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                              'px-4 py-2 rounded-lg text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
                               isFilterTagNull
                                 ? 'bg-accent text-white shadow-lg shadow-accent/20'
                                 : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
@@ -266,7 +269,7 @@ export default React.memo(function MobileMenuDrawer({
                                   handleCloseDrawer()
                                 }}
                                 className={cn(
-                                  'px-4 py-2 rounded-lg text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                                  'px-4 py-2 rounded-lg text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
                                   isSelectedTag
                                     ? 'bg-accent text-white shadow-lg shadow-accent/20'
                                     : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
@@ -468,10 +471,18 @@ export default React.memo(function MobileMenuDrawer({
                                 : undefined
                             }
                             aria-busy={isAsking}
-                            className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                           >
                             {isAsking ? (
-                              <Spinner />
+                              <>
+                                <span className="motion-reduce:hidden flex items-center">
+                                  <Spinner />
+                                </span>
+                                <XMarkIcon
+                                  className="hidden motion-reduce:inline h-5 w-5 text-red-200"
+                                  aria-hidden="true"
+                                />
+                              </>
                             ) : (
                               <SparklesIcon className="h-5 w-5" aria-hidden="true" />
                             )}
@@ -501,7 +512,8 @@ export default React.memo(function MobileMenuDrawer({
                             onClick={() => {
                               const exportFn = onExportTsv ?? exportTsvHandler.fn
                               if (exportFn) {
-                                runAfterDrawerClose(exportFn)
+                                exportFn()
+                                handleCloseDrawer()
                               }
                             }}
                             className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -531,7 +543,6 @@ export default React.memo(function MobileMenuDrawer({
                             </label>
                             <select
                               id="show-records-mobile"
-                              aria-label="Record range"
                               className="min-h-[24px] py-1 bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
                               value={showRecords.toString()}
                               onChange={onShowRecordsChange}
@@ -563,7 +574,6 @@ export default React.memo(function MobileMenuDrawer({
                             </label>
                             <select
                               id="average-count-mobile"
-                              aria-label="Average mode"
                               className="min-h-[24px] py-1 bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
                               value={averageCount.toString()}
                               onChange={onAverageCount}

@@ -1,6 +1,7 @@
 import { getPhenotypicAge, getPhenotypicAge2 } from './phenoAge'
 import { labels } from '../../data'
 import { BioMarker } from '../../types/biomarker'
+import { TG_HDL_MGDL_TO_MMOL } from '../pre/convertUnit'
 import { parseFiniteNumber } from '../stats'
 
 type Recipe = [string, string[], (...args: number[]) => string, Partial<BioMarker[3]>?]
@@ -179,7 +180,7 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
         } else if (inputsAreMgDl) {
           const mgRatio = rawTgHdlRatios?.[i] ?? parseFiniteNumber(values[i])
           if (Number.isFinite(mgRatio)) {
-            const convertedRatio = mgRatio * 0.0113 * 38.610039
+            const convertedRatio = mgRatio * TG_HDL_MGDL_TO_MMOL
             if (Number.isFinite(convertedRatio)) {
               originValues[i] = convertedRatio.toFixed(1)
               hasOrig = true
@@ -201,6 +202,16 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
       const arr = entryMap.get(name)
       const existingExtra = entryExtraMap.get(name)
       if (arr) {
+        if (arr.length < periods) {
+          const oldLen = arr.length
+          arr.length = periods
+          arr.fill(undefined, oldLen, periods)
+        }
+        if (existingExtra?.originValues && existingExtra.originValues.length < periods) {
+          const oldOrigLen = existingExtra.originValues.length
+          existingExtra.originValues.length = periods
+          existingExtra.originValues.fill(null, oldOrigLen, periods)
+        }
         for (let i = 0; i < periods; i++) {
           const isBlank =
             arr[i] === null ||

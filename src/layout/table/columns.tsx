@@ -136,8 +136,8 @@ export const columns: ColumnDef<TableFeaturesType, DisplayedEntry, any>[] = [
               id="toggle-origin"
               type="checkbox"
               className="w-3.5 h-3.5 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-              aria-label="Toggle origin values"
-              title="Toggle origin values"
+              aria-label="Show original units"
+              title="Show original units"
               checked={!!meta?.showOrigColumns}
               onChange={(e) => {
                 meta?.onOriginValueToggle?.(e.target.checked)

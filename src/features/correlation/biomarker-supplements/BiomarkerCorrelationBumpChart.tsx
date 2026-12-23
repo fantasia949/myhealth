@@ -87,7 +87,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         ? count
         : Math.floor(((index + 1) * count) / numWindowsDynamic)
 
-    const windowedRanksMap = new Map<string, (number | string | null)[]>()
+    const windowedRanksMap = new Map<string, ({ value: number; rho: number } | null)[]>()
     for (let i = 0; i < topCorrelations.length; i++) {
       windowedRanksMap.set(topCorrelations[i].name, [])
     }
@@ -198,7 +198,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
           } else {
             currentRank = i + 1
           }
-          currentRanks.push(currentRank)
+          currentRanks.push({ value: currentRank, rho: wr.rho })
         }
       }
     }
@@ -206,7 +206,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     let hasAnyRank = false
     for (const ranks of windowedRanksMap.values()) {
       for (let i = 0; i < ranks.length; i++) {
-        if (typeof ranks[i] === 'number') {
+        if (ranks[i] !== null) {
           hasAnyRank = true
           break
         }
@@ -225,7 +225,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         name: supp.name,
         type: 'line',
         smooth: true,
-        connectNulls: true,
+        connectNulls: false,
         symbol: 'circle',
         symbolSize: 8,
         lineStyle: {
@@ -236,12 +236,17 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     }
 
     const xAxisData = windowLabelsDynamic
+    const metricLabel = method === 'pearson' ? '|r|' : '|ρ|'
 
-    const getWindowLabelIdx = (index: number) => {
+    const getWindowLabelRange = (index: number) => {
       const clamped = Math.max(0, Math.min(numWindowsDynamic - 1, index))
       const endIdx = getWindowEndIdx(clamped)
       const startIdx = Math.floor((clamped * count) / numWindowsDynamic)
-      return validIndices[endIdx - 1] ?? validIndices[startIdx]
+      const startLabel = formattedLabels[validIndices[startIdx]] || ''
+      const endLabel = formattedLabels[validIndices[endIdx - 1] ?? validIndices[startIdx]] || ''
+      return startLabel && endLabel && startLabel !== endLabel
+        ? `${startLabel} – ${endLabel}`
+        : endLabel || startLabel
     }
 
     return {
@@ -255,14 +260,15 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
           const pArray = (Array.isArray(params) ? params : params ? [params] : []) as {
             axisValue?: string
             value?: number
+            data?: { value?: number; rho?: number } | null
             marker?: string
             seriesName?: string
           }[]
           if (pArray.length === 0 || !pArray[0]) return ''
           const index = parseInt(String(pArray[0].axisValue ?? ''), 10)
           if (Number.isNaN(index)) return ''
-          const lIdx = getWindowLabelIdx(index)
-          let tooltipStr = `<strong>${escapeHtml(formattedLabels[lIdx] || '')}</strong> (two-sided |r|)`
+          const rangeLabel = getWindowLabelRange(index)
+          let tooltipStr = `<strong>${escapeHtml(rangeLabel)}</strong> (two-sided ${metricLabel})`
           const rankedItems: typeof pArray = []
           for (let i = 0; i < pArray.length; i++) {
             const p = pArray[i]
@@ -273,7 +279,11 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
           rankedItems.sort((a, b) => (a.value ?? Infinity) - (b.value ?? Infinity))
           for (let i = 0; i < rankedItems.length; i++) {
             const p = rankedItems[i]
-            tooltipStr += `<br/>${p.marker ?? ''} ${escapeHtml(p.seriesName ?? '')}: Rank <strong>${escapeHtml(p.value)}</strong>`
+            const rhoVal =
+              typeof p.data?.rho === 'number' && Number.isFinite(p.data.rho)
+                ? ` (${metricLabel}=${p.data.rho.toFixed(2)})`
+                : ''
+            tooltipStr += `<br/>${p.marker ?? ''} ${escapeHtml(p.seriesName ?? '')}: Rank <strong>${escapeHtml(p.value)}</strong>${rhoVal}`
           }
           return tooltipStr
         },
@@ -299,10 +309,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         axisLine: { lineStyle: { color: '#555' } },
         splitLine: { show: false },
         axisLabel: {
-          formatter: (_value: string, index: number) => {
-            const lIdx = getWindowLabelIdx(index)
-            return formattedLabels[lIdx] || ''
-          },
+          formatter: (_value: string, index: number) => getWindowLabelRange(index),
         },
       },
       yAxis: {

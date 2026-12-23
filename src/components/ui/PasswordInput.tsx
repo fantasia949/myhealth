@@ -15,7 +15,7 @@ export const PasswordInput = React.memo(
         {...props}
         type={show ? 'text' : 'password'}
         className={cn(
-          'w-full px-3 py-2 bg-dark-bg text-dark-text placeholder-gray-400 border border-gray-600 rounded focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 pr-11',
+          'w-full px-3 py-2 bg-dark-bg text-dark-text placeholder-gray-400 border border-gray-500 rounded focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 pr-11',
           className,
         )}
       />

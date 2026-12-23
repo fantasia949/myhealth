@@ -36,6 +36,8 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const savedContentRef = useRef<string>('')
   const latestContentRef = useRef<string>('')
   const isDirtyRef = useRef(false)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const cancelDiscardBtnRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -119,6 +121,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const handleRetryLoad = useCallback(() => {
     if (isDirtyRef.current) {
       setConfirmDiscardReload(true)
+      requestAnimationFrame(() => cancelDiscardBtnRef.current?.focus())
       return
     }
     void loadNote()
@@ -252,6 +255,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
           </a>
         </div>
       }
+      initialFocus={textareaRef}
       beforeEnter={handleBeforeEnter}
       afterLeave={() => {
         loadRequestIdRef.current++
@@ -290,6 +294,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
               <span className="text-red-200">Discard unsaved draft and reload?</span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
+                  ref={cancelDiscardBtnRef}
                   type="button"
                   onClick={() => setConfirmDiscardReload(false)}
                   className="min-h-[24px] px-2 py-1 rounded border border-gray-600 text-gray-200 hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
@@ -348,6 +353,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
           </div>
         ) : (
           <textarea
+            ref={textareaRef}
             aria-label="Quick notes content"
             aria-describedby={describedByIds}
             value={noteContent}
@@ -381,7 +387,8 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
           type="button"
           onClick={handleSave}
           disabled={saveDisabled}
-          className="px-4 py-2 bg-accent text-white rounded-lg text-xs font-semibold hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-all shadow-sm shadow-accent/20"
+          aria-busy={isSaving}
+          className="px-4 py-2 bg-accent text-white rounded-lg text-xs font-semibold hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 transition-all shadow-sm shadow-accent/20"
           title={saveTitle}
         >
           {isSaving ? (

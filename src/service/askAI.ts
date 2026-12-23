@@ -1,3 +1,4 @@
+import { ALLOWED_GEMINI_MODELS } from '../config/ai'
 import { tagDescription } from '../processors/post/tag'
 import { createTimeoutController } from '../utils/fetchTimeout'
 import { isAbortError } from '../utils/error'
@@ -39,8 +40,6 @@ const PROMPT = {
 
 const escapeXmlDelimiter = (value: string): string =>
   value.replace(/<(\/?)(primary_target|background_context)(?=$|[\s/>])/gi, '&lt;$1$2')
-
-export const ALLOWED_GEMINI_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-pro-preview'])
 
 export const askBioMarkers = async (
   pairs: string[],

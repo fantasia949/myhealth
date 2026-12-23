@@ -1,6 +1,8 @@
 import type { Entry } from '../../types/biomarker'
 import { parseFiniteNumber } from '../stats'
 
+export const TG_HDL_MGDL_TO_MMOL = 0.0113 * 38.610039
+
 export const converter: Record<string, (value: number) => number> = {
   Glucose: (value) => value * 18,
   Triglyceride: (value) => value / 0.0113,
@@ -9,7 +11,7 @@ export const converter: Record<string, (value: number) => number> = {
   Cholesterol: (value) => value * 38.610039,
   HDL: (value) => value * 38.610039,
   LDL: (value) => value * 38.610039,
-  'TG / HDL': (value) => value / (0.0113 * 38.610039),
+  'TG / HDL': (value) => value / TG_HDL_MGDL_TO_MMOL,
   Uric: (value) => value / 59.48,
   Creatinin: (value) => value / 88.42,
   Albumin: (value) => value / 10,
@@ -20,7 +22,7 @@ const valueMapper = (
   rawUnit: string,
   name: string,
 ): [string | undefined, string | undefined, (string | undefined)?, string?] => {
-  if (val === undefined || val === null || val === '') {
+  if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) {
     return [undefined, undefined, undefined, undefined]
   }
 

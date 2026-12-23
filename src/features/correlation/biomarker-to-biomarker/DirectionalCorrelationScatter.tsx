@@ -19,13 +19,20 @@ export default React.memo(
     const dataMap = useAtomValue(dataMapAtom)
 
     const sortedCorrelations = useMemo(
-      () => [...correlations].sort((a, b) => Math.abs(b[2]) - Math.abs(a[2])),
+      () =>
+        [...correlations].sort(
+          (a, b) => Math.abs(b[2]) - Math.abs(a[2]) || a[1] - b[1] || a[0].localeCompare(b[0]),
+        ),
       [correlations],
     )
 
-    const [selectedBiomarker, setSelectedBiomarker] = useState<string | null>(
-      sortedCorrelations.length > 0 ? sortedCorrelations[0][0] : null,
-    )
+    const [selectionByTarget, setSelectionByTarget] = useState<{
+      target: string
+      biomarker: string
+    } | null>(null)
+    const selectedBiomarker =
+      selectionByTarget?.target === target ? selectionByTarget.biomarker : null
+    const setSelectedBiomarker = (biomarker: string) => setSelectionByTarget({ target, biomarker })
 
     const actualSelectedBiomarker = useMemo(() => {
       if (sortedCorrelations.length === 0) return null
@@ -63,6 +70,7 @@ export default React.memo(
       const xBuf = new Float64Array(maxLen)
       const yBuf = new Float64Array(maxLen)
       const count = extractPairedValues(targetData, selectedData, xBuf, yBuf)
+      if (count === 0) return {}
       const scatterData: [number, number][] = []
       for (let i = 0; i < count; i++) {
         scatterData.push([xBuf[i], yBuf[i]])
@@ -77,6 +85,11 @@ export default React.memo(
       }
       const coeff = currentCorrelation ? currentCorrelation[2] : 0
       const color = coeff >= 0 ? CHART_PALETTE[7] : CHART_PALETTE[0]
+      const fmtVal = (n: number) => {
+        if (!Number.isFinite(n)) return 'N/A'
+        const abs = Math.abs(n)
+        return abs > 0 && abs < 0.1 ? String(Number(n.toPrecision(3))) : n.toFixed(2)
+      }
 
       return {
         backgroundColor: 'transparent',
@@ -101,8 +114,8 @@ export default React.memo(
             const yVal = Number(data[1])
             return `
               <div style="font-weight:bold;margin-bottom:4px;">Observation</div>
-              ${escapeHtml(target)}: ${Number.isFinite(xVal) ? xVal.toFixed(2) : 'N/A'}<br/>
-              ${escapeHtml(actualSelectedBiomarker)}: ${Number.isFinite(yVal) ? yVal.toFixed(2) : 'N/A'}
+              ${escapeHtml(target)}: ${fmtVal(xVal)}<br/>
+              ${escapeHtml(actualSelectedBiomarker)}: ${fmtVal(yVal)}
             `
           },
         },
@@ -114,7 +127,12 @@ export default React.memo(
           scale: true,
           splitLine: { lineStyle: { color: '#333', type: 'dashed' as const } },
           axisLabel: { color: '#999' },
-          nameTextStyle: { color: '#ccc', fontWeight: 'bold' as const },
+          nameTextStyle: {
+            color: '#ccc',
+            fontWeight: 'bold' as const,
+            width: 220,
+            overflow: 'truncate' as const,
+          },
         },
         yAxis: {
           type: 'value' as const,
@@ -124,7 +142,12 @@ export default React.memo(
           scale: true,
           splitLine: { lineStyle: { color: '#333', type: 'dashed' as const } },
           axisLabel: { color: '#999' },
-          nameTextStyle: { color: '#ccc', fontWeight: 'bold' as const },
+          nameTextStyle: {
+            color: '#ccc',
+            fontWeight: 'bold' as const,
+            width: 220,
+            overflow: 'truncate' as const,
+          },
         },
         series: [
           {
@@ -133,13 +156,14 @@ export default React.memo(
             itemStyle: { color, opacity: 0.7 },
             symbolSize: 8,
             markLine: {
+              symbol: 'none',
               silent: true,
               lineStyle: { type: 'solid' as const, color: '#555' },
               data: [
                 { type: 'average', valueIndex: 0, name: 'Target Avg' },
                 { type: 'average', valueIndex: 1, name: 'Selected Avg' },
               ],
-              label: { formatter: '{b}' },
+              label: { position: 'insideEndTop' as const, formatter: '{b}' },
             },
           },
         ],

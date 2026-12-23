@@ -29,7 +29,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
       const c = displayCorrelations[i]
       names.push(c[0])
       const ratio = alpha > 0 ? Math.min(1, Math.max(0, c[2] / alpha)) : 0
-      const opacity = Math.max(0.3, 1 - ratio * 0.7)
+      const opacity = Math.max(0.45, 1 - ratio * 0.55)
 
       values.push({
         value: c[3],
@@ -39,7 +39,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           opacity,
         },
         label: {
-          position: Math.abs(c[3]) < 0.25 ? (c[3] >= 0 ? 'right' : 'left') : 'inside',
+          position: Math.abs(c[3]) < 0.45 ? (c[3] >= 0 ? 'right' : 'left') : 'inside',
         },
       })
     }
@@ -55,7 +55,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           if (!Array.isArray(params) || params.length === 0) return ''
           const p = params[0] as { name?: string; value?: number; data?: { pValue?: number } }
           const pText = formatPValue(Number(p?.data?.pValue))
-          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${formatCoeff(Number(p.value), 4)}</strong><br/>P-Value: <strong>${pText}</strong>`
+          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${formatCoeff(Number(p.value), 4, { signed: true })}</strong><br/>P-Value: <strong>${pText}</strong>`
         },
       },
       grid: {

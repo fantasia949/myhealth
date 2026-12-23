@@ -237,7 +237,9 @@ test('Respects prefers-reduced-motion, shows Exported! feedback, and supports In
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
-  const exportBtn = page.getByRole('button', { name: 'Export visible biomarkers as TSV' })
+  const exportBtn = page.getByRole('button', {
+    name: /Export(?:ed)? (?:visible )?biomarkers as TSV/,
+  })
   await expect(exportBtn).toBeEnabled({ timeout: 15000 })
 
   // Export TSV shows Exported! feedback and updates live region

@@ -49,6 +49,7 @@ export function useCopyToClipboard({
         clearTimeout(timerRef.current)
         timerRef.current = null
       }
+      setCopiedFor(null)
       setCopyError(null)
       if (!navigator.clipboard?.writeText) {
         setCopyError({ key: keyAtClick, message: unavailableMessage })

@@ -22,6 +22,8 @@ import {
   tagAtom,
   averageCountAtom,
   exportTsvHandlerAtom,
+  abortAIHandlerAtom,
+  askErrorActiveAtom,
 } from '../atom/dataAtom'
 import { tableSetupFeatures, columns, formatShortDateLabel } from './table/columns'
 import { TableRow } from './table/TableRow'
@@ -57,6 +59,7 @@ function InactiveToggleButton({
   return (
     <button
       type="button"
+      data-group-tag={groupTag}
       onClick={(e) => {
         e.stopPropagation()
         onToggle(groupTag)
@@ -86,12 +89,20 @@ export default React.memo(
     const averageCountValue = useAtomValue(averageCountAtom)
     const notes = useAtomValue(notesAtom)
     const setExportTsvHandler = useSetAtom(exportTsvHandlerAtom)
+    const abortAIHandler = useAtomValue(abortAIHandlerAtom)
+    const askErrorActive = useAtomValue(askErrorActiveAtom)
     const [correlationBiomarker, setCorrelationBiomarker] = React.useState<string | null>(null)
     const [hasBiomarkerCorrMounted, setHasBiomarkerCorrMounted] = React.useState(false)
-    const handleOpenBiomarkerCorr = React.useCallback((name: string | null) => {
-      if (name) setHasBiomarkerCorrMounted(true)
-      setCorrelationBiomarker(name)
-    }, [])
+    const handleOpenBiomarkerCorr = React.useCallback(
+      (name: string | null) => {
+        if (name) {
+          abortAIHandler.fn?.()
+          setHasBiomarkerCorrMounted(true)
+        }
+        setCorrelationBiomarker(name)
+      },
+      [abortAIHandler],
+    )
     const handleCloseBiomarkerCorr = React.useCallback(() => {
       setCorrelationBiomarker(null)
     }, [])
@@ -100,15 +111,35 @@ export default React.memo(
     const [expandedRowId, setExpandedRowId] = React.useState<string | null>(null)
     const [showHiddenPerGroup, setShowHiddenPerGroup] = React.useState<Record<string, boolean>>({})
     const [copyError, setCopyError] = React.useState<string | null>(null)
+    const [copiedAnnouncement, setCopiedAnnouncement] = React.useState('')
     const copyErrorTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const copiedTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const pendingGroupFocusRef = React.useRef<string | null>(null)
 
     React.useEffect(() => {
       return () => {
         if (copyErrorTimerRef.current) clearTimeout(copyErrorTimerRef.current)
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
       }
     }, [])
 
+    React.useEffect(() => {
+      const targetTag = pendingGroupFocusRef.current
+      if (!targetTag) return
+      pendingGroupFocusRef.current = null
+      const frame = requestAnimationFrame(() => {
+        const container = tableRegionRef.current
+        if (!container) return
+        const btn = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('button[data-group-tag]'),
+        ).find((el) => el.dataset.groupTag === targetTag)
+        btn?.focus()
+      })
+      return () => cancelAnimationFrame(frame)
+    }, [showHiddenPerGroup])
+
     const toggleShowHidden = React.useCallback((groupTag: string) => {
+      pendingGroupFocusRef.current = groupTag
       setShowHiddenPerGroup((prev) => ({
         ...prev,
         [groupTag]: !prev[groupTag],
@@ -125,6 +156,9 @@ export default React.memo(
       }
       try {
         await navigator.clipboard.writeText(text)
+        setCopiedAnnouncement(`Copied ${text} to clipboard`)
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = setTimeout(() => setCopiedAnnouncement(''), 2000)
         return true
       } catch (err) {
         console.error('Failed to copy cell value:', err)
@@ -445,12 +479,20 @@ export default React.memo(
       return 'No records found'
     }, [filterText, tag])
 
+    const hasVisibleOrHiddenRows = rows.length > 0 || hiddenOnlyGroups.length > 0
+
     return (
       <>
+        <span className="sr-only" aria-live="polite">
+          {copiedAnnouncement}
+        </span>
         {copyError && (
           <div
             role="alert"
-            className="fixed bottom-4 left-4 right-4 sm:right-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-md flex items-center justify-between gap-2 px-4 py-2 rounded-lg border border-red-700 bg-red-950/95 text-red-100 text-xs shadow-xl"
+            className={cn(
+              'fixed left-4 right-4 sm:right-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-md flex items-center justify-between gap-2 px-4 py-2 rounded-lg border border-red-700 bg-red-950/95 text-red-100 text-xs shadow-xl',
+              askErrorActive ? 'bottom-20' : 'bottom-4',
+            )}
           >
             <span>{copyError}</span>
             <button
@@ -664,61 +706,71 @@ export default React.memo(
                 </>
               )}
             </tbody>
-            <tfoot>
-              {table.getFooterGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header, headerIdx) => {
-                    const meta = header.column.columnDef.meta as TableColumnMeta | undefined
-                    const isStickyCol =
-                      header.id === 'selection' || header.id === 'expand' || header.id === 'name'
-                    const title = typeof meta?.title === 'string' ? meta.title : undefined
-                    const dateLabel = title ? formatShortDateLabel(title) : undefined
-                    const noteEntry = title ? notes[title] : undefined
-                    const hasPopoverContent = Boolean(
-                      noteEntry?.supps?.length || noteEntry?.items?.length,
-                    )
-                    const cellClass = cn(
-                      'border-b border-r border-gray-700 text-center p-0 h-full',
-                      {
-                        'border-l': headerIdx === 0,
-                        relative: !isStickyCol,
-                        'is-latest': meta?.isLatest,
-                        'sticky-left z-10 bg-dark-table-row-solid/60 backdrop-blur-md': isStickyCol,
-                        'left-0': header.id === 'selection',
-                        'left-[40px]': header.id === 'expand',
-                        'left-[152px]': header.id === 'name',
-                        'w-1/4': meta?.placeholder,
-                      },
-                      meta?.className,
-                    )
-                    if (header.id === 'name') {
-                      return (
-                        <th key={header.id} scope="row" className={cellClass}>
-                          <span className="sr-only">Supplements</span>
-                        </th>
+            {hasVisibleOrHiddenRows && (
+              <tfoot>
+                {table.getFooterGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header, headerIdx) => {
+                      const meta = header.column.columnDef.meta as TableColumnMeta | undefined
+                      const isStickyCol =
+                        header.id === 'selection' || header.id === 'expand' || header.id === 'name'
+                      const title = typeof meta?.title === 'string' ? meta.title : undefined
+                      const dateLabel = title ? formatShortDateLabel(title) : undefined
+                      const noteEntry = title ? notes[title] : undefined
+                      const hasPopoverContent = Boolean(
+                        noteEntry?.supps?.length || noteEntry?.items?.length,
                       )
-                    }
-                    return (
-                      <td key={header.id} className={cellClass}>
-                        {hasPopoverContent ? (
-                          <SupplementsPopover
-                            supps={noteEntry?.supps ?? []}
-                            items={noteEntry?.items}
-                            dateLabel={dateLabel}
-                            onSupplementClick={setCorrelationSupplement}
-                          />
-                        ) : null}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tfoot>
+                      const cellClass = cn(
+                        'border-b border-r border-gray-700 text-center p-0 h-full',
+                        {
+                          'border-l': headerIdx === 0,
+                          relative: !isStickyCol,
+                          'is-latest': meta?.isLatest,
+                          'sticky-left z-10 bg-dark-table-row-solid/60 backdrop-blur-md':
+                            isStickyCol,
+                          'left-0': header.id === 'selection',
+                          'left-[40px]': header.id === 'expand',
+                          'left-[152px]': header.id === 'name',
+                          'w-1/4': meta?.placeholder,
+                        },
+                        meta?.className,
+                      )
+                      if (header.id === 'name') {
+                        return (
+                          <th key={header.id} scope="row" className={cellClass}>
+                            <span className="sr-only">Supplements</span>
+                          </th>
+                        )
+                      }
+                      return (
+                        <td key={header.id} className={cellClass}>
+                          {hasPopoverContent ? (
+                            <SupplementsPopover
+                              supps={noteEntry?.supps ?? []}
+                              items={noteEntry?.items}
+                              dateLabel={dateLabel}
+                              onSupplementClick={setCorrelationSupplement}
+                            />
+                          ) : null}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tfoot>
+            )}
           </table>
         </div>
         {hasBiomarkerCorrMounted && (
           <ErrorBoundary variant="inline" onReset={handleCloseBiomarkerCorr} resetLabel="Dismiss">
-            <React.Suspense fallback={<FloatingStatusToast label="Loading correlation..." />}>
+            <React.Suspense
+              fallback={
+                <FloatingStatusToast
+                  label="Loading correlation..."
+                  className={askErrorActive ? 'bottom-20' : 'bottom-4'}
+                />
+              }
+            >
               <BiomarkerCorrelation
                 biomarkerId={correlationBiomarker}
                 onClose={handleCloseBiomarkerCorr}

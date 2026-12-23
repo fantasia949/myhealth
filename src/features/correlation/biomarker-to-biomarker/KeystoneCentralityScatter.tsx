@@ -70,6 +70,7 @@ export default React.memo(function KeystoneCentralityScatter({
       },
       xAxis: {
         type: 'value',
+        min: 0,
         name: `Centrality (Avg |${metricSymbol}|)`,
         nameLocation: 'middle',
         nameGap: 30,
@@ -81,6 +82,8 @@ export default React.memo(function KeystoneCentralityScatter({
       },
       yAxis: {
         type: 'value',
+        min: 0,
+        max: 100,
         name: 'Out-of-Range Freq (%)',
         nameLocation: 'middle',
         nameGap: 35,
@@ -133,7 +136,13 @@ export default React.memo(function KeystoneCentralityScatter({
 
   return (
     <div className="flex flex-col">
-      <div className="flex justify-end items-center px-2 pb-1">
+      <div className="flex flex-wrap justify-between items-center gap-2 px-2 pb-1">
+        <div className="text-xs text-gray-400">
+          {!showOptimal &&
+          baseData.some((item) => item.name === target && item.oorFrequency === 0) ? (
+            <span>{target} is 100% optimal and currently hidden.</span>
+          ) : null}
+        </div>
         <label
           htmlFor="showOptimal"
           className="min-h-[24px] inline-flex items-center gap-2 text-xs text-gray-300 cursor-pointer select-none"

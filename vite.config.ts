@@ -41,7 +41,7 @@ export default defineConfig({
           'index.html',
           'assets/index-*.css',
           'registerSW.js',
-          'assets/{index,vendor-react,tanstack-table,headlessui,data,rolldown-runtime,fetchTimeout,askAI,stats,format,dataAtom}-*.js',
+          'assets/{index,vendor-react,tanstack-table,headlessui,data,rolldown-runtime,ai,stats,format,dataAtom}-*.js',
         ],
         globIgnores: ['**/sw.js', '**/workbox-*.js'],
         runtimeCaching: [

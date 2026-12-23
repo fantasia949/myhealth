@@ -1,3 +1,5 @@
+import { STRICT_DECIMAL_RE } from './number'
+
 export function formatPValue(pValue: number | null | undefined, digits = 4): string {
   if (
     pValue === null ||
@@ -20,19 +22,19 @@ export function formatCoeff(
   options?: { signed?: boolean },
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return 'N/A'
+  const rounded = value.toFixed(digits)
+  if (Number(rounded) === 0) return rounded.replace(/^-/, '')
   const prefix = options?.signed && value > 0 ? '+' : ''
-  return `${prefix}${value.toFixed(digits)}`
+  return `${prefix}${rounded}`
 }
 
 export function stripTagPrefix(tag: string): string {
   return tag.replace(/^\w-/, '')
 }
 
-const STRICT_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
-
 function parseStrictFinite(raw: string): number | undefined {
   const trimmed = raw.trim()
-  if (!STRICT_NUM_RE.test(trimmed)) return undefined
+  if (!STRICT_DECIMAL_RE.test(trimmed)) return undefined
   const num = Number(trimmed)
   return Number.isFinite(num) ? num : undefined
 }

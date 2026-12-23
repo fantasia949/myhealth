@@ -17,7 +17,7 @@ import {
 import { tags } from '../processors'
 import { getErrorMessage, isAbortError } from '../utils/error'
 import { stripTagPrefix } from '../utils/format'
-import { useAtom, useAtomValue, useStore } from 'jotai'
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import {
   dataAtom,
   aiKeyAtom,
@@ -26,6 +26,8 @@ import {
   nonInferredDataAtom,
   averageCountAtom,
   exportTsvHandlerAtom,
+  abortAIHandlerAtom,
+  askErrorActiveAtom,
 } from '../atom/dataAtom'
 import { Spinner } from '../components/ui/Spinner'
 import { FloatingStatusToast } from '../components/ui/FloatingStatusToast'
@@ -110,6 +112,21 @@ export default React.memo<NavProps>(
     const askAbortRef = React.useRef<AbortController | null>(null)
 
     const selectedKey = selected.join('\0')
+    const setAbortAIHandler = useSetAtom(abortAIHandlerAtom)
+    const setAskErrorActive = useSetAtom(askErrorActiveAtom)
+
+    const focusFallback = React.useCallback(() => {
+      if (searchInputRef.current && searchInputRef.current.offsetParent !== null) {
+        searchInputRef.current.focus()
+      } else {
+        const targetEl =
+          document.querySelector<HTMLElement>(
+            '[role="region"][aria-label="Biomarker measurements table"]',
+          ) ?? document.getElementById('main-content')
+        targetEl?.focus()
+      }
+    }, [])
+
     const abortInFlightAI = React.useCallback(() => {
       askRequestIdRef.current++
       askAbortRef.current?.abort()
@@ -117,6 +134,16 @@ export default React.memo<NavProps>(
       setIsAsking(false)
       setAskError(null)
     }, [])
+
+    React.useEffect(() => {
+      setAbortAIHandler({ fn: abortInFlightAI })
+      return () => setAbortAIHandler({ fn: null })
+    }, [abortInFlightAI, setAbortAIHandler])
+
+    React.useEffect(() => {
+      setAskErrorActive(Boolean(askError))
+      return () => setAskErrorActive(false)
+    }, [askError, setAskErrorActive])
 
     if (!exportTsvHandler.fn && isExported) {
       setIsExported(false)
@@ -256,6 +283,10 @@ export default React.memo<NavProps>(
           signal: controller.signal,
         })
         if (controller.signal.aborted || reqId !== askRequestIdRef.current) return
+        if (!text || !text.trim()) {
+          setAskError('AI returned an empty analysis response.')
+          return
+        }
         setAskedBiomarkers(requestedBiomarkers)
         setHasAIDrawerMounted(true)
         setCanvasText(text)
@@ -557,17 +588,8 @@ export default React.memo<NavProps>(
                                 const nextBtn =
                                   chipWrapper?.querySelector<HTMLButtonElement>('button')
                                 nextBtn?.focus()
-                              } else if (
-                                searchInputRef.current &&
-                                searchInputRef.current.offsetParent !== null
-                              ) {
-                                searchInputRef.current.focus()
                               } else {
-                                const targetEl =
-                                  document.querySelector<HTMLElement>(
-                                    '[role="region"][aria-label="Biomarker measurements table"]',
-                                  ) ?? document.getElementById('main-content')
-                                targetEl?.focus()
+                                focusFallback()
                               }
                             })
                           }}
@@ -583,6 +605,7 @@ export default React.memo<NavProps>(
                       <div
                         className="min-h-[24px] px-1.5 flex items-center bg-gray-900 border border-gray-800 rounded-md text-[10px] text-gray-300 shrink-0"
                         title={selected.slice(3).join(', ')}
+                        aria-label={`${selected.length - 3} more selected: ${selected.slice(3).join(', ')}`}
                       >
                         +{selected.length - 3}
                       </div>
@@ -593,15 +616,7 @@ export default React.memo<NavProps>(
                     onClick={() => {
                       setSelectionAnnouncement('Cleared all selected biomarkers')
                       onClearSelection()
-                      if (searchInputRef.current && searchInputRef.current.offsetParent !== null) {
-                        searchInputRef.current.focus()
-                      } else {
-                        const targetEl =
-                          document.querySelector<HTMLElement>(
-                            '[role="region"][aria-label="Biomarker measurements table"]',
-                          ) ?? document.getElementById('main-content')
-                        targetEl?.focus()
-                      }
+                      focusFallback()
                     }}
                     className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center p-1 text-gray-300 hover:text-red-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors shrink-0"
                     title="Clear Selection"
@@ -701,7 +716,9 @@ export default React.memo<NavProps>(
                         : 'Export visible biomarkers as TSV'
                       : 'Export unavailable in this view or when no rows are visible'
                   }
-                  aria-label="Export visible biomarkers as TSV"
+                  aria-label={
+                    isExported ? 'Exported biomarkers as TSV' : 'Export visible biomarkers as TSV'
+                  }
                 >
                   {isExported ? (
                     <CheckIcon className="h-4 w-4 text-green-400" aria-hidden="true" />
@@ -738,7 +755,10 @@ export default React.memo<NavProps>(
               )}
               <button
                 type="button"
-                onClick={() => setAskError(null)}
+                onClick={() => {
+                  setAskError(null)
+                  focusFallback()
+                }}
                 className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-red-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded"
                 aria-label="Dismiss AI error"
                 title="Dismiss"

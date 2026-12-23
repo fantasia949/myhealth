@@ -9,10 +9,10 @@ import {
 import { calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
   extractPairedFromParsed,
+  filterCorrelationEligible,
   parseBiomarkerNumericSeries,
 } from '../../../processors/correlationHelpers'
 import { CorrelationProps } from '../types'
-import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 import { escapeTsvCell } from '../../../utils/escapeTsv'
 import { formatCoeff, formatPValue } from '../../../utils/format'
 import { useCopyToClipboard } from '../../../hooks/useCopyToClipboard'
@@ -147,9 +147,10 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     const y = new Float64Array(maxLen)
     const results: [string, number, number, number][] = []
 
-    for (let i = 0; i < data.length; i++) {
-      const item = data[i]
-      if (item[0] === activeTarget || CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])) continue
+    const eligible = filterCorrelationEligible(data)
+    for (let i = 0; i < eligible.length; i++) {
+      const item = eligible[i]
+      if (item[0] === activeTarget) continue
       const parsedTarget = parseBiomarkerNumericSeries(item)
       const count = extractPairedFromParsed(parsedSource, parsedTarget, x, y)
       if (count < 4) continue

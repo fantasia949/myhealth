@@ -20,8 +20,8 @@ test('supplements popover functionality', async ({ page }) => {
   // Click the button
   await popoverButton.click()
 
-  // Check for the Popover heading with date label
-  const popoverHeading = page.getByRole('heading', { name: /^Supplements\b/ })
+  // Check for the Popover label with date
+  const popoverHeading = page.getByText(/^Supplements\s+\(/).first()
   await expect(popoverHeading).toBeVisible()
 
   // Check for list items inside the popover
