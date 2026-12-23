@@ -5,6 +5,7 @@ import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
 import {
   calculatePearson,
@@ -36,6 +37,16 @@ export default memo(
     const alpha = useAtomValue(correlationAlphaAtom)
     const alternative = useAtomValue(correlationAlternativeAtom)
     const method = useAtomValue(correlationMethodAtom)
+    const {
+      startIndex: globalStartIndex,
+      endIndex: globalEndIndex,
+      isFiltered: isGlobalFiltered,
+    } = useAtomValue(effectiveCorrelationRangeAtom)
+    const rangeKey = `${globalStartIndex}-${globalEndIndex}`
+    const rangeLabels = useMemo(
+      () => formattedLabels.slice(globalStartIndex, globalEndIndex + 1),
+      [globalStartIndex, globalEndIndex],
+    )
     const [showSuppMarkers, setShowSuppMarkers] = useState(false)
     const windowStartSelectRef = useRef<HTMLSelectElement>(null)
 
@@ -72,7 +83,14 @@ export default memo(
       for (const name of candidateBiomarkers) {
         const tEntry = dataMap.get(name)
         if (!tEntry) continue
-        const pairCount = extractPairedValues(sourceEntry, tEntry, x, y)
+        const pairCount = extractPairedValues(
+          sourceEntry,
+          tEntry,
+          x,
+          y,
+          globalStartIndex,
+          globalEndIndex,
+        )
         if (pairCount < 4) continue
         const res =
           method === 'pearson'
@@ -85,7 +103,16 @@ export default memo(
       }
 
       return bestName
-    }, [candidateBiomarkers, defaultSecondaryProp, target, method, alternative, dataMap])
+    }, [
+      candidateBiomarkers,
+      defaultSecondaryProp,
+      target,
+      method,
+      alternative,
+      dataMap,
+      globalStartIndex,
+      globalEndIndex,
+    ])
 
     const [selectionState, setSelectionState] = useState<{ target: string; secondary: string }>({
       target,
@@ -102,24 +129,31 @@ export default memo(
         ? selectedSecondary
         : defaultSecondary
 
-    // Brush state: startIndex and endIndex in formattedLabels array
+    // Brush state: relative startIndex and endIndex within rangeLabels array
     const [brushState, setBrushState] = useState<{
       target: string
       secondary: string
+      rangeKey: string
       range: [number, number] | null
-    }>({ target, secondary: '', range: null })
+    }>({ target, secondary: '', rangeKey, range: null })
     const brushedRange =
-      brushState.target === target && brushState.secondary === secondary ? brushState.range : null
+      brushState.target === target &&
+      brushState.secondary === secondary &&
+      brushState.rangeKey === rangeKey
+        ? brushState.range
+        : null
 
     const currentStartIdx = brushedRange ? brushedRange[0] : 0
-    const currentEndIdx = brushedRange ? brushedRange[1] : Math.max(0, formattedLabels.length - 1)
+    const currentEndIdx = brushedRange ? brushedRange[1] : Math.max(0, rangeLabels.length - 1)
 
-    const suppChangeDates = useMemo(
-      () => (showSuppMarkers ? allSuppChangeDates : []),
-      [allSuppChangeDates, showSuppMarkers],
-    )
+    const suppChangeDates = useMemo(() => {
+      if (!showSuppMarkers) return []
+      if (!isGlobalFiltered) return allSuppChangeDates
+      const allowed = new Set(rangeLabels)
+      return allSuppChangeDates.filter((d) => allowed.has(d.xAxis))
+    }, [allSuppChangeDates, showSuppMarkers, isGlobalFiltered, rangeLabels])
 
-    // Align trajectories over formattedLabels (z-scores for Pearson, pairwise complete-case ranks for Spearman)
+    // Align trajectories over rangeLabels (z-scores for Pearson, pairwise complete-case ranks for Spearman)
     const trajectoryData = useMemo(() => {
       if (!target || !secondary) return null
 
@@ -132,17 +166,18 @@ export default memo(
       const targetInferred = targetEntry[3]?.inferredIndices
       const secondaryInferred = secondaryEntry[3]?.inferredIndices
 
-      const len = formattedLabels.length
+      const len = rangeLabels.length
       const pairedIndices: number[] = []
       const pairedV1: number[] = []
       const pairedV2: number[] = []
 
-      for (let i = 0; i < len; i++) {
-        if (targetInferred?.[i] || secondaryInferred?.[i]) continue
-        const v1 = parseFiniteNumber(targetRaw[i])
-        const v2 = parseFiniteNumber(secondaryRaw[i])
+      for (let relIdx = 0; relIdx < len; relIdx++) {
+        const absIdx = globalStartIndex + relIdx
+        if (targetInferred?.[absIdx] || secondaryInferred?.[absIdx]) continue
+        const v1 = parseFiniteNumber(targetRaw[absIdx])
+        const v2 = parseFiniteNumber(secondaryRaw[absIdx])
         if (!Number.isNaN(v1) && !Number.isNaN(v2)) {
-          pairedIndices.push(i)
+          pairedIndices.push(relIdx)
           pairedV1.push(v1)
           pairedV2.push(v2)
         }
@@ -189,14 +224,14 @@ export default memo(
       const series1: [string, number | null][] = []
       const series2: [string, number | null][] = []
       for (let i = 0; i < len; i++) {
-        const dateLabel = formattedLabels[i]
+        const dateLabel = rangeLabels[i]
         const pair = pairByIndex.get(i)
         series1.push([dateLabel, pair ? pair[0] : null])
         series2.push([dateLabel, pair ? pair[1] : null])
       }
 
       return { series1, series2, pairedIndices, pairedV1, pairedV2 }
-    }, [target, secondary, dataMap, method])
+    }, [target, secondary, dataMap, method, rangeLabels, globalStartIndex])
 
     // Compute raw local or overall correlation stats without depending on alpha
     const rawStats = useMemo(() => {
@@ -207,8 +242,8 @@ export default memo(
 
       const startIndex = brushedRange ? Math.max(0, brushedRange[0]) : 0
       const endIndex = brushedRange
-        ? Math.min(formattedLabels.length - 1, brushedRange[1])
-        : formattedLabels.length - 1
+        ? Math.min(rangeLabels.length - 1, brushedRange[1])
+        : rangeLabels.length - 1
 
       let count = 0
       const xArr = new Float64Array(pairedIndices.length)
@@ -244,7 +279,7 @@ export default memo(
         n: count,
         isBrushed: !!brushedRange,
       }
-    }, [trajectoryData, target, secondary, method, alternative, brushedRange])
+    }, [trajectoryData, target, secondary, method, alternative, brushedRange, rangeLabels.length])
 
     const stats = useMemo(
       () =>
@@ -266,9 +301,12 @@ export default memo(
         const area = params.areas?.[0] ?? params.batch?.[0]?.areas?.[0]
         if (!area || !area.coordRange || area.coordRange.length < 2) {
           setBrushState((prev) =>
-            prev.target === target && prev.secondary === secondary && prev.range === null
+            prev.target === target &&
+            prev.secondary === secondary &&
+            prev.rangeKey === rangeKey &&
+            prev.range === null
               ? prev
-              : { target, secondary, range: null },
+              : { target, secondary, rangeKey, range: null },
           )
           return
         }
@@ -281,24 +319,28 @@ export default memo(
           !Number.isFinite(r1)
         ) {
           setBrushState((prev) =>
-            prev.target === target && prev.secondary === secondary && prev.range === null
+            prev.target === target &&
+            prev.secondary === secondary &&
+            prev.rangeKey === rangeKey &&
+            prev.range === null
               ? prev
-              : { target, secondary, range: null },
+              : { target, secondary, rangeKey, range: null },
           )
           return
         }
-        if (formattedLabels.length === 0) return
-        const maxIdx = formattedLabels.length - 1
+        if (rangeLabels.length === 0) return
+        const maxIdx = rangeLabels.length - 1
         const clampIndex = (value: number) => Math.max(0, Math.min(maxIdx, Math.round(value)))
         const startIdx = clampIndex(r0)
         const endIdx = clampIndex(r1)
         setBrushState({
           target,
           secondary,
+          rangeKey,
           range: [Math.min(startIdx, endIdx), Math.max(startIdx, endIdx)],
         })
       },
-      [target, secondary],
+      [target, secondary, rangeKey, rangeLabels.length],
     )
 
     // Only clear state when user clicks the ECharts 'clear' brush button (areas becomes empty)
@@ -307,13 +349,16 @@ export default memo(
         const brushComponent = params.batch?.[0]
         if (!brushComponent || !brushComponent.areas || brushComponent.areas.length === 0) {
           setBrushState((prev) =>
-            prev.target === target && prev.secondary === secondary && prev.range === null
+            prev.target === target &&
+            prev.secondary === secondary &&
+            prev.rangeKey === rangeKey &&
+            prev.range === null
               ? prev
-              : { target, secondary, range: null },
+              : { target, secondary, rangeKey, range: null },
           )
         }
       },
-      [target, secondary],
+      [target, secondary, rangeKey],
     )
 
     const echartsEvents = useMemo(() => {
@@ -330,11 +375,11 @@ export default memo(
       if (!trajectoryData) return null
 
       const markAreaPoints = []
-      if (brushedRange && formattedLabels.length > 0) {
-        const clampedStart = Math.max(0, Math.min(formattedLabels.length - 1, brushedRange[0]))
-        const clampedEnd = Math.max(0, Math.min(formattedLabels.length - 1, brushedRange[1]))
-        const startLabel = formattedLabels[clampedStart]
-        const endLabel = formattedLabels[clampedEnd]
+      if (brushedRange && rangeLabels.length > 0) {
+        const clampedStart = Math.max(0, Math.min(rangeLabels.length - 1, brushedRange[0]))
+        const clampedEnd = Math.max(0, Math.min(rangeLabels.length - 1, brushedRange[1]))
+        const startLabel = rangeLabels[clampedStart]
+        const endLabel = rangeLabels[clampedEnd]
         const isSig = !!stats?.isSignificant
         markAreaPoints.push([
           {
@@ -405,7 +450,7 @@ export default memo(
         },
         xAxis: {
           type: 'category',
-          data: formattedLabels,
+          data: rangeLabels,
           axisLine: { lineStyle: { color: '#4b5563' } },
           axisLabel: { color: '#9ca3af', rotate: 30, fontSize: 10, hideOverlap: true },
         },
@@ -452,30 +497,42 @@ export default memo(
           },
         ],
       }
-    }, [trajectoryData, target, secondary, brushedRange, stats, method, suppChangeDates])
+    }, [
+      trajectoryData,
+      target,
+      secondary,
+      brushedRange,
+      stats,
+      method,
+      suppChangeDates,
+      rangeLabels,
+    ])
 
-    const dispatchBrushRange = useCallback((nextStart: number, nextEnd: number) => {
-      const instance = chartRef.current?.getEchartsInstance()
-      if (!instance) return
-      if (nextStart === 0 && nextEnd === formattedLabels.length - 1) {
-        instance.dispatchAction({ type: 'brush', areas: [] })
-      } else {
-        instance.dispatchAction({
-          type: 'brush',
-          areas: [
-            {
-              brushType: 'lineX',
-              coordRange: [nextStart, nextEnd],
-              xAxisIndex: 0,
-            },
-          ],
-        })
-      }
-    }, [])
+    const dispatchBrushRange = useCallback(
+      (nextStart: number, nextEnd: number) => {
+        const instance = chartRef.current?.getEchartsInstance()
+        if (!instance) return
+        if (nextStart === 0 && nextEnd === rangeLabels.length - 1) {
+          instance.dispatchAction({ type: 'brush', areas: [] })
+        } else {
+          instance.dispatchAction({
+            type: 'brush',
+            areas: [
+              {
+                brushType: 'lineX',
+                coordRange: [nextStart, nextEnd],
+                xAxisIndex: 0,
+              },
+            ],
+          })
+        }
+      },
+      [rangeLabels.length],
+    )
 
     useEffect(() => {
       chartRef.current?.getEchartsInstance()?.dispatchAction({ type: 'brush', areas: [] })
-    }, [target, secondary])
+    }, [target, secondary, rangeKey])
 
     if (candidateBiomarkers.length === 0) {
       return (
@@ -529,7 +586,7 @@ export default memo(
                 onChange={(e) => {
                   const nextSecondary = e.target.value
                   setSelectionState({ target, secondary: nextSecondary })
-                  setBrushState({ target, secondary: nextSecondary, range: null })
+                  setBrushState({ target, secondary: nextSecondary, rangeKey, range: null })
                 }}
                 className="min-h-[24px] px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer max-w-[200px] truncate"
               >
@@ -563,7 +620,12 @@ export default memo(
               }`}
             >
               <span className="font-sans font-semibold text-gray-300">
-                {stats.isBrushed ? 'Brushed Window' : 'Full Timeline'}:
+                {stats.isBrushed
+                  ? 'Brushed Window'
+                  : isGlobalFiltered
+                    ? 'Selected Range'
+                    : 'Full Timeline'}
+                :
               </span>
               <span>
                 {method === 'pearson' ? 'r' : 'ρ'}:{' '}
@@ -597,7 +659,7 @@ export default memo(
             Drag/brush horizontally on the chart or select dates to analyze a local window.
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {trajectoryData && formattedLabels.length > 1 && (
+            {trajectoryData && rangeLabels.length > 1 && (
               <>
                 <label htmlFor="window-start-select" className="text-xs text-gray-400">
                   From:
@@ -609,17 +671,18 @@ export default memo(
                   onChange={(e) => {
                     const nextStart = Number(e.target.value)
                     const nextEnd = Math.max(nextStart, currentEndIdx)
-                    const isFull = nextStart === 0 && nextEnd === formattedLabels.length - 1
+                    const isFull = nextStart === 0 && nextEnd === rangeLabels.length - 1
                     setBrushState({
                       target,
                       secondary,
+                      rangeKey,
                       range: isFull ? null : [nextStart, nextEnd],
                     })
                     dispatchBrushRange(nextStart, nextEnd)
                   }}
                   className="min-h-[24px] px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                 >
-                  {formattedLabels.map((lbl, idx) => (
+                  {rangeLabels.map((lbl, idx) => (
                     <option key={`${lbl}-${idx}`} value={idx} disabled={idx > currentEndIdx}>
                       {lbl}
                     </option>
@@ -634,17 +697,18 @@ export default memo(
                   onChange={(e) => {
                     const nextEnd = Number(e.target.value)
                     const nextStart = Math.min(currentStartIdx, nextEnd)
-                    const isFull = nextStart === 0 && nextEnd === formattedLabels.length - 1
+                    const isFull = nextStart === 0 && nextEnd === rangeLabels.length - 1
                     setBrushState({
                       target,
                       secondary,
+                      rangeKey,
                       range: isFull ? null : [nextStart, nextEnd],
                     })
                     dispatchBrushRange(nextStart, nextEnd)
                   }}
                   className="min-h-[24px] px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                 >
-                  {formattedLabels.map((lbl, idx) => (
+                  {rangeLabels.map((lbl, idx) => (
                     <option key={`${lbl}-${idx}`} value={idx} disabled={idx < currentStartIdx}>
                       {lbl}
                     </option>
@@ -656,8 +720,8 @@ export default memo(
               <button
                 type="button"
                 onClick={() => {
-                  setBrushState({ target, secondary, range: null })
-                  dispatchBrushRange(0, formattedLabels.length - 1)
+                  setBrushState({ target, secondary, rangeKey, range: null })
+                  dispatchBrushRange(0, rangeLabels.length - 1)
                   windowStartSelectRef.current?.focus()
                 }}
                 className="min-h-[24px] text-xs text-blue-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded px-1"

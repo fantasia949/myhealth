@@ -74,10 +74,13 @@ export function extractPairedFromParsed(
   target: ParsedBiomarkerSeries,
   xOut: Float64Array,
   yOut: Float64Array,
+  startIndex = 0,
+  endIndex?: number,
 ): number {
-  const len = Math.min(source.values.length, target.values.length)
+  const maxLen = Math.min(source.values.length, target.values.length)
+  const end = endIndex === undefined ? maxLen - 1 : Math.min(maxLen - 1, endIndex)
   let count = 0
-  for (let i = 0; i < len; i++) {
+  for (let i = Math.max(0, startIndex); i <= end; i++) {
     if (source.validMask[i] && target.validMask[i]) {
       xOut[count] = source.values[i]
       yOut[count] = target.values[i]

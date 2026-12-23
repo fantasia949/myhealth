@@ -11,6 +11,7 @@ import {
   calculateSpearmanValue,
   type PAdjustMethod,
 } from '../processors/stats'
+import { labels } from '../data'
 import { createValidatedStorage } from '../utils/validatedStorage'
 
 const DEFAULT_ALPHA = 0.01
@@ -77,6 +78,30 @@ export const correlationAdjustmentAtom = atomWithStorage<AdjustmentType>(
   createValidatedStorage(sanitizeAdjustment),
 )
 
+export interface CorrelationDateRange {
+  startIndex: number
+  endIndex: number
+  isFiltered: boolean
+}
+
+// Session-only (in-memory) test date range shared across all correlation views.
+// null represents the full timeline [0, labels.length - 1].
+export const correlationDateRangeAtom = atom<[number, number] | null>(null)
+
+export const effectiveCorrelationRangeAtom = atom((get): CorrelationDateRange => {
+  const maxIndex = Math.max(0, labels.length - 1)
+  const raw = get(correlationDateRangeAtom)
+  if (!raw || labels.length === 0) {
+    return { startIndex: 0, endIndex: maxIndex, isFiltered: false }
+  }
+  const a = Math.max(0, Math.min(maxIndex, raw[0]))
+  const b = Math.max(0, Math.min(maxIndex, raw[1]))
+  const startIndex = Math.min(a, b)
+  const endIndex = Math.max(a, b)
+  const isFiltered = startIndex > 0 || endIndex < maxIndex
+  return { startIndex, endIndex, isFiltered }
+})
+
 export interface KeystoneCentralityPoint {
   name: string
   centrality: number
@@ -87,6 +112,7 @@ export interface KeystoneCentralityPoint {
 export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
   const data = get(nonInferredDataAtom)
   const method = get(correlationMethodAtom)
+  const { startIndex, endIndex, isFiltered } = get(effectiveCorrelationRangeAtom)
   if (!Array.isArray(data) || data.length === 0) return []
 
   const validData = filterCorrelationEligible(data)
@@ -100,14 +126,16 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
   for (let i = 0; i < n; i++) {
     if (validData[i][3].range) hasRangeFlags[i] = 1
     const mask = parsedSeries[i].validMask
+    const rangeEnd = Math.min(mask.length - 1, endIndex)
     let cnt = 0
-    for (let k = 0; k < mask.length; k++) cnt += mask[k]
+    for (let k = startIndex; k <= rangeEnd; k++) cnt += mask[k]
     validCounts[i] = cnt
     const len = parsedSeries[i].values.length
     if (len > maxLen) maxLen = len
   }
 
-  const rankedMap = method === 'spearman' ? get(rankedDataMapAtom) : null
+  // Only reuse full-timeline precomputed Spearman ranks when no date range filter is active.
+  const rankedMap = method === 'spearman' && !isFiltered ? get(rankedDataMapAtom) : null
   const xPair = new Float64Array(maxLen)
   const yPair = new Float64Array(maxLen)
   const sumAbsCorrArr = new Float64Array(n)
@@ -118,7 +146,7 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
     const sourceSeries = parsedSeries[i]
     const sourceHasRange = hasRangeFlags[i] === 1
     const sourceLen = sourceSeries.values.length
-    const sourceComplete = validCounts[i] === sourceLen
+    const sourceComplete = !isFiltered && validCounts[i] === sourceLen
     const sourceRanked = rankedMap ? rankedMap.get(validData[i][0]) : undefined
     for (let j = i + 1; j < n; j++) {
       if (validCounts[j] < 4) continue
@@ -128,8 +156,15 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
 
       const targetSeries = parsedSeries[j]
       const targetLen = targetSeries.values.length
-      const targetComplete = validCounts[j] === targetLen
-      const count = extractPairedFromParsed(sourceSeries, targetSeries, xPair, yPair)
+      const targetComplete = !isFiltered && validCounts[j] === targetLen
+      const count = extractPairedFromParsed(
+        sourceSeries,
+        targetSeries,
+        xPair,
+        yPair,
+        startIndex,
+        endIndex,
+      )
       if (count < 4) continue
 
       let xMin = Infinity
@@ -191,8 +226,8 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
     let oorCount = 0
 
     if (optimality && optimality.length > 0) {
-      const limit = Math.min(validMask.length, optimality.length)
-      for (let k = 0; k < limit; k++) {
+      const rangeEnd = Math.min(validMask.length - 1, optimality.length - 1, endIndex)
+      for (let k = startIndex; k <= rangeEnd; k++) {
         if (!validMask[k]) continue
         totalValidOOR++
         if (optimality[k]) {

@@ -6,6 +6,7 @@ import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
 import { applyPAdjustment, calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
@@ -31,6 +32,7 @@ const CorrelationChordDiagram = React.memo(() => {
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
   const adjustment = useAtomValue(correlationAdjustmentAtom)
+  const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
 
   // alpha only filters visible edges; keep raw correlations cached across alpha changes.
   const allPairs = useMemo(() => {
@@ -56,7 +58,7 @@ const CorrelationChordDiagram = React.memo(() => {
       const source = parsedSeries[i]
       for (let j = i + 1; j < numData; j++) {
         const target = parsedSeries[j]
-        const count = extractPairedFromParsed(source, target, x, y)
+        const count = extractPairedFromParsed(source, target, x, y, startIndex, endIndex)
         if (count < 4) continue
 
         let xMin = Infinity
@@ -89,7 +91,7 @@ const CorrelationChordDiagram = React.memo(() => {
       }
     }
     return validPairs
-  }, [visibleData, alternative, method])
+  }, [visibleData, alternative, method, startIndex, endIndex])
 
   const options = useMemo(() => {
     // The correction family is every tested pair, not just the ones that survive the filter.
@@ -265,7 +267,7 @@ const CorrelationChordDiagram = React.memo(() => {
       </div>
       <CorrelationSettings
         idPrefix="chord-corr"
-        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-4 gap-2 shrink-0"
+        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 flex flex-col gap-2 shrink-0"
       />
       {!options ? (
         <div

@@ -6,6 +6,7 @@ import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
 import { adjustPValuesBH, calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
@@ -62,11 +63,12 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
   const adjustment = useAtomValue(correlationAdjustmentAtom)
+  const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
   const isFdr = adjustment === 'fdr'
   const pLabel = isFdr ? 'Q-Value (FDR)' : 'P-Value'
 
   const copyKey = activeTarget
-    ? `${activeTarget}\0${method}\0${alpha}\0${alternative}\0${adjustment}`
+    ? `${activeTarget}\0${method}\0${alpha}\0${alternative}\0${adjustment}\0${startIndex}\0${endIndex}`
     : ''
   const {
     isCopied,
@@ -140,8 +142,9 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     if (!sourceEntry) return
 
     const parsedSource = parseBiomarkerNumericSeries(sourceEntry)
+    const sourceRangeEnd = Math.min(parsedSource.validMask.length - 1, endIndex)
     let sourceValidCount = 0
-    for (let i = 0; i < parsedSource.validMask.length; i++) {
+    for (let i = startIndex; i <= sourceRangeEnd; i++) {
       sourceValidCount += parsedSource.validMask[i]
     }
     if (sourceValidCount < 4) return []
@@ -158,7 +161,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
       const item = eligible[i]
       if (item[0] === activeTarget) continue
       const parsedTarget = parseBiomarkerNumericSeries(item)
-      const count = extractPairedFromParsed(parsedSource, parsedTarget, x, y)
+      const count = extractPairedFromParsed(parsedSource, parsedTarget, x, y, startIndex, endIndex)
       if (count < 4) continue
 
       let xMin = Infinity
@@ -188,7 +191,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
       (a, b) => a[2] - b[2] || Math.abs(b[3]) - Math.abs(a[3]) || a[0].localeCompare(b[0]),
     )
     return results
-  }, [data, dataMap, activeTarget, alternative, method])
+  }, [data, dataMap, activeTarget, alternative, method, startIndex, endIndex])
 
   // With FDR on, the p-value slot of each entry is replaced by its Benjamini-Hochberg q-value
   // (family = every biomarker tested against the target), so all downstream charts, the table

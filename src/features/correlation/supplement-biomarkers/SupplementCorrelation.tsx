@@ -6,6 +6,7 @@ import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
 import {
   applyPAdjustment,
@@ -39,9 +40,10 @@ const SupplementCorrelation = React.memo(
     const alternative = useAtomValue(correlationAlternativeAtom)
     const method = useAtomValue(correlationMethodAtom)
     const adjustment = useAtomValue(correlationAdjustmentAtom)
+    const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
 
     const copyKey = activeSupplementName
-      ? `${activeSupplementName}\0${method}\0${alpha}\0${alternative}\0${adjustment}`
+      ? `${activeSupplementName}\0${method}\0${alpha}\0${alternative}\0${adjustment}\0${startIndex}\0${endIndex}`
       : ''
     const {
       isCopied,
@@ -58,9 +60,13 @@ const SupplementCorrelation = React.memo(
       if (!activeSupplementName) return []
 
       const maxLen = noteValues.length
+      const rangeStart = Math.max(0, startIndex)
+      const rangeEnd = Math.min(maxLen - 1, endIndex)
+      if (rangeEnd < rangeStart) return []
+
       const suppVector = new Int8Array(maxLen)
 
-      for (let i = 0; i < maxLen; i++) {
+      for (let i = rangeStart; i <= rangeEnd; i++) {
         const note = noteValues[i]
         if (note?.supps?.includes(activeSupplementName)) {
           suppVector[i] = 1
@@ -68,8 +74,8 @@ const SupplementCorrelation = React.memo(
       }
 
       let hasSuppVariation = false
-      const firstVal = suppVector[0]
-      for (let i = 1; i < maxLen; i++) {
+      const firstVal = suppVector[rangeStart]
+      for (let i = rangeStart + 1; i <= rangeEnd; i++) {
         if (suppVector[i] !== firstVal) {
           hasSuppVariation = true
           break
@@ -79,9 +85,10 @@ const SupplementCorrelation = React.memo(
 
       const results: CorrelationResult[] = []
       const options = { alpha: 0.05, alternative }
-      const sharedValidIndices = new Int32Array(maxLen)
-      const sharedFilteredBiomarkerValues = new Float64Array(maxLen)
-      const sharedFilteredSuppVector = new Float64Array(maxLen)
+      const rangeLen = rangeEnd - rangeStart + 1
+      const sharedValidIndices = new Int32Array(rangeLen)
+      const sharedFilteredBiomarkerValues = new Float64Array(rangeLen)
+      const sharedFilteredSuppVector = new Float64Array(rangeLen)
 
       for (const [biomarkerId, biomarkerEntry] of dataMap.entries()) {
         if (biomarkerEntry[3]?.inferred || CORRELATION_EXCLUDED_BIOMARKERS.includes(biomarkerId)) {
@@ -99,10 +106,10 @@ const SupplementCorrelation = React.memo(
           )
         }
 
-        const overlapLen = Math.min(rawValues.length, maxLen)
+        const overlapEnd = Math.min(rawValues.length - 1, rangeEnd)
         let count = 0
 
-        for (let i = 0; i < overlapLen; i++) {
+        for (let i = rangeStart; i <= overlapEnd; i++) {
           if (inferredIndices?.[i]) continue
           const numVal = parseFiniteNumber(rawValues[i])
           if (!Number.isNaN(numVal)) {
@@ -165,7 +172,7 @@ const SupplementCorrelation = React.memo(
         (a, b) =>
           a.pValue - b.pValue || Math.abs(b.rho) - Math.abs(a.rho) || a.name.localeCompare(b.name),
       )
-    }, [activeSupplementName, noteValues, dataMap, alternative, method])
+    }, [activeSupplementName, noteValues, dataMap, alternative, method, startIndex, endIndex])
 
     const correlations = useMemo(() => {
       // The correction family is all biomarkers tested here, not just those passing alpha.

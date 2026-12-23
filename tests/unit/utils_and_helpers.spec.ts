@@ -148,6 +148,22 @@ test.describe('correlationHelpers', () => {
     const nRange = extractPairedValues(a, b, x1, y1, 1, 4)
     expect(nRange).toBe(1)
     expect(Array.from(x1.subarray(0, nRange))).toEqual([40])
+
+    const nParsedRange = extractPairedFromParsed(parsedA, parsedB, x2, y2, 1, 4)
+    expect(nParsedRange).toBe(1)
+    expect(Array.from(x2.subarray(0, nParsedRange))).toEqual([40])
+    expect(Array.from(y2.subarray(0, nParsedRange))).toEqual([4])
+
+    const nParsedEarly = extractPairedFromParsed(parsedA, parsedB, x2, y2, 0, 2)
+    expect(nParsedEarly).toBe(1)
+    expect(Array.from(x2.subarray(0, nParsedEarly))).toEqual([10])
+
+    const nParsedInverted = extractPairedFromParsed(parsedA, parsedB, x2, y2, 3, 1)
+    expect(nParsedInverted).toBe(0)
+
+    const nParsedClamped = extractPairedFromParsed(parsedA, parsedB, x2, y2, -5, 99)
+    expect(nParsedClamped).toBe(2)
+    expect(Array.from(x2.subarray(0, nParsedClamped))).toEqual([10, 40])
   })
 })
 

@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react'
 import { useAtomValue } from 'jotai'
 import { dataMapAtom } from '../../../atom/dataAtom'
-import { correlationMethodAtom } from '../../../atom/correlationAtom'
+import { correlationMethodAtom, effectiveCorrelationRangeAtom } from '../../../atom/correlationAtom'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../../config/echarts'
 import { formattedLabels } from '../../../data'
@@ -21,6 +21,7 @@ interface BumpChartProps {
 export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
   const method = useAtomValue(correlationMethodAtom)
+  const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
 
   const options = useMemo(() => {
     // Only proceed if we have a target biomarker and correlated supplements
@@ -35,11 +36,18 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     if (!rawValues) return {}
     const inferredIndices = biomarkerEntry?.[3]?.inferredIndices
 
-    const maxLen = Math.min(formattedLabels.length, rawValues.length, noteValues.length)
-    const validIndices = new Int32Array(maxLen)
-    const validRawValues = new Float64Array(maxLen)
+    const rangeStart = Math.max(0, startIndex)
+    const rangeEnd = Math.min(
+      formattedLabels.length - 1,
+      rawValues.length - 1,
+      noteValues.length - 1,
+      endIndex,
+    )
+    const rangeLen = Math.max(0, rangeEnd - rangeStart + 1)
+    const validIndices = new Int32Array(rangeLen)
+    const validRawValues = new Float64Array(rangeLen)
     let validCount = 0
-    for (let i = 0; i < maxLen; i++) {
+    for (let i = rangeStart; i <= rangeEnd; i++) {
       if (inferredIndices?.[i]) continue
       const num = parseFiniteNumber(rawValues[i])
       if (!Number.isNaN(num)) {
@@ -324,7 +332,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       },
       series: series,
     }
-  }, [targetBiomarker, correlations, dataMap, noteValues, method])
+  }, [targetBiomarker, correlations, dataMap, noteValues, method, startIndex, endIndex])
 
   if (Object.keys(options).length === 0) {
     return (

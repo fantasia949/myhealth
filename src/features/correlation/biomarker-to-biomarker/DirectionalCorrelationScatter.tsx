@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { useAtomValue } from 'jotai'
 import { dataMapAtom } from '../../../atom/dataAtom'
+import { effectiveCorrelationRangeAtom } from '../../../atom/correlationAtom'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import { extractPairedValues } from '../../../processors/correlationHelpers'
@@ -17,6 +18,7 @@ interface DirectionalCorrelationScatterProps {
 export default React.memo(
   ({ target, correlations, alternative }: DirectionalCorrelationScatterProps) => {
     const dataMap = useAtomValue(dataMapAtom)
+    const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
 
     const sortedCorrelations = useMemo(
       () =>
@@ -69,7 +71,7 @@ export default React.memo(
       const maxLen = Math.min(targetData[1].length, selectedData[1].length)
       const xBuf = new Float64Array(maxLen)
       const yBuf = new Float64Array(maxLen)
-      const count = extractPairedValues(targetData, selectedData, xBuf, yBuf)
+      const count = extractPairedValues(targetData, selectedData, xBuf, yBuf, startIndex, endIndex)
       if (count === 0) return {}
       const scatterData: [number, number][] = []
       for (let i = 0; i < count; i++) {
@@ -168,7 +170,7 @@ export default React.memo(
           },
         ],
       }
-    }, [actualSelectedBiomarker, target, dataMap, sortedCorrelations])
+    }, [actualSelectedBiomarker, target, dataMap, sortedCorrelations, startIndex, endIndex])
 
     if (!correlations || correlations.length === 0) {
       return (

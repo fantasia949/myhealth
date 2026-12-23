@@ -6,6 +6,7 @@ import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
 import { applyPAdjustment, calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
@@ -26,6 +27,7 @@ const CorrelationHeatmap = React.memo(() => {
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
   const adjustment = useAtomValue(correlationAdjustmentAtom)
+  const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
 
   const [colorMode, setColorMode] = useState<'rho' | 'pvalue'>('rho')
 
@@ -61,7 +63,7 @@ const CorrelationHeatmap = React.memo(() => {
       const source = parsedSeries[i]
       for (let j = i + 1; j < numData; j++) {
         const target = parsedSeries[j]
-        const count = extractPairedFromParsed(source, target, x, y)
+        const count = extractPairedFromParsed(source, target, x, y, startIndex, endIndex)
         if (count < 4) continue
 
         let xMin = Infinity
@@ -114,7 +116,7 @@ const CorrelationHeatmap = React.memo(() => {
     }
 
     return { names, mappedPairs }
-  }, [eligibleVisibleData, alternative, method])
+  }, [eligibleVisibleData, alternative, method, startIndex, endIndex])
 
   const { options, hasData } = useMemo(() => {
     if (!matrixData) return { options: {}, hasData: false }
@@ -254,19 +256,6 @@ const CorrelationHeatmap = React.memo(() => {
     }
   }, [matrixData, alpha, alternative, method, colorMode, adjustment])
 
-  if (!hasData) {
-    return (
-      <div
-        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/80 backdrop-blur-sm mt-4 flex items-center justify-center text-gray-300 text-sm italic"
-        role="status"
-        aria-live="polite"
-      >
-        At least two non-inferred biomarkers with 4 or more measurements are needed to build the
-        correlation matrix.
-      </div>
-    )
-  }
-
   return (
     <div className="w-full h-[520px] sm:h-[680px] lg:h-[800px] border border-gray-700 rounded bg-dark-bg/75 backdrop-blur-sm mt-4 overflow-hidden relative flex flex-col">
       <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 bg-[#222222] border-b border-gray-700">
@@ -296,20 +285,31 @@ const CorrelationHeatmap = React.memo(() => {
       </div>
       <CorrelationSettings
         idPrefix="matrix-corr"
-        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-4 gap-2 shrink-0"
+        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 flex flex-col gap-2 shrink-0"
       />
-      <div
-        className="flex-1 min-h-0"
-        role="region"
-        aria-label="Biomarker correlation significance heatmap matrix"
-      >
-        <EChart
-          option={options}
-          style={{ height: '100%', width: '100%' }}
-          notMerge={true}
-          theme="dark"
-        />
-      </div>
+      {!hasData ? (
+        <div
+          className="flex-1 flex items-center justify-center text-gray-300 text-sm italic p-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          At least two non-inferred biomarkers with 4 or more measurements in the selected date
+          range are needed to build the correlation matrix.
+        </div>
+      ) : (
+        <div
+          className="flex-1 min-h-0"
+          role="region"
+          aria-label="Biomarker correlation significance heatmap matrix"
+        >
+          <EChart
+            option={options}
+            style={{ height: '100%', width: '100%' }}
+            notMerge={true}
+            theme="dark"
+          />
+        </div>
+      )}
     </div>
   )
 })

@@ -6,6 +6,7 @@ import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
 import {
   applyPAdjustment,
@@ -36,9 +37,10 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
   const adjustment = useAtomValue(correlationAdjustmentAtom)
+  const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
 
   const copyKey = activeBiomarkerId
-    ? `${activeBiomarkerId}\0${method}\0${alpha}\0${alternative}\0${adjustment}`
+    ? `${activeBiomarkerId}\0${method}\0${alpha}\0${alternative}\0${adjustment}\0${startIndex}\0${endIndex}`
     : ''
   const {
     isCopied,
@@ -70,14 +72,16 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
 
     const results: CorrelationResult[] = []
     const maxLen = rawValues.length
-    const validIndicesArray = new Int32Array(maxLen)
-    const filteredBiomarkerValuesArray = new Float64Array(maxLen)
+    const rangeStart = Math.max(0, startIndex)
+    const rangeEnd = Math.min(maxLen - 1, noteValues.length - 1, endIndex)
+    const validIndicesArray = new Int32Array(Math.max(0, rangeEnd - rangeStart + 1))
+    const filteredBiomarkerValuesArray = new Float64Array(Math.max(0, rangeEnd - rangeStart + 1))
     let count = 0
 
-    for (let index = 0; index < maxLen; index++) {
+    for (let index = rangeStart; index <= rangeEnd; index++) {
       if (inferredIndices?.[index]) continue
       const numVal = parseFiniteNumber(rawValues[index])
-      if (!Number.isNaN(numVal) && index < noteValues.length) {
+      if (!Number.isNaN(numVal)) {
         validIndicesArray[count] = index
         filteredBiomarkerValuesArray[count] = numVal
         count++
@@ -158,7 +162,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
       (a, b) =>
         a.pValue - b.pValue || Math.abs(b.rho) - Math.abs(a.rho) || a.name.localeCompare(b.name),
     )
-  }, [activeBiomarkerId, noteValues, dataMap, alternative, method])
+  }, [activeBiomarkerId, noteValues, dataMap, alternative, method, startIndex, endIndex])
 
   const correlations = useMemo(() => {
     // The correction family is all supplements tested here, not just those passing alpha.
