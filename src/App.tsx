@@ -559,8 +559,8 @@ export default function App() {
               value={aiModel}
               onChange={onAiModelChange}
             >
-              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
-              <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
+              <option value="gemini-helium">Gemini Helium</option>
+              <option value="gemini-4-neon">Gemini 4 Neon</option>
             </select>
           </div>
           <div className="flex flex-col gap-1">
