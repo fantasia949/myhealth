@@ -2,11 +2,12 @@ import React, { useMemo, useState } from 'react'
 import { useAtomValue } from 'jotai'
 import { visibleDataAtom } from '../../../atom/dataAtom'
 import {
+  correlationAdjustmentAtom,
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman } from '../../../processors/stats'
+import { applyPAdjustment, calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
   extractPairedFromParsed,
   filterCorrelationEligible,
@@ -24,6 +25,7 @@ const CorrelationHeatmap = React.memo(() => {
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
+  const adjustment = useAtomValue(correlationAdjustmentAtom)
 
   const [colorMode, setColorMode] = useState<'rho' | 'pvalue'>('rho')
 
@@ -119,6 +121,16 @@ const CorrelationHeatmap = React.memo(() => {
 
     const { names, mappedPairs } = matrixData
     const isRho = colorMode === 'rho'
+    const pLabel = adjustment === 'fdr' ? 'q' : 'p'
+
+    // mappedPairs holds each unique pair twice (symmetric cells), so the correction family is
+    // the unique pairs only; both mirrored cells share the same adjusted value.
+    const uniquePairCount = mappedPairs.length >> 1
+    const uniqueP = new Float64Array(uniquePairCount)
+    for (let k = 0; k < uniquePairCount; k++) {
+      uniqueP[k] = mappedPairs[2 * k][2]
+    }
+    const effectiveP = applyPAdjustment(uniqueP, adjustment)
 
     const selfPVal = alternative === 'less' ? 1 : 0
     const selfSig = selfPVal <= alpha
@@ -128,7 +140,8 @@ const CorrelationHeatmap = React.memo(() => {
       dataPoints.push([i, i, selfDisplay, selfPVal, 1])
     }
     for (let p = 0; p < mappedPairs.length; p++) {
-      const [xi, yi, pValue, pcorr] = mappedPairs[p]
+      const [xi, yi, , pcorr] = mappedPairs[p]
+      const pValue = effectiveP[p >> 1]
       const displayVal = isRho ? (pValue <= alpha ? pcorr : 0) : pValue
       dataPoints.push([xi, yi, displayVal, pValue, pcorr])
     }
@@ -147,6 +160,7 @@ const CorrelationHeatmap = React.memo(() => {
             if (!Array.isArray(val) || val.length < 5) return ''
             const rho = formatCoeff(Number(val[4]), 3)
             const pvalFormatted = formatPValue(Number(val[3]))
+            const pNameLabel = adjustment === 'fdr' ? 'Q-Value (FDR)' : 'P-Value'
             const pNum = Number(val[3])
 
             const sigIndicator =
@@ -155,7 +169,7 @@ const CorrelationHeatmap = React.memo(() => {
                 : '<strong style="color:#ef4444">Not Significant</strong>'
 
             const metricLabel = method === 'pearson' ? 'r' : 'Rho'
-            return `${escapeHtml(names[val[0]] ?? '')} ↔ ${escapeHtml(names[val[1]] ?? '')}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pvalFormatted}</strong><br/>${sigIndicator}`
+            return `${escapeHtml(names[val[0]] ?? '')} ↔ ${escapeHtml(names[val[1]] ?? '')}<br/>${metricLabel}: <strong>${rho}</strong><br/>${pNameLabel}: <strong>${pvalFormatted}</strong><br/>${sigIndicator}`
           },
         },
         animation: false,
@@ -211,8 +225,8 @@ const CorrelationHeatmap = React.memo(() => {
               top: 'center',
               textStyle: { color: '#ccc', fontSize: 10 },
               pieces: [
-                { min: 0, max: alpha, color: '#10b981', label: `p ≤ ${alpha}` },
-                { gt: alpha, max: 1, color: '#222222', label: `p > ${alpha}` },
+                { min: 0, max: alpha, color: '#10b981', label: `${pLabel} ≤ ${alpha}` },
+                { gt: alpha, max: 1, color: '#222222', label: `${pLabel} > ${alpha}` },
               ],
             },
         series: [
@@ -238,7 +252,7 @@ const CorrelationHeatmap = React.memo(() => {
         ],
       },
     }
-  }, [matrixData, alpha, alternative, method, colorMode])
+  }, [matrixData, alpha, alternative, method, colorMode, adjustment])
 
   if (!hasData) {
     return (
@@ -282,7 +296,7 @@ const CorrelationHeatmap = React.memo(() => {
       </div>
       <CorrelationSettings
         idPrefix="matrix-corr"
-        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0"
+        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-4 gap-2 shrink-0"
       />
       <div
         className="flex-1 min-h-0"

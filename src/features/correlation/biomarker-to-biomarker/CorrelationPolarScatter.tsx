@@ -12,9 +12,12 @@ interface CorrelationPolarScatterProps {
   target: string
   correlations: [string, number, number][] // [name, pValue, coeff]
   alpha: number
+  /** When true, the p-value slot holds FDR-adjusted q-values and is labelled accordingly. */
+  adjusted?: boolean
 }
 
-export default React.memo(({ target, correlations, alpha }: CorrelationPolarScatterProps) => {
+export default React.memo((props: CorrelationPolarScatterProps) => {
+  const { target, correlations, alpha, adjusted = false } = props
   const chartOption = useMemo<EChartsOption>(() => {
     if (!correlations || correlations.length === 0) return {}
     const safeAlpha = Number.isFinite(alpha) && alpha > 0 ? alpha : 0.05
@@ -67,7 +70,7 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
           return `
             <div style="font-weight:bold;margin-bottom:4px;">${name} (Target: ${escapeHtml(target)})</div>
             <div>Coefficient: <span style="color:${coeff >= 0 ? '#60a5fa' : '#f87171'}">${formatCoeff(coeff, 4, { signed: true })}</span></div>
-            <div>P-Value: ${formatPValue(pVal, 4)}</div>
+            <div>${adjusted ? 'Q-Value (FDR)' : 'P-Value'}: ${formatPValue(pVal, 4)}</div>
             <div style="margin-top:4px;font-size:11px;color:#999;">
               Radius: ${Number.isFinite(radius) ? radius.toFixed(2) : 'N/A'} | Angle: ${Number.isFinite(angle) ? angle.toFixed(1) : 'N/A'}°
             </div>
@@ -128,7 +131,7 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
         },
       ],
     }
-  }, [target, correlations, alpha])
+  }, [target, correlations, alpha, adjusted])
 
   if (!correlations || correlations.length === 0) {
     return (

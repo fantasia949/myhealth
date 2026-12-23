@@ -1,9 +1,11 @@
 import { useAtom } from 'jotai'
 import {
   ALLOWED_ALPHA_VALUES,
+  correlationAdjustmentAtom,
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
+  type AdjustmentType,
   type AlternativeType,
   type MethodType,
 } from '../../atom/correlationAtom'
@@ -17,13 +19,14 @@ interface CorrelationSettingsProps {
 
 export default function CorrelationSettings({
   idPrefix,
-  className = 'mb-4 p-3 border border-gray-700 rounded bg-dark-bg/50 grid grid-cols-1 sm:grid-cols-3 gap-2',
+  className = 'mb-4 p-3 border border-gray-700 rounded bg-dark-bg/50 grid grid-cols-1 sm:grid-cols-4 gap-2',
   compact = true,
   onAlternativeChange,
 }: CorrelationSettingsProps) {
   const [method, setMethod] = useAtom(correlationMethodAtom)
   const [alpha, setAlpha] = useAtom(correlationAlphaAtom)
   const [alternative, setAlternative] = useAtom(correlationAlternativeAtom)
+  const [adjustment, setAdjustment] = useAtom(correlationAdjustmentAtom)
 
   const labelClass = compact ? 'text-[11px] text-gray-400' : 'text-xs text-gray-400'
   const selectClass =
@@ -79,6 +82,20 @@ export default function CorrelationSettings({
           <option value="two-sided">Two-sided</option>
           <option value="less">Less</option>
           <option value="greater">Greater</option>
+        </select>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${idPrefix}-adjust`} className={labelClass}>
+          Correction
+        </label>
+        <select
+          id={`${idPrefix}-adjust`}
+          value={adjustment}
+          onChange={(e) => setAdjustment(e.target.value as AdjustmentType)}
+          className={selectClass}
+        >
+          <option value="fdr">FDR (BH)</option>
+          <option value="none">None</option>
         </select>
       </div>
     </div>

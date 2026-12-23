@@ -488,3 +488,48 @@ export function calculatePearson(
 ) {
   return pcorrtest_manual(x, y, options)
 }
+
+export type PAdjustMethod = 'none' | 'fdr'
+
+/**
+ * Benjamini-Hochberg false discovery rate adjustment (q-values).
+ *
+ * Returns a new array aligned with the input order. Non-finite entries (NaN/Infinity) are not
+ * counted as tests and come back as NaN. Output is monotone in the sorted p-value order and
+ * capped at 1, matching R's `p.adjust(p, "BH")`.
+ *
+ * Performance: used once per correlation family (up to ~N² pairs), so it sorts a typed index
+ * array once and does a single backward pass instead of allocating per-element objects.
+ */
+export function adjustPValuesBH(pValues: ArrayLike<number>): Float64Array {
+  const n = pValues.length
+  const out = new Float64Array(n)
+  out.fill(NaN)
+
+  let m = 0
+  const idx = new Int32Array(n)
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(pValues[i])) idx[m++] = i
+  }
+  if (m === 0) return out
+
+  const valid = idx.subarray(0, m)
+  valid.sort((a, b) => pValues[a] - pValues[b])
+
+  let running = 1
+  for (let r = m - 1; r >= 0; r--) {
+    const i = valid[r]
+    const adjusted = (pValues[i] * m) / (r + 1)
+    if (adjusted < running) running = adjusted
+    out[i] = running
+  }
+  return out
+}
+
+/** Applies the selected multiple-testing correction; 'none' returns raw p-values unchanged. */
+export function applyPAdjustment(
+  pValues: ArrayLike<number>,
+  method: PAdjustMethod,
+): ArrayLike<number> {
+  return method === 'fdr' ? adjustPValuesBH(pValues) : pValues
+}

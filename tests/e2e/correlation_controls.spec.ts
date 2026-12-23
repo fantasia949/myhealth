@@ -33,6 +33,12 @@ test('Correlation controls appear and are functional', async ({ page }) => {
   const hypothesisSelect = page.locator('select#corr-alt')
   await expect(hypothesisSelect).toBeVisible()
 
+  // Multiple-testing correction defaults to FDR (BH) and can be switched off
+  const adjustSelect = page.locator('select#corr-adjust')
+  await expect(adjustSelect).toBeVisible()
+  await expect(adjustSelect).toHaveValue('fdr')
+  await adjustSelect.selectOption('none')
+
   // Change alpha using selectOption
   await alphaSelect.selectOption('0.05')
 
@@ -52,4 +58,5 @@ test('Correlation controls appear and are functional', async ({ page }) => {
   // Check values
   await expect(alphaSelect).toHaveValue('0.05', { timeout: 15000 })
   await expect(hypothesisSelect).toHaveValue('greater')
+  await expect(adjustSelect).toHaveValue('none')
 })

@@ -9,11 +9,13 @@ import EChart from '../../../components/charts/EChart'
 interface CorrelationVolcanoPlotProps {
   correlations: Array<[string, number, number, number]> // name, statistic, pValue, coeff
   alpha: number
+  /** When true, the p-value slot holds FDR-adjusted q-values and is labelled accordingly. */
+  adjusted?: boolean
 }
 
 const CHART_STYLE = { height: 400, width: '100%' }
 
-export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
+export default memo(({ correlations, alpha, adjusted = false }: CorrelationVolcanoPlotProps) => {
   const safeAlpha = Number.isFinite(alpha) && alpha > 0 ? alpha : 0.05
 
   const options = useMemo<EChartsOption>(() => {
@@ -82,7 +84,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
               ? `${formatPValue(pNum, 4)} (capped)`
               : formatPValue(pNum, 4)
             : 'N/A'
-          return `${escapeHtml(String(p[3] ?? ''))}<br/>Correlation: <strong>${coeffText}</strong><br/>P-Value: <strong>${pText}</strong>`
+          return `${escapeHtml(String(p[3] ?? ''))}<br/>Correlation: <strong>${coeffText}</strong><br/>${adjusted ? 'Q-Value (FDR)' : 'P-Value'}: <strong>${pText}</strong>`
         },
       },
       xAxis: {
@@ -97,7 +99,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
         },
       },
       yAxis: {
-        name: '-log10(p-value) (Significance)',
+        name: adjusted ? '-log10(q-value) (Significance)' : '-log10(p-value) (Significance)',
         nameLocation: 'middle',
         nameGap: 40,
         type: 'value',
@@ -127,7 +129,7 @@ export default memo(({ correlations, alpha }: CorrelationVolcanoPlotProps) => {
         },
       ],
     }
-  }, [correlations, safeAlpha])
+  }, [correlations, safeAlpha, adjusted])
 
   if (correlations.length === 0) return null
 

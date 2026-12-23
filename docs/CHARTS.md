@@ -83,7 +83,7 @@ This document provides an overview of all implemented charts in the application.
 **Technical info:**
 
 - **Chart Type:** `graph` (circular layout)
-- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`.
+- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`, `correlationAdjustmentAtom` (FDR/BH correction applied before the alpha filter).
 
 ---
 
@@ -179,7 +179,7 @@ This document provides an overview of all implemented charts in the application.
 **Technical info:**
 
 - **Chart Type:** `heatmap`
-- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`.
+- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`, `correlationAdjustmentAtom` (FDR/BH correction applied before the alpha filter).
 
 ---
 

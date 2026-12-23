@@ -164,7 +164,7 @@ Global state is managed with **Jotai** atoms in `src/atom/`:
 - `nonInferredDataAtom` — subset of `dataAtom` excluding inferred biomarkers
 - `keystoneCentralityAtom` — precomputed biomarker centrality and out-of-range frequency for prioritization scatter
 - `averageCountAtom` — selected moving-average window count
-- `correlationAlphaAtom` / `correlationAlternativeAtom` / `correlationMethodAtom` — persisted correlation settings (`localStorage`)
+- `correlationAlphaAtom` / `correlationAlternativeAtom` / `correlationMethodAtom` / `correlationAdjustmentAtom` — persisted correlation settings (`localStorage`); the adjustment (`'fdr'` default, or `'none'`) applies Benjamini–Hochberg correction (`adjustPValuesBH` in `stats.ts`) across each correlation family before the alpha filter
 - `aiKeyAtom` / `aiModelAtom` — Gemini API key and model name (stored in `localStorage`)
 - `gistTokenAtom` — GitHub personal access token (stored in `localStorage`)
 

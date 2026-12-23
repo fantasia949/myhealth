@@ -17,5 +17,7 @@ export interface CorrelationResult {
   name: string
   rho: number
   pValue: number
+  /** Benjamini-Hochberg adjusted p-value; only set when FDR correction is active. */
+  qValue?: number
   count: number
 }

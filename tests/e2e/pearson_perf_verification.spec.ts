@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test'
 
 test('Verify Pearson correlation functionality and performance', async ({ page }) => {
+  // Use raw p-values: this test needs populated rows, which FDR correction may remove.
+  await page.addInitScript(() => {
+    localStorage.setItem('correlationAdjustment', '"none"')
+  })
+
   // 1. Go to the app
   await page.goto('/')
 

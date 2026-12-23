@@ -2,11 +2,12 @@ import React, { useMemo } from 'react'
 import { useAtomValue } from 'jotai'
 import { visibleDataAtom } from '../../../atom/dataAtom'
 import {
+  correlationAdjustmentAtom,
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman } from '../../../processors/stats'
+import { applyPAdjustment, calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
   extractPairedFromParsed,
   filterCorrelationEligible,
@@ -29,6 +30,7 @@ const CorrelationChordDiagram = React.memo(() => {
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
+  const adjustment = useAtomValue(correlationAdjustmentAtom)
 
   // alpha only filters visible edges; keep raw correlations cached across alpha changes.
   const allPairs = useMemo(() => {
@@ -90,7 +92,14 @@ const CorrelationChordDiagram = React.memo(() => {
   }, [visibleData, alternative, method])
 
   const options = useMemo(() => {
-    const validPairs = allPairs.filter((pair) => pair.pValue <= alpha)
+    // The correction family is every tested pair, not just the ones that survive the filter.
+    const rawP = new Float64Array(allPairs.length)
+    for (let i = 0; i < allPairs.length; i++) rawP[i] = allPairs[i].pValue
+    const effectiveP = applyPAdjustment(rawP, adjustment)
+    const validPairs: typeof allPairs = []
+    for (let i = 0; i < allPairs.length; i++) {
+      if (effectiveP[i] <= alpha) validPairs.push({ ...allPairs[i], pValue: effectiveP[i] })
+    }
     if (validPairs.length === 0) return null
 
     const nodes: Array<{
@@ -205,7 +214,8 @@ const CorrelationChordDiagram = React.memo(() => {
             const rho = formatCoeff(Number(p.data.value), 3, { signed: true })
             const pVal = formatPValue(Number(p.data.pValue))
             const metricLabel = method === 'pearson' ? 'r' : 'Rho'
-            return `${escapeHtml(String(p.data.source ?? ''))} ↔ ${escapeHtml(String(p.data.target ?? ''))}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pVal}</strong>`
+            const pNameLabel = adjustment === 'fdr' ? 'Q-Value (FDR)' : 'P-Value'
+            return `${escapeHtml(String(p.data.source ?? ''))} ↔ ${escapeHtml(String(p.data.target ?? ''))}<br/>${metricLabel}: <strong>${rho}</strong><br/>${pNameLabel}: <strong>${pVal}</strong>`
           }
           return escapeHtml(String(p.name ?? ''))
         },
@@ -234,7 +244,7 @@ const CorrelationChordDiagram = React.memo(() => {
         } as GraphSeriesOption,
       ],
     }
-  }, [visibleData, allPairs, alpha, method])
+  }, [visibleData, allPairs, alpha, method, adjustment])
 
   if (!visibleData || visibleData.length < 2) {
     return (
@@ -255,7 +265,7 @@ const CorrelationChordDiagram = React.memo(() => {
       </div>
       <CorrelationSettings
         idPrefix="chord-corr"
-        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0"
+        className="px-4 py-2 border-b border-gray-700/80 bg-[#1a1a1a]/90 grid grid-cols-1 sm:grid-cols-4 gap-2 shrink-0"
       />
       {!options ? (
         <div
@@ -263,7 +273,8 @@ const CorrelationChordDiagram = React.memo(() => {
           role="status"
           aria-live="polite"
         >
-          No significant correlations found (p ≤ {alpha}) to display in chord diagram.
+          No significant correlations found ({adjustment === 'fdr' ? 'q' : 'p'} ≤ {alpha}) to
+          display in chord diagram.
         </div>
       ) : (
         <div

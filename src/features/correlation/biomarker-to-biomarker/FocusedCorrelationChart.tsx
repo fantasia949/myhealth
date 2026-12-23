@@ -8,9 +8,11 @@ import EChart from '../../../components/charts/EChart'
 interface FocusedCorrelationChartProps {
   correlations: Array<[string, number, number, number]> // name, statistic, pValue, coeff
   alpha: number
+  /** When true, the p-value slot holds FDR-adjusted q-values and is labelled accordingly. */
+  adjusted?: boolean
 }
 
-export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
+export default memo(({ correlations, alpha, adjusted = false }: FocusedCorrelationChartProps) => {
   const options = useMemo(() => {
     const displayCorrelations = selectTopK(correlations, 20, (c) => Math.abs(c[3])).sort(
       (a, b) => a[3] - b[3],
@@ -55,7 +57,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           if (!Array.isArray(params) || params.length === 0) return ''
           const p = params[0] as { name?: string; value?: number; data?: { pValue?: number } }
           const pText = formatPValue(Number(p?.data?.pValue))
-          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${formatCoeff(Number(p.value), 4, { signed: true })}</strong><br/>P-Value: <strong>${pText}</strong>`
+          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${formatCoeff(Number(p.value), 4, { signed: true })}</strong><br/>${adjusted ? 'Q-Value (FDR)' : 'P-Value'}: <strong>${pText}</strong>`
         },
       },
       grid: {
@@ -91,7 +93,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
         },
       ],
     }
-  }, [correlations, alpha])
+  }, [correlations, alpha, adjusted])
 
   if (correlations.length === 0) return null
 

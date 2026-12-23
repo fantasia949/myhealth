@@ -6,7 +6,11 @@ import {
   filterCorrelationEligible,
   parseBiomarkerNumericSeries,
 } from '../processors/correlationHelpers'
-import { calculatePearsonValue, calculateSpearmanValue } from '../processors/stats'
+import {
+  calculatePearsonValue,
+  calculateSpearmanValue,
+  type PAdjustMethod,
+} from '../processors/stats'
 import { createValidatedStorage } from '../utils/validatedStorage'
 
 const DEFAULT_ALPHA = 0.01
@@ -26,6 +30,12 @@ const DEFAULT_METHOD = 'spearman' as const
 export type MethodType = 'spearman' | 'pearson'
 export const ALLOWED_METHOD_VALUES: readonly MethodType[] = ['spearman', 'pearson']
 const ALLOWED_METHODS = new Set<MethodType>(ALLOWED_METHOD_VALUES)
+
+// Multiple-testing correction applied across each correlation "family" (all pairs shown in a view).
+const DEFAULT_ADJUSTMENT = 'fdr' as const
+export type AdjustmentType = PAdjustMethod
+export const ALLOWED_ADJUSTMENT_VALUES: readonly AdjustmentType[] = ['fdr', 'none']
+const ALLOWED_ADJUSTMENTS = new Set<AdjustmentType>(ALLOWED_ADJUSTMENT_VALUES)
 
 const sanitizeAlpha = (value: unknown): number =>
   typeof value === 'number' && ALLOWED_ALPHAS.has(value) ? value : DEFAULT_ALPHA
@@ -54,6 +64,17 @@ export const correlationMethodAtom = atomWithStorage<MethodType>(
   'correlationMethod',
   DEFAULT_METHOD,
   createValidatedStorage(sanitizeMethod),
+)
+
+const sanitizeAdjustment = (value: unknown): AdjustmentType =>
+  typeof value === 'string' && ALLOWED_ADJUSTMENTS.has(value as AdjustmentType)
+    ? (value as AdjustmentType)
+    : DEFAULT_ADJUSTMENT
+
+export const correlationAdjustmentAtom = atomWithStorage<AdjustmentType>(
+  'correlationAdjustment',
+  DEFAULT_ADJUSTMENT,
+  createValidatedStorage(sanitizeAdjustment),
 )
 
 export interface KeystoneCentralityPoint {

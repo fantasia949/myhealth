@@ -2,11 +2,17 @@ import React, { useMemo } from 'react'
 import { useAtomValue } from 'jotai'
 import { noteValuesAtom, dataMapAtom } from '../../../atom/dataAtom'
 import {
+  correlationAdjustmentAtom,
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { rankData, calculatePearson, parseFiniteNumber } from '../../../processors/stats'
+import {
+  applyPAdjustment,
+  rankData,
+  calculatePearson,
+  parseFiniteNumber,
+} from '../../../processors/stats'
 import { BiomarkerCorrelationProps, CorrelationResult } from '../types'
 import { escapeTsvCell } from '../../../utils/escapeTsv'
 import { formatCoeff, formatPValue } from '../../../utils/format'
@@ -29,9 +35,10 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
+  const adjustment = useAtomValue(correlationAdjustmentAtom)
 
   const copyKey = activeBiomarkerId
-    ? `${activeBiomarkerId}\0${method}\0${alpha}\0${alternative}`
+    ? `${activeBiomarkerId}\0${method}\0${alpha}\0${alternative}\0${adjustment}`
     : ''
   const {
     isCopied,
@@ -153,10 +160,23 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
     )
   }, [activeBiomarkerId, noteValues, dataMap, alternative, method])
 
-  const correlations = useMemo(
-    () => allCorrelations.filter((item) => item.pValue <= alpha),
-    [allCorrelations, alpha],
-  )
+  const correlations = useMemo(() => {
+    // The correction family is all supplements tested here, not just those passing alpha.
+    const rawP = new Float64Array(allCorrelations.length)
+    for (let i = 0; i < allCorrelations.length; i++) rawP[i] = allCorrelations[i].pValue
+    const effectiveP = applyPAdjustment(rawP, adjustment)
+    const result: CorrelationResult[] = []
+    for (let i = 0; i < allCorrelations.length; i++) {
+      if (effectiveP[i] <= alpha) {
+        result.push(
+          adjustment === 'fdr'
+            ? { ...allCorrelations[i], qValue: effectiveP[i] }
+            : allCorrelations[i],
+        )
+      }
+    }
+    return result
+  }, [allCorrelations, alpha, adjustment])
 
   const metricLabel = method === 'pearson' ? 'r' : 'Rho'
 
@@ -176,11 +196,12 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
             ariaLabel="Copy analysis to clipboard"
             onClick={() =>
               copy(() => {
-                const header = `Supplement\tFreq\tP-Value\t${metricLabel}\n`
+                const isFdr = adjustment === 'fdr'
+                const header = `Supplement\tFreq\tP-Value\t${isFdr ? 'Q-Value (FDR)\t' : ''}${metricLabel}\n`
                 const rows = correlations
                   .map(
                     (item) =>
-                      `${escapeTsvCell(item.name)}\t${item.count}\t${formatPValue(item.pValue, 6)}\t${formatCoeff(item.rho, 4, { signed: true })}`,
+                      `${escapeTsvCell(item.name)}\t${item.count}\t${formatPValue(item.pValue, 6)}\t${isFdr ? `${formatPValue(item.qValue ?? item.pValue, 6)}\t` : ''}${formatCoeff(item.rho, 4, { signed: true })}`,
                   )
                   .join('\n')
                 return header + rows
@@ -243,6 +264,14 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                 >
                   P-Value
                 </th>
+                {adjustment === 'fdr' && (
+                  <th
+                    scope="col"
+                    className="py-3 px-2 text-right text-xs font-medium text-gray-400 uppercase tracking-wider bg-[#222222]"
+                  >
+                    Q-Value
+                  </th>
+                )}
                 <th
                   scope="col"
                   className="py-3 pl-2 text-right text-xs font-medium text-gray-400 uppercase tracking-wider bg-[#222222]"
@@ -265,6 +294,11 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                   >
                     {formatPValue(item.pValue)}
                   </td>
+                  {adjustment === 'fdr' && (
+                    <td className="py-2 px-2 text-sm text-right font-mono whitespace-nowrap text-gray-300">
+                      {formatPValue(item.qValue ?? item.pValue)}
+                    </td>
+                  )}
                   <td className="py-2 pl-2 text-sm text-right font-mono text-gray-400 whitespace-nowrap">
                     {formatCoeff(item.rho, 3, { signed: true })}
                   </td>
@@ -273,12 +307,14 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
               {correlations.length === 0 && (
                 <tr>
                   <td
-                    colSpan={4}
+                    colSpan={adjustment === 'fdr' ? 5 : 4}
                     className="py-8 text-center text-sm text-gray-400"
                     role="status"
                     aria-live="polite"
                   >
-                    <div>No correlations found (p &le; {alpha}).</div>
+                    <div>
+                      No correlations found ({adjustment === 'fdr' ? 'q' : 'p'} &le; {alpha}).
+                    </div>
                     <div className="text-xs mt-1 text-gray-400">
                       Try raising the Alpha threshold or switching the hypothesis.
                     </div>

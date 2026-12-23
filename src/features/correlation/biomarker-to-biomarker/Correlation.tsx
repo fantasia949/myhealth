@@ -2,11 +2,12 @@ import React from 'react'
 import { useAtomValue } from 'jotai'
 import { dataMapAtom, nonInferredDataAtom } from '../../../atom/dataAtom'
 import {
+  correlationAdjustmentAtom,
   correlationAlphaAtom,
   correlationAlternativeAtom,
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
-import { calculatePearson, calculateSpearman } from '../../../processors/stats'
+import { adjustPValuesBH, calculatePearson, calculateSpearman } from '../../../processors/stats'
 import {
   extractPairedFromParsed,
   filterCorrelationEligible,
@@ -60,8 +61,13 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
   const alpha = useAtomValue(correlationAlphaAtom)
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
+  const adjustment = useAtomValue(correlationAdjustmentAtom)
+  const isFdr = adjustment === 'fdr'
+  const pLabel = isFdr ? 'Q-Value (FDR)' : 'P-Value'
 
-  const copyKey = activeTarget ? `${activeTarget}\0${method}\0${alpha}\0${alternative}` : ''
+  const copyKey = activeTarget
+    ? `${activeTarget}\0${method}\0${alpha}\0${alternative}\0${adjustment}`
+    : ''
   const {
     isCopied,
     copyError,
@@ -184,16 +190,32 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     return results
   }, [data, dataMap, activeTarget, alternative, method])
 
+  // With FDR on, the p-value slot of each entry is replaced by its Benjamini-Hochberg q-value
+  // (family = every biomarker tested against the target), so all downstream charts, the table
+  // and the alpha filter work on adjusted values without further changes.
+  const adjustedEntries = React.useMemo(() => {
+    if (!entries || !isFdr) return entries
+    const rawP = new Float64Array(entries.length)
+    for (let i = 0; i < entries.length; i++) rawP[i] = entries[i][2]
+    const qValues = adjustPValuesBH(rawP)
+    return entries.map((entry, i): [string, number, number, number] => [
+      entry[0],
+      entry[1],
+      qValues[i],
+      entry[3],
+    ])
+  }, [entries, isFdr])
+
   const significantEntries = React.useMemo(() => {
-    if (!entries) return []
+    if (!adjustedEntries) return []
     const result: [string, number, number, number][] = []
-    for (let i = 0; i < entries.length; i++) {
-      if (entries[i][2] <= alpha) {
-        result.push(entries[i])
+    for (let i = 0; i < adjustedEntries.length; i++) {
+      if (adjustedEntries[i][2] <= alpha) {
+        result.push(adjustedEntries[i])
       }
     }
     return result
-  }, [entries, alpha])
+  }, [adjustedEntries, alpha])
 
   const directionalCorrelations = React.useMemo(() => {
     const mapped: [string, number, number][] = []
@@ -239,7 +261,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
             ariaLabel="Copy analysis to clipboard"
             onClick={() =>
               copy(() => {
-                const header = 'Biomarker\tP-Value\tCoeff\n'
+                const header = `Biomarker\t${pLabel}\tCoeff\n`
                 const rows = significantEntries
                   .map(
                     (entry) =>
@@ -334,6 +356,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                     target={activeTarget}
                     correlations={directionalCorrelations}
                     alpha={alpha}
+                    adjusted={isFdr}
                   />
                 </div>
               )}
@@ -341,7 +364,11 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
               {activeTab === 'chart' && (
                 <div className="mb-8">
                   {significantEntries.length > 0 ? (
-                    <FocusedCorrelationChart correlations={significantEntries} alpha={alpha} />
+                    <FocusedCorrelationChart
+                      correlations={significantEntries}
+                      alpha={alpha}
+                      adjusted={isFdr}
+                    />
                   ) : (
                     <div
                       className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400"
@@ -356,8 +383,12 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
 
               {activeTab === 'significance' && (
                 <div className="mb-8">
-                  {entries && entries.length > 0 ? (
-                    <CorrelationVolcanoPlot correlations={entries} alpha={alpha} />
+                  {adjustedEntries && adjustedEntries.length > 0 ? (
+                    <CorrelationVolcanoPlot
+                      correlations={adjustedEntries}
+                      alpha={alpha}
+                      adjusted={isFdr}
+                    />
                   ) : (
                     <div
                       className="flex h-64 items-center justify-center rounded-lg border border-gray-700 bg-dark-bg p-4 text-gray-400"
@@ -404,7 +435,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                           scope="col"
                           className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-2 w-24"
                         >
-                          P-Value
+                          {pLabel}
                         </th>
                         <th
                           scope="col"
