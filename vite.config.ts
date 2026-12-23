@@ -102,25 +102,21 @@ export default defineConfig({
               name: 'echarts',
               test: /node_modules\/(?:echarts|zrender|echarts-for-react)\//,
               priority: 20,
-              includeDependenciesRecursively: false,
             },
             {
               name: 'ogl',
               test: /node_modules\/ogl\//,
               priority: 20,
-              includeDependenciesRecursively: false,
             },
             {
               name: 'tanstack-table',
               test: /node_modules\/@tanstack\//,
               priority: 15,
-              includeDependenciesRecursively: false,
             },
             {
               name: 'headlessui',
               test: /node_modules\/@headlessui\//,
               priority: 15,
-              includeDependenciesRecursively: false,
             },
             {
               name: 'data',
