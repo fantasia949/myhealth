@@ -1,0 +1,5 @@
+minimumReleaseAgeExclude:
+  - '@tanstack/react-table@9.3.7'
+  - '@tanstack/table-core@9.3.7'
+  - '@vitejs/plugin-react@6.4.0'
+  - 'jotai@3.1.1'
