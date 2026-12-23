@@ -41,6 +41,48 @@ const PROMPT = {
 const escapeXmlDelimiter = (value: string): string =>
   value.replace(/<(\/?)(primary_target|background_context)(?=$|[\s/>])/gi, '&lt;$1$2')
 
+interface InteractionStep {
+  type?: unknown
+  content?: unknown
+}
+
+/**
+ * Extracts the analysis text and error details from an Interactions API response.
+ * Only `model_output` steps carry the answer; `thought` and tool-call steps (e.g. google_search)
+ * are skipped. Text from all `model_output` steps is joined because search grounding can
+ * interleave several of them.
+ */
+const parseInteraction = (
+  data: unknown,
+): { text?: string; errorMessage?: string; status?: string } => {
+  const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {}
+  const steps = Array.isArray(record.steps) ? (record.steps as InteractionStep[]) : []
+  const texts: string[] = []
+  for (const step of steps) {
+    if (step?.type !== 'model_output' || !Array.isArray(step.content)) continue
+    for (const block of step.content as Array<{
+      type?: unknown
+      text?: unknown
+    }>) {
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
+        texts.push(block.text)
+      }
+    }
+  }
+
+  const messageOf = (value: unknown): string | undefined => {
+    const message =
+      typeof value === 'object' && value !== null ? (value as { message?: unknown }).message : null
+    return typeof message === 'string' && message ? message : undefined
+  }
+  const errors = Array.isArray(record.errors) ? record.errors : []
+  return {
+    text: texts.length > 0 ? texts.join('\n') : undefined,
+    errorMessage: messageOf(record.error) ?? messageOf(errors[0]),
+    status: typeof record.status === 'string' ? record.status : undefined,
+  }
+}
+
 export const askBioMarkers = async (
   pairs: string[],
   key: string | null,
@@ -104,32 +146,22 @@ ${PROMPT.CONSTRAINS}`
   const timeout = createTimeoutController(signal, 60_000)
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(trimmedModel)}:generateContent`,
-      {
-        method: 'POST',
-        signal: timeout.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': trimmedKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: content,
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            thinkingConfig: { thinkingLevel: 'HIGH' },
-          },
-          tools: [{ googleSearch: {} }],
-        }),
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      signal: timeout.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmedKey,
       },
-    )
+      body: JSON.stringify({
+        model: trimmedModel,
+        input: content,
+        // Health data must stay client-side: do not persist the interaction on Google's servers.
+        store: false,
+        generation_config: { thinking_level: 'high' },
+        tools: [{ type: 'google_search' }],
+      }),
+    })
     let data: unknown
     try {
       data = await response.json()
@@ -143,50 +175,18 @@ ${PROMPT.CONSTRAINS}`
       throw new Error(`Gemini API request failed (${response.status} ${response.statusText})`)
     }
 
-    const record =
-      typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null
-    const candidates = Array.isArray(record?.candidates)
-      ? (record.candidates as Array<{
-          content?: { parts?: Array<{ text?: unknown; thought?: boolean }> }
-          finishReason?: unknown
-        }>)
-      : []
-    const parts = Array.isArray(candidates[0]?.content?.parts) ? candidates[0].content.parts : []
-    const answerParts = parts.filter(
-      (part) => typeof part?.text === 'string' && part.text.length > 0 && !part.thought,
-    )
-    const fallbackParts =
-      answerParts.length > 0
-        ? answerParts
-        : parts.filter((part) => typeof part?.text === 'string' && part.text.length > 0)
-    const text =
-      fallbackParts.length > 0
-        ? fallbackParts.map((part) => part.text as string).join('\n')
-        : undefined
-    if (response.ok && typeof text === 'string' && text.length > 0) {
+    const { text, errorMessage, status } = parseInteraction(data)
+    if (response.ok && text) {
       return text
     }
-
-    const errorObj =
-      typeof record?.error === 'object' && record.error !== null
-        ? (record.error as { message?: unknown })
-        : null
-    const promptFeedback =
-      typeof record?.promptFeedback === 'object' && record.promptFeedback !== null
-        ? (record.promptFeedback as { blockReason?: unknown })
-        : null
-    const reason =
-      (typeof promptFeedback?.blockReason === 'string' && promptFeedback.blockReason) ||
-      (typeof candidates[0]?.finishReason === 'string' && candidates[0].finishReason) ||
-      ''
-    const errorMessage =
-      (typeof errorObj?.message === 'string' && errorObj.message) ||
-      (!response.ok
-        ? `Gemini API request failed (${response.status} ${response.statusText})`
-        : reason
-          ? `No analysis returned by Gemini API (${reason})`
-          : 'No analysis returned by Gemini API')
-    throw new Error(errorMessage)
+    throw new Error(
+      errorMessage ||
+        (!response.ok
+          ? `Gemini API request failed (${response.status} ${response.statusText})`
+          : status
+            ? `No analysis returned by Gemini API (${status})`
+            : 'No analysis returned by Gemini API'),
+    )
   } catch (err) {
     if (isAbortError(err) && timeout.isTimedOut()) {
       throw new Error('Gemini API request timed out. Please try again.')

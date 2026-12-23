@@ -8,7 +8,7 @@ test('Ask AI button shows spinner when clicked', async ({ page }) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Analysis result' }] } }] }),
+      body: JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Analysis result' }] }] }),
     })
   })
 

@@ -6,17 +6,7 @@ test('Copy AI response to clipboard', async ({ context, page }) => {
   // Mock the AI API
   await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
     const json = {
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: '# AI Analysis\nThis is a mock analysis.',
-              },
-            ],
-          },
-        },
-      ],
+      steps: [{ type: 'model_output', content: [{ type: 'text', text: '# AI Analysis\nThis is a mock analysis.' }] }],
     }
     await route.fulfill({ json })
   })

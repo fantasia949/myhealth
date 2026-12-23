@@ -278,7 +278,7 @@ test('AskAI non-blocking error banner, AskAIDrawer title, MobileMenuDrawer hando
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        candidates: [{ content: { parts: [{ text: '# Insight\nStable marker trend.' }] } }],
+        steps: [{ type: 'model_output', content: [{ type: 'text', text: '# Insight\nStable marker trend.' }] }],
       }),
     })
   })
@@ -293,7 +293,7 @@ test('AskAI non-blocking error banner, AskAIDrawer title, MobileMenuDrawer hando
 
   await page.goto('/')
   await expect(page.locator('table')).toBeVisible({ timeout: 15000 })
-  await expect(page.locator('#ai-model')).toHaveValue('gemini-4-hydrogen')
+  await expect(page.locator('#ai-model')).toHaveValue('gemini-helium')
 
   // Verify invalid correlation localStorage values fell back to safe defaults
   const firstCorrBtn = page

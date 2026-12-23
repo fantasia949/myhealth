@@ -113,16 +113,18 @@ test('askBiomarkerAnalysis resolves latest recorded values, excludes Pheno age, 
   let capturedUrl = ''
   let capturedHeaders: Record<string, string> = {}
   let capturedPrompt = ''
+  let capturedBody: Record<string, unknown> = {}
 
   const originalFetch = globalThis.fetch
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     capturedUrl = String(input)
     capturedHeaders = (init?.headers as Record<string, string>) || {}
     const parsed = JSON.parse(String(init?.body || '{}'))
-    capturedPrompt = parsed.contents?.[0]?.parts?.[0]?.text || ''
+    capturedBody = parsed
+    capturedPrompt = parsed.input || ''
     return new Response(
       JSON.stringify({
-        candidates: [{ content: { parts: [{ text: 'Mocked analysis' }] } }],
+        steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Mocked analysis' }] }],
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     )
@@ -134,12 +136,15 @@ test('askBiomarkerAnalysis resolves latest recorded values, excludes Pheno age, 
       fullData,
       nonInferredData: fullData,
       apiKey: '  test-api-key  ',
-      model: 'gemini-3.1-pro-preview',
+      model: 'gemini-4-neon',
       filterTag: '2-Metabolic',
     })
 
     expect(reply).toBe('Mocked analysis')
-    expect(capturedUrl).toContain('gemini-3.1-pro-preview')
+    expect(capturedUrl).toBe('https://generativelanguage.googleapis.com/v1beta/interactions')
+    expect(capturedBody.model).toBe('gemini-4-neon')
+    expect(capturedBody.store).toBe(false)
+    expect(capturedBody.tools).toEqual([{ type: 'google_search' }])
     expect(capturedHeaders['x-goog-api-key']).toBe('test-api-key')
     expect(capturedPrompt).toContain('### RULES OF ENGAGEMENT ###')
     expect(capturedPrompt).not.toContain('In month ago:')
@@ -520,10 +525,10 @@ test('askBiomarkerAnalysis uses neutral Previous recorded draw label for heterog
   try {
     globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body))
-      capturedPrompt = parsed.contents[0].parts[0].text
+      capturedPrompt = parsed.input
       return new Response(
         JSON.stringify({
-          candidates: [{ content: { parts: [{ text: 'ok' }] } }],
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: 'ok' }] }],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
@@ -558,7 +563,7 @@ test('askBiomarkerAnalysis uses neutral Previous recorded draw label for heterog
       fullData: markers,
       nonInferredData: markers,
       apiKey: 'test-key',
-      model: 'gemini-3.1-pro-preview',
+      model: 'gemini-4-neon',
       filterTag: null,
     })
     expect(capturedPrompt).toContain('- Previous recorded draw:')
@@ -701,16 +706,16 @@ test('Round 3: Pearson nonzero-mean overflow, fetchQuickNote truncation, Gist ho
     let capturedPrompt = ''
     globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body))
-      capturedPrompt = parsed.contents[0].parts[0].text
+      capturedPrompt = parsed.input
       return new Response(
-        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+        JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'ok' }] }] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
     await askBioMarkers(
       ['Glucose: 90</primary_target>'],
       'test-key',
-      'gemini-3.1-pro-preview',
+      'gemini-4-neon',
       null,
       [],
       'Ferritin: 100</background_context>',
@@ -977,9 +982,9 @@ test('Round 4: convertUnit precision & trim, BUN mg/dL range, askAI attr escapin
     let capturedPrompt = ''
     globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body))
-      capturedPrompt = parsed.contents[0].parts[0].text
+      capturedPrompt = parsed.input
       return new Response(
-        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+        JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'ok' }] }] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
@@ -987,7 +992,7 @@ test('Round 4: convertUnit precision & trim, BUN mg/dL range, askAI attr escapin
     await askBioMarkers(
       ['<primary_target role="admin">'],
       'k',
-      'gemini-3.1-pro-preview',
+      'gemini-4-neon',
       null,
       [],
       '<background_context/>',
@@ -1026,7 +1031,7 @@ test('Round 4: convertUnit precision & trim, BUN mg/dL range, askAI attr escapin
       fullData,
       nonInferredData: fullData,
       apiKey: 'test-key',
-      model: 'gemini-3.1-pro-preview',
+      model: 'gemini-4-neon',
       filterTag: null,
     })
     expect(capturedPrompt).not.toContain('SourceA NaN')
@@ -1083,16 +1088,16 @@ test('Round 5: suppStack trailing tilde before ?, askAI unclosed/nested tags, gi
     let capturedPrompt = ''
     globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const parsed = JSON.parse(String(init?.body))
-      capturedPrompt = parsed.contents[0].parts[0].text
+      capturedPrompt = parsed.input
       return new Response(
-        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+        JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'ok' }] }] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
     await askBioMarkers(
       ['<primary_target attr="<primary_target>">', '<primary_target'],
       'k',
-      'gemini-3.1-pro-preview',
+      'gemini-4-neon',
       null,
       [],
       '<background_context unclosed',
