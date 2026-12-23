@@ -12,9 +12,9 @@ interface HistogramChartProps {
   values: (number | string | null | undefined)[]
 }
 
+const CHART_STYLE = { height: 300, width: '100%' }
+
 const echartsOptions = {
-  style: { height: 300, width: '100%' },
-  theme: 'dark',
   color: CHART_PALETTE,
   backgroundColor: 'transparent',
   tooltip: {
@@ -48,9 +48,14 @@ function getStepPrecision(step: number): number {
   return Math.min(6, Math.max(2, Math.ceil(-Math.log10(step)) + 1))
 }
 
-function formatEdge(value: number, decimals: number, useExponential: boolean): string {
+function formatEdge(
+  value: number,
+  decimals: number,
+  useExponential: boolean,
+  expDigits = 2,
+): string {
   if (!Number.isFinite(value)) return 'N/A'
-  if (useExponential && value !== 0) return value.toExponential(2)
+  if (useExponential && value !== 0) return value.toExponential(expDigits)
   return value.toFixed(decimals)
 }
 
@@ -83,6 +88,11 @@ function computeHistogramBins(rawValues: number[]): {
   const step = maxVal / targetBins - minVal / targetBins
   const useExponential = step > 0 && (step < 1e-4 || step >= 1e9)
   const decimals = getStepPrecision(step)
+  const maxAbsEdge = Math.max(Math.abs(minVal), Math.abs(maxVal))
+  const expDigits =
+    useExponential && step > 0 && maxAbsEdge > 0
+      ? Math.min(8, Math.max(2, Math.ceil(Math.log10(maxAbsEdge / step)) + 1))
+      : 2
 
   const bins: HistogramBin[] = Array.from({ length: targetBins }, (_, idx) => {
     const x0 = minVal + idx * step
@@ -91,7 +101,7 @@ function computeHistogramBins(rawValues: number[]): {
       x0,
       x1,
       count: 0,
-      label: `${formatEdge(x0, decimals, useExponential)}-${formatEdge(x1, decimals, useExponential)}`,
+      label: `${formatEdge(x0, decimals, useExponential, expDigits)}-${formatEdge(x1, decimals, useExponential, expDigits)}`,
     }
   })
 
@@ -179,7 +189,7 @@ export default memo(({ name, values }: HistogramChartProps) => {
               const d = params?.data
               const x0 = formatEdge(Number(d?.x0), decimals, useExponential)
               const x1 = formatEdge(Number(d?.x1), decimals, useExponential)
-              const count = Number.isFinite(d?.value) ? d!.value : 0
+              const count = typeof d?.value === 'number' && Number.isFinite(d.value) ? d.value : 0
               return `<strong>${escapedName} Range</strong><br/>${x0} - ${x1}${unitSuffix}<br/>Frequency: ${count}`
             },
           },
@@ -202,12 +212,7 @@ export default memo(({ name, values }: HistogramChartProps) => {
 
   return (
     <div role="img" aria-label={`${name} value distribution histogram`}>
-      <EChart
-        option={options}
-        style={echartsOptions.style}
-        notMerge={true}
-        theme={echartsOptions.theme}
-      />
+      <EChart option={options} style={CHART_STYLE} notMerge={true} theme="dark" />
     </div>
   )
 })

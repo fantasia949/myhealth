@@ -7,10 +7,14 @@ import {
   correlationMethodAtom,
 } from '../../../atom/correlationAtom'
 import { calculatePearson, calculateSpearman } from '../../../processors/stats'
-import { extractPairedValues } from '../../../processors/correlationHelpers'
+import {
+  extractPairedFromParsed,
+  parseBiomarkerNumericSeries,
+} from '../../../processors/correlationHelpers'
 import { CorrelationProps } from '../types'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
 import { escapeTsvCell } from '../../../utils/escapeTsv'
+import { formatCoeff, formatPValue } from '../../../utils/format'
 import { useCopyToClipboard } from '../../../hooks/useCopyToClipboard'
 import CopyButton from '../../../components/ui/CopyButton'
 import Drawer from '../../../components/ui/Drawer'
@@ -129,8 +133,16 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     const sourceEntry = dataMap.get(activeTarget)
     if (!sourceEntry) return
 
-    const options = { alpha, alternative }
-    const maxLen = sourceEntry[1].length
+    const parsedSource = parseBiomarkerNumericSeries(sourceEntry)
+    let sourceValidCount = 0
+    for (let i = 0; i < parsedSource.validMask.length; i++) {
+      sourceValidCount += parsedSource.validMask[i]
+    }
+    if (sourceValidCount < 4) return []
+
+    // alpha only filters significantEntries; pass fixed 0.05 here so changing alpha does not recompute correlations.
+    const options = { alpha: 0.05, alternative }
+    const maxLen = parsedSource.values.length
     const x = new Float64Array(maxLen)
     const y = new Float64Array(maxLen)
     const results: [string, number, number, number][] = []
@@ -138,8 +150,23 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     for (let i = 0; i < data.length; i++) {
       const item = data[i]
       if (item[0] === activeTarget || CORRELATION_EXCLUDED_BIOMARKERS.includes(item[0])) continue
-      const count = extractPairedValues(sourceEntry, item, x, y)
+      const parsedTarget = parseBiomarkerNumericSeries(item)
+      const count = extractPairedFromParsed(parsedSource, parsedTarget, x, y)
       if (count < 4) continue
+
+      let xMin = Infinity
+      let xMax = -Infinity
+      let yMin = Infinity
+      let yMax = -Infinity
+      for (let k = 0; k < count; k++) {
+        const vx = x[k]
+        const vy = y[k]
+        if (vx < xMin) xMin = vx
+        if (vx > xMax) xMax = vx
+        if (vy < yMin) yMin = vy
+        if (vy > yMax) yMax = vy
+      }
+      if (!(xMax > xMin && yMax > yMin)) continue
 
       const xSlice = x.subarray(0, count)
       const ySlice = y.subarray(0, count)
@@ -154,7 +181,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
       (a, b) => a[2] - b[2] || Math.abs(b[3]) - Math.abs(a[3]) || a[0].localeCompare(b[0]),
     )
     return results
-  }, [data, dataMap, activeTarget, alpha, alternative, method])
+  }, [data, dataMap, activeTarget, alternative, method])
 
   const significantEntries = React.useMemo(() => {
     if (!entries) return []
@@ -215,7 +242,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                 const rows = significantEntries
                   .map(
                     (entry) =>
-                      `${escapeTsvCell(entry[0])}\t${entry[2].toFixed(6)}\t${entry[3].toFixed(4)}`,
+                      `${escapeTsvCell(entry[0])}\t${formatPValue(entry[2], 6)}\t${formatCoeff(entry[3], 4, { signed: true })}`,
                   )
                   .join('\n')
                 return header + rows
@@ -241,9 +268,12 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
 
         <CorrelationSettings
           idPrefix="corr"
-          onAlternativeChange={() => {
-            if (alternative === 'two-sided' && activeTab === 'chart') {
-              setActiveTab('directional')
+          onAlternativeChange={(nextAlt) => {
+            if (
+              nextAlt === 'two-sided' &&
+              (activeTab === 'directional' || activeTab === 'directional-polar')
+            ) {
+              setActiveTab('chart')
             }
           }}
         />
@@ -285,7 +315,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
           tabIndex={0}
           className="focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
         >
-          <ErrorBoundary>
+          <ErrorBoundary variant="inline">
             <React.Suspense fallback={tabFallback}>
               {activeTab === 'directional' && alternative !== 'two-sided' && activeTarget && (
                 <div className="mb-8">
@@ -396,13 +426,12 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                             <td
                               className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${entry[2] < 0.001 ? 'text-green-400' : 'text-gray-400'}`}
                             >
-                              {entry[2].toFixed(6)}
+                              {formatPValue(entry[2], 6)}
                             </td>
                             <td
                               className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${Math.abs(entry[3]) > 0.7 ? 'text-blue-400 font-bold' : 'text-gray-400'}`}
                             >
-                              {entry[3] > 0 ? '+' : ''}
-                              {entry[3].toFixed(4)}
+                              {formatCoeff(entry[3], 4, { signed: true })}
                             </td>
                           </tr>
                         ))

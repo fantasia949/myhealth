@@ -1,12 +1,17 @@
 import { memo, useMemo, useState } from 'react'
 import type { MarkAreaComponentOption } from 'echarts'
 import { useAtomValue } from 'jotai'
-import { dataMapAtom, noteValuesAtom } from '../../atom/dataAtom'
+import { dataMapAtom, suppChangeDatesAtom } from '../../atom/dataAtom'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../config/echarts'
+import {
+  DARK_TOOLTIP_STYLE,
+  SAVE_AS_IMAGE_TOOLBOX,
+  buildSupplementMarkLine,
+} from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
+import { parseRangeString } from '../../utils/format'
 import EChart from './EChart'
 
 interface LineChartProps {
@@ -15,9 +20,9 @@ interface LineChartProps {
   rangeStr?: string
 }
 
+const CHART_STYLE = { height: 300, width: '100%' }
+
 const echartsOptions = {
-  style: { height: 300, width: '100%' },
-  theme: 'dark',
   backgroundColor: 'transparent',
   color: CHART_PALETTE,
   animation: false,
@@ -49,7 +54,7 @@ const echartsOptions = {
 
 export default memo(({ name, values, rangeStr }: LineChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
-  const noteValues = useAtomValue(noteValuesAtom)
+  const allSuppChangeDates = useAtomValue(suppChangeDatesAtom)
   const [showSuppMarkers, setShowSuppMarkers] = useState(false)
   const unit = dataMap.get(name)?.[2] || ''
 
@@ -78,55 +83,29 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
     }
   }, [values])
 
-  const suppChangeDates = useMemo(() => {
-    if (!showSuppMarkers) return []
-    const dates: { xAxis: string; name: string }[] = []
-    for (let i = 0; i < noteValues.length && i < formattedLabels.length; i++) {
-      const items = noteValues[i]?.items
-      if (items && items.length > 0) {
-        dates.push({ xAxis: formattedLabels[i], name: items.join(', ') })
-      }
-    }
-    return dates
-  }, [noteValues, showSuppMarkers])
+  const suppChangeDates = useMemo(
+    () => (showSuppMarkers ? allSuppChangeDates : []),
+    [allSuppChangeDates, showSuppMarkers],
+  )
 
   const options = useMemo(() => {
     let markArea: MarkAreaComponentOption | undefined = undefined
 
     if (rangeStr) {
-      let min: number | undefined
-      let max: number | undefined
-
-      if (rangeStr.includes(' - ')) {
-        const parts = rangeStr.split(' - ')
-        min = parseFloat(parts[0])
-        max = parseFloat(parts[1])
-      } else if (rangeStr.startsWith('>=')) {
-        min = parseFloat(rangeStr.slice(2))
-      } else if (rangeStr.startsWith('<=')) {
-        max = parseFloat(rangeStr.slice(2))
-      } else if (rangeStr.startsWith('>')) {
-        min = parseFloat(rangeStr.slice(1))
-      } else if (rangeStr.startsWith('<')) {
-        max = parseFloat(rangeStr.slice(1))
-      }
-
-      const validMin = min !== undefined && !Number.isNaN(min)
-      const validMax = max !== undefined && !Number.isNaN(max)
-
-      if (validMin && validMax) {
+      const { min, max } = parseRangeString(rangeStr)
+      if (min !== undefined && max !== undefined) {
         markArea = {
           itemStyle: { color: 'rgba(84, 112, 198, 0.1)' },
           tooltip: { show: false },
           data: [[{ yAxis: min }, { yAxis: max }]],
         }
-      } else if (validMin && min !== undefined && (dataMax === undefined || dataMax >= min)) {
+      } else if (min !== undefined && (dataMax === undefined || dataMax >= min)) {
         markArea = {
           itemStyle: { color: 'rgba(84, 112, 198, 0.1)' },
           tooltip: { show: false },
           data: [[{ yAxis: min }, { yAxis: 'max' }]],
         }
-      } else if (validMax && max !== undefined && (dataMin === undefined || dataMin <= max)) {
+      } else if (max !== undefined && (dataMin === undefined || dataMin <= max)) {
         markArea = {
           itemStyle: { color: 'rgba(84, 112, 198, 0.1)' },
           tooltip: { show: false },
@@ -178,20 +157,7 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
           symbol: 'circle',
           symbolSize: 6,
           markArea,
-          markLine:
-            suppChangeDates.length > 0
-              ? {
-                  symbol: 'none',
-                  silent: false,
-                  lineStyle: { color: '#6b7280', type: 'dashed', width: 1, opacity: 0.6 },
-                  label: { show: false },
-                  tooltip: {
-                    formatter: (param: { name?: string }) =>
-                      `<strong>Supplement change</strong><br/>${escapeHtml(param?.name ?? '')}`,
-                  },
-                  data: suppChangeDates,
-                }
-              : undefined,
+          markLine: buildSupplementMarkLine(suppChangeDates),
         },
       ],
     }
@@ -212,18 +178,18 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
   return (
     <div className="flex flex-col">
       <div className="flex justify-end px-1">
-        <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-400 cursor-pointer select-none">
+        <label className="min-h-[24px] inline-flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={showSuppMarkers}
             onChange={(e) => setShowSuppMarkers(e.target.checked)}
-            className="h-3 w-3 rounded border-gray-600 bg-dark-bg text-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="h-3.5 w-3.5 rounded border-gray-600 bg-dark-bg text-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           />
           Supplement changes
         </label>
       </div>
-      <div role="img" aria-label={`${name} longitudinal trend chart`}>
-        <EChart option={options} style={echartsOptions.style} notMerge={true} theme="dark" />
+      <div role="region" aria-label={`${name} longitudinal trend chart`}>
+        <EChart option={options} style={CHART_STYLE} notMerge={true} theme="dark" />
       </div>
     </div>
   )

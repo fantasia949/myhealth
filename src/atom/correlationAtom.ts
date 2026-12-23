@@ -6,7 +6,7 @@ import {
   filterCorrelationEligible,
   parseBiomarkerNumericSeries,
 } from '../processors/correlationHelpers'
-import { calculatePearson, calculateSpearman, parseFiniteNumber } from '../processors/stats'
+import { calculatePearsonValue, calculateSpearmanValue } from '../processors/stats'
 import { createValidatedStorage } from '../utils/validatedStorage'
 
 const DEFAULT_ALPHA = 0.01
@@ -74,29 +74,29 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
 
   const parsedSeries = validData.map(parseBiomarkerNumericSeries)
   const hasRangeFlags = new Int8Array(n)
+  const validCounts = new Int32Array(n)
   let maxLen = 0
   for (let i = 0; i < n; i++) {
     if (validData[i][3].range) hasRangeFlags[i] = 1
+    const mask = parsedSeries[i].validMask
+    let cnt = 0
+    for (let k = 0; k < mask.length; k++) cnt += mask[k]
+    validCounts[i] = cnt
     const len = parsedSeries[i].values.length
     if (len > maxLen) maxLen = len
   }
 
   const xPair = new Float64Array(maxLen)
   const yPair = new Float64Array(maxLen)
-  const corrOptions = { alpha: 0.05, alternative: 'two-sided' as const }
   const sumAbsCorrArr = new Float64Array(n)
   const validCorrCountArr = new Int32Array(n)
 
   for (let i = 0; i < n; i++) {
+    if (validCounts[i] < 4) continue
     const sourceSeries = parsedSeries[i]
-    let validSourceCount = 0
-    for (let k = 0; k < sourceSeries.validMask.length; k++) {
-      validSourceCount += sourceSeries.validMask[k]
-    }
-    if (validSourceCount < 4) continue
-
     const sourceHasRange = hasRangeFlags[i] === 1
     for (let j = i + 1; j < n; j++) {
+      if (validCounts[j] < 4) continue
       const targetHasRange = hasRangeFlags[j] === 1
       // Skip pairs where neither biomarker is ranged (neither needs a centrality score)
       if (!sourceHasRange && !targetHasRange) continue
@@ -120,11 +120,11 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
 
       const xSlice = xPair.subarray(0, count)
       const ySlice = yPair.subarray(0, count)
-      const result =
+      const coeff =
         method === 'pearson'
-          ? calculatePearson(xSlice, ySlice, corrOptions)
-          : calculateSpearman(xSlice, ySlice, corrOptions)
-      const absCorr = Math.abs(result.pcorr)
+          ? calculatePearsonValue(xSlice, ySlice)
+          : calculateSpearmanValue(xSlice, ySlice)
+      const absCorr = Math.abs(coeff)
       if (Number.isFinite(absCorr)) {
         if (sourceHasRange) {
           sumAbsCorrArr[i] += absCorr
@@ -145,16 +145,15 @@ export const keystoneCentralityAtom = atom((get): KeystoneCentralityPoint[] => {
     if (validCorrelations === 0) continue
 
     const sourceItem = validData[i]
-    const extra = sourceItem[3]
-    const sourceValues = sourceItem[1]
-    const optimality = extra.optimality
+    const optimality = sourceItem[3].optimality
+    const validMask = parsedSeries[i].validMask
     let totalValidOOR = 0
     let oorCount = 0
 
-    for (let k = 0; k < sourceValues.length; k++) {
-      if (extra.inferredIndices?.[k]) continue
-      const num = parseFiniteNumber(sourceValues[k])
-      if (!Number.isNaN(num) && optimality && optimality.length > 0) {
+    if (optimality && optimality.length > 0) {
+      const limit = Math.min(validMask.length, optimality.length)
+      for (let k = 0; k < limit; k++) {
+        if (!validMask[k]) continue
         totalValidOOR++
         if (optimality[k]) {
           oorCount++

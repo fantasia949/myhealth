@@ -8,7 +8,7 @@ class CorrelationResult {
     public pValue: number,
     public rejected: boolean,
     public alpha: number,
-    public alternative: string,
+    public alternative: 'two-sided' | 'less' | 'greater',
   ) {}
 
   print(): string {
@@ -120,7 +120,7 @@ function studentT_twoSidedTail(t: number, df: number) {
   return betai(df / 2.0, 0.5, x)
 }
 
-const calculatePearsonValue = (
+export const calculatePearsonValue = (
   x: number[] | Float64Array | Int8Array,
   y: number[] | Float64Array | Int8Array,
 ) => {
@@ -266,7 +266,7 @@ function computeCorrelationStats(
   pValue: number
   rejected: boolean
   alpha: number
-  alternative: string
+  alternative: 'two-sided' | 'less' | 'greater'
 } {
   const alpha = options?.alpha ?? 0.05
   const alternative = options?.alternative ?? 'two-sided'
@@ -491,6 +491,13 @@ export function calculateSpearmanRanked(
   // Spearman correlation is Pearson correlation on ranks
   const s = computeCorrelationStats(rankedX, rankedY, options)
   return new SpearmanResult(s.pcorr, s.statistic, s.pValue, s.rejected, s.alpha, s.alternative)
+}
+
+export function calculateSpearmanValue(
+  x: number[] | Float64Array,
+  y: number[] | Float64Array,
+): number {
+  return calculatePearsonValue(rankData(x), rankData(y))
 }
 
 export function calculateSpearman(

@@ -1,4 +1,5 @@
 import * as echarts from 'echarts/core'
+import { escapeHtml } from '../utils/escapeHtml'
 import {
   BarChart,
   BoxplotChart,
@@ -25,7 +26,7 @@ import {
   TooltipComponent,
   VisualMapComponent,
 } from 'echarts/components'
-import { CanvasRenderer, SVGRenderer } from 'echarts/renderers'
+import { CanvasRenderer } from 'echarts/renderers'
 
 echarts.use([
   BarChart,
@@ -51,7 +52,6 @@ echarts.use([
   TooltipComponent,
   VisualMapComponent,
   CanvasRenderer,
-  SVGRenderer,
 ])
 
 export const DARK_TOOLTIP_STYLE = {
@@ -73,5 +73,24 @@ export const SAVE_AS_IMAGE_TOOLBOX = {
     },
   },
 } as const
+
+export interface SupplementChangeDate {
+  xAxis: string
+  name: string
+}
+
+export function buildSupplementMarkLine(dates: readonly SupplementChangeDate[]) {
+  return {
+    symbol: 'none',
+    silent: false,
+    lineStyle: { color: '#6b7280', type: 'dashed' as const, width: 1, opacity: 0.6 },
+    label: { show: false },
+    tooltip: {
+      formatter: (param: unknown) =>
+        `<strong>Supplement change</strong><br/>${escapeHtml((param as { name?: string })?.name ?? '')}`,
+    },
+    data: [...dates],
+  }
+}
 
 export { echarts }

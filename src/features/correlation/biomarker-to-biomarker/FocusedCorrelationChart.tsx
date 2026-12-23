@@ -2,7 +2,7 @@ import { memo, useMemo } from 'react'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
-import { formatPValue } from '../../../utils/format'
+import { formatCoeff, formatPValue, selectTopK } from '../../../utils/format'
 import EChart from '../../../components/charts/EChart'
 
 interface FocusedCorrelationChartProps {
@@ -12,41 +12,10 @@ interface FocusedCorrelationChartProps {
 
 export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
   const options = useMemo(() => {
-    const len = correlations.length
-    const isLarge = len > 20
-    const displayLen = isLarge ? 20 : len
-
-    let displayCorrelations: typeof correlations = []
-
-    if (isLarge) {
-      const topByStrength: typeof correlations = []
-      for (let i = 0; i < len; i++) {
-        const c = correlations[i]
-        const absCoeff = Math.abs(c[3])
-        if (topByStrength.length < 20) {
-          topByStrength.push(c)
-          let k = topByStrength.length - 1
-          while (k > 0 && Math.abs(topByStrength[k][3]) < Math.abs(topByStrength[k - 1][3])) {
-            const tmp = topByStrength[k]
-            topByStrength[k] = topByStrength[k - 1]
-            topByStrength[k - 1] = tmp
-            k--
-          }
-        } else if (absCoeff > Math.abs(topByStrength[0][3])) {
-          topByStrength[0] = c
-          let k = 0
-          while (k < 19 && Math.abs(topByStrength[k][3]) > Math.abs(topByStrength[k + 1][3])) {
-            const tmp = topByStrength[k]
-            topByStrength[k] = topByStrength[k + 1]
-            topByStrength[k + 1] = tmp
-            k++
-          }
-        }
-      }
-      displayCorrelations = topByStrength.sort((a, b) => a[3] - b[3])
-    } else {
-      displayCorrelations = [...correlations].sort((a, b) => a[3] - b[3])
-    }
+    const displayCorrelations = selectTopK(correlations, 20, (c) => Math.abs(c[3])).sort(
+      (a, b) => a[3] - b[3],
+    )
+    const displayLen = displayCorrelations.length
 
     const names: string[] = []
     const values: {
@@ -86,7 +55,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           if (!Array.isArray(params) || params.length === 0) return ''
           const p = params[0] as { name?: string; value?: number; data?: { pValue?: number } }
           const pText = formatPValue(Number(p?.data?.pValue))
-          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${Number(p.value).toFixed(4)}</strong><br/>P-Value: <strong>${pText}</strong>`
+          return `${escapeHtml(String(p.name ?? ''))}<br/>Correlation: <strong>${formatCoeff(Number(p.value), 4)}</strong><br/>P-Value: <strong>${pText}</strong>`
         },
       },
       grid: {
@@ -117,7 +86,7 @@ export default memo(({ correlations, alpha }: FocusedCorrelationChartProps) => {
           data: values,
           label: {
             show: true,
-            formatter: (params: { value?: unknown }) => Number(params.value).toFixed(2),
+            formatter: (params: { value?: unknown }) => formatCoeff(Number(params.value), 2),
           },
         },
       ],

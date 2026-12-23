@@ -90,6 +90,42 @@ export default function AskAIDrawer({
     onClose()
   }, [onClose, resetCopy])
 
+  const handleSaveToGist = React.useCallback(async () => {
+    const reqId = ++gistRequestIdRef.current
+    gistAbortRef.current?.abort()
+    const controller = new AbortController()
+    gistAbortRef.current = controller
+    setIsGistLoading(true)
+    setGistError(null)
+    setGistUrl(null)
+    const trimmedToken = gistToken?.trim()
+    if (!trimmedToken) {
+      setGistError(
+        'Gist Token is missing. Please enter your Gist Token in the input field at the bottom of the page.',
+      )
+      setIsGistLoading(false)
+      return
+    }
+    try {
+      const url = await createGist(
+        activeText,
+        trimmedToken,
+        activeSelected.join('_'),
+        controller.signal,
+      )
+      if (!isMountedRef.current || reqId !== gistRequestIdRef.current) return
+      setGistUrl(url)
+    } catch (err: unknown) {
+      if (isAbortError(err)) return
+      if (!isMountedRef.current || reqId !== gistRequestIdRef.current) return
+      setGistError(getErrorMessage(err, 'Failed to save to Gist'))
+    } finally {
+      if (isMountedRef.current && reqId === gistRequestIdRef.current) {
+        setIsGistLoading(false)
+      }
+    }
+  }, [activeSelected, activeText, gistToken])
+
   const dialogTitle =
     activeSelected.length > 0
       ? `Biomarker Analysis: ${activeSelected.slice(0, 3).join(', ')}${activeSelected.length > 3 ? ` +${activeSelected.length - 3}` : ''}`
@@ -109,11 +145,17 @@ export default function AskAIDrawer({
     >
       <div
         tabIndex={0}
+        role="region"
+        aria-label="AI biomarker analysis content"
         className="mt-2 prose prose-invert max-w-none overflow-y-auto flex-1 min-h-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
       >
         <React.Suspense
           fallback={
-            <div className="flex items-center gap-2 py-4 text-gray-400">
+            <div
+              role="status"
+              aria-busy="true"
+              className="flex items-center gap-2 py-4 text-gray-400"
+            >
               <Spinner />
               <span>Rendering response...</span>
             </div>
@@ -135,55 +177,17 @@ export default function AskAIDrawer({
         <button
           type="button"
           className="px-4 py-2 bg-accent text-white rounded hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          disabled={isGistLoading}
+          disabled={isGistLoading || !!gistUrl}
           aria-busy={isGistLoading}
-          title="Save analysis to Gist"
-          onClick={async () => {
-            const reqId = ++gistRequestIdRef.current
-            gistAbortRef.current?.abort()
-            const controller = new AbortController()
-            gistAbortRef.current = controller
-            setIsGistLoading(true)
-            setGistError(null)
-            setGistUrl(null)
-            const trimmedToken = gistToken?.trim()
-            if (!trimmedToken) {
-              setGistError('Please provide a Gist token.')
-              setIsGistLoading(false)
-              return
-            }
-            try {
-              const url = await createGist(
-                activeText,
-                trimmedToken,
-                activeSelected.join('_'),
-                controller.signal,
-              )
-              if (!isMountedRef.current || reqId !== gistRequestIdRef.current) return
-              const parsed = new URL(url)
-              if (
-                parsed.origin !== 'https://gist.github.com' ||
-                parsed.username !== '' ||
-                parsed.password !== ''
-              ) {
-                throw new Error('Invalid Gist URL.')
-              }
-              setGistUrl(parsed.href)
-            } catch (err: unknown) {
-              if (isAbortError(err)) return
-              if (!isMountedRef.current || reqId !== gistRequestIdRef.current) return
-              setGistError(getErrorMessage(err, 'Failed to save to Gist'))
-            } finally {
-              if (isMountedRef.current && reqId === gistRequestIdRef.current) {
-                setIsGistLoading(false)
-              }
-            }
-          }}
+          title={gistUrl ? 'Analysis already saved to Gist' : 'Save analysis to Gist'}
+          onClick={handleSaveToGist}
         >
           {isGistLoading ? (
             <>
               <Spinner /> Saving...
             </>
+          ) : gistUrl ? (
+            'Saved'
           ) : (
             'Save to Gist'
           )}
@@ -197,7 +201,7 @@ export default function AskAIDrawer({
               href={gistUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-blue-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+              className="inline-flex items-center min-h-[24px] text-blue-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             >
               View Gist
             </a>

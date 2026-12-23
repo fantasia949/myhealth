@@ -34,26 +34,30 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       workbox: {
         maximumFileSizeToCacheInBytes: 5000000,
-        navigateFallbackDenylist: [/^\/llms(-full)?\.txt$/],
-        // Defer heavy lazy chart/WebGL/markdown chunks to runtime CacheFirst caching
-        globIgnores: [
-          '**/assets/echarts-*.js',
-          '**/assets/ogl-*.js',
-          '**/assets/DarkVeil-*.js',
-          '**/assets/react-markdown-*.js',
+        navigateFallbackDenylist: [/^\/llms(-full)?\.txt(?:\?|$)/],
+        // Precache only the offline app shell; defer heavy lazy chart/WebGL/markdown/feature chunks
+        // to runtime CacheFirst caching (icons/manifest are added once via includeAssets & manifest config).
+        globPatterns: [
+          'index.html',
+          'assets/index-*.css',
+          'registerSW.js',
+          'assets/{index,vendor-react,tanstack-table,headlessui,data,rolldown-runtime,fetchTimeout,askAI,stats,format,dataAtom}-*.js',
         ],
+        globIgnores: ['**/sw.js', '**/workbox-*.js'],
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/(?:echarts|ogl|DarkVeil|react-markdown)-.*\.js$/,
+            urlPattern: ({ sameOrigin, url }) =>
+              sameOrigin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.js'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'lazy-vendor-chunks',
+              cacheName: 'lazy-app-chunks-v1',
               expiration: {
-                maxEntries: 20,
-                maxAgeSeconds: 60 * 60 * 24 * 30,
+                maxEntries: 80,
+                maxAgeSeconds: 60 * 60 * 24 * 14,
+                purgeOnQuotaError: true,
               },
               cacheableResponse: {
-                statuses: [0, 200],
+                statuses: [200],
               },
             },
           },
@@ -87,17 +91,44 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
     rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (
-            id.includes('node_modules/echarts/') ||
-            id.includes('node_modules/zrender/') ||
-            id.includes('node_modules/echarts-for-react/')
-          ) {
-            return 'echarts'
-          }
-          if (id.includes('node_modules/ogl/')) {
-            return 'ogl'
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules\/(?:react|react-dom|scheduler)\//,
+              priority: 30,
+            },
+            {
+              name: 'echarts',
+              test: /node_modules\/(?:echarts|zrender|echarts-for-react)\//,
+              priority: 20,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'ogl',
+              test: /node_modules\/ogl\//,
+              priority: 20,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'tanstack-table',
+              test: /node_modules\/@tanstack\//,
+              priority: 15,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'headlessui',
+              test: /node_modules\/@headlessui\//,
+              priority: 15,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'data',
+              test: /\/src\/data\//,
+              priority: 10,
+              includeDependenciesRecursively: false,
+            },
+          ],
         },
       },
     },

@@ -19,6 +19,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const [isTruncated, setIsTruncated] = useState<boolean>(false)
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const [isSaving, setIsSaving] = useState<boolean>(false)
+  const [isDirty, setIsDirty] = useState<boolean>(false)
   const [status, setStatus] = useState<{
     type: 'success' | 'error' | 'warning'
     message: string
@@ -31,6 +32,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
   const saveRequestIdRef = useRef(0)
   const loadAbortRef = useRef<AbortController | null>(null)
   const saveAbortRef = useRef<AbortController | null>(null)
+  const saveCancelledOnCloseRef = useRef(false)
   const savedContentRef = useRef<string>('')
   const latestContentRef = useRef<string>('')
   const isDirtyRef = useRef(false)
@@ -44,7 +46,19 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
     }
   }, [])
 
+  useEffect(() => {
+    if (!isDirty) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [isDirty])
+
   const handleClose = useCallback(() => {
+    if (isSaving) {
+      saveCancelledOnCloseRef.current = true
+    }
     loadRequestIdRef.current++
     saveRequestIdRef.current++
     loadAbortRef.current?.abort()
@@ -53,7 +67,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
     saveAbortRef.current = null
     setConfirmDiscardReload(false)
     onClose()
-  }, [onClose])
+  }, [isSaving, onClose])
 
   const loadNote = useCallback(async () => {
     const reqId = ++loadRequestIdRef.current
@@ -62,6 +76,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
     saveAbortRef.current?.abort()
     const controller = new AbortController()
     loadAbortRef.current = controller
+    saveCancelledOnCloseRef.current = false
     setIsSaving(false)
     setIsLoading(true)
     setStatus(null)
@@ -78,6 +93,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
       savedContentRef.current = content
       latestContentRef.current = content
       isDirtyRef.current = false
+      setIsDirty(false)
       setLoadError(null)
       setIsTruncated(truncated)
       setNoteContent(content)
@@ -110,7 +126,16 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
 
   const handleBeforeEnter = useCallback(() => {
     setConfirmDiscardReload(false)
-    setStatus((prev) => (isTruncated && prev?.type === 'warning' ? prev : null))
+    if (saveCancelledOnCloseRef.current) {
+      saveCancelledOnCloseRef.current = false
+      setStatus({
+        type: 'warning',
+        message:
+          'Previous save was cancelled when the editor closed. Save again to persist changes.',
+      })
+    } else {
+      setStatus((prev) => (isTruncated && prev?.type === 'warning' ? prev : null))
+    }
     if (!isDirtyRef.current) {
       void loadNote()
     }
@@ -145,6 +170,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
     saveAbortRef.current?.abort()
     const controller = new AbortController()
     saveAbortRef.current = controller
+    saveCancelledOnCloseRef.current = false
     setIsSaving(true)
     setStatus(null)
 
@@ -156,6 +182,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
       setLoadError(null)
       const hasNewerEdits = latestContentRef.current !== contentToSave
       isDirtyRef.current = hasNewerEdits
+      setIsDirty(hasNewerEdits)
       if (hasNewerEdits) {
         setStatus({
           type: 'warning',
@@ -189,6 +216,10 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
     : isTruncated
       ? 'Disabled because the loaded note is truncated'
       : 'Save note to Gist'
+  const describedByIds =
+    [loadError ? 'note-load-error' : null, status ? 'note-status-banner' : null]
+      .filter(Boolean)
+      .join(' ') || undefined
 
   return (
     <Drawer
@@ -203,16 +234,23 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
         <DocumentTextIcon className="h-5 w-5 text-blue-400 shrink-0" aria-hidden="true" />
       }
       headerActions={
-        <a
-          href={QUICK_NOTE_GIST_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="p-1 text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors"
-          aria-label="View Gist on GitHub"
-          title="View Gist on GitHub"
-        >
-          <ArrowTopRightOnSquareIcon className="h-5 w-5" aria-hidden="true" />
-        </a>
+        <div className="flex items-center gap-2">
+          {isDirty && (
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-900/50 border border-amber-700 text-amber-200">
+              Unsaved
+            </span>
+          )}
+          <a
+            href={QUICK_NOTE_GIST_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors"
+            aria-label="View Gist on GitHub"
+            title="View Gist on GitHub"
+          >
+            <ArrowTopRightOnSquareIcon className="h-5 w-5" aria-hidden="true" />
+          </a>
+        </div>
       }
       beforeEnter={handleBeforeEnter}
       afterLeave={() => {
@@ -223,12 +261,15 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
         setIsLoading(false)
         setIsSaving(false)
         setConfirmDiscardReload(false)
-        setStatus((prev) => (isTruncated && prev?.type === 'warning' ? prev : null))
+        if (!saveCancelledOnCloseRef.current) {
+          setStatus((prev) => (isTruncated && prev?.type === 'warning' ? prev : null))
+        }
       }}
     >
       {/* Load Error Banner */}
       {loadError && (
         <div
+          id="note-load-error"
           className="mt-3 p-2.5 rounded text-xs flex flex-col gap-2 shrink-0 bg-red-900/30 border border-red-700 text-red-300"
           role="alert"
         >
@@ -245,7 +286,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
             )}
           </div>
           {confirmDiscardReload && (
-            <div className="flex items-center justify-between gap-2 border-t border-red-800/70 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-red-800/70 pt-2">
               <span className="text-red-200">Discard unsaved draft and reload?</span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -271,6 +312,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
       {/* Status Banner */}
       {status && (
         <div
+          id="note-status-banner"
           className={`mt-3 p-2.5 rounded text-xs flex items-center justify-between shrink-0 ${
             status.type === 'error'
               ? 'bg-red-900/30 border border-red-700 text-red-300'
@@ -299,6 +341,7 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
           <div
             className="flex-1 flex items-center justify-center bg-gray-900/50 rounded-lg border border-gray-800"
             role="status"
+            aria-busy="true"
           >
             <Spinner />
             <span className="ml-2 text-sm text-gray-400">Loading note from Gist...</span>
@@ -306,12 +349,15 @@ export default function NoteEditor({ isOpen, onClose }: NoteEditorProps) {
         ) : (
           <textarea
             aria-label="Quick notes content"
+            aria-describedby={describedByIds}
             value={noteContent}
             readOnly={isTruncated}
             onChange={(e) => {
               const nextVal = e.target.value
               latestContentRef.current = nextVal
-              isDirtyRef.current = nextVal !== savedContentRef.current
+              const dirty = nextVal !== savedContentRef.current
+              isDirtyRef.current = dirty
+              setIsDirty(dirty)
               setNoteContent(nextVal)
               setConfirmDiscardReload(false)
               setStatus((prev) => (prev?.type === 'success' ? null : prev))

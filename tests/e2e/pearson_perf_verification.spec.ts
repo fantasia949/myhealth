@@ -56,9 +56,14 @@ test('Verify Pearson correlation functionality and performance', async ({ page }
 
   console.log(`First Pearson result: P=${pValue}, Coeff=${coeff}`)
 
-  const pNum = parseFloat(pValue!)
+  const pTrimmed = (pValue ?? '').trim()
+  const pNum = pTrimmed.startsWith('<')
+    ? parseFloat(pTrimmed.slice(1).trim())
+    : parseFloat(pTrimmed)
   const rNum = parseFloat(coeff!)
   expect(Number.isFinite(pNum)).toBe(true)
+  expect(pNum).toBeGreaterThanOrEqual(0)
+  expect(pNum).toBeLessThanOrEqual(1)
   expect(Number.isFinite(rNum)).toBe(true)
   expect(Math.abs(rNum)).toBeLessThanOrEqual(1)
 })

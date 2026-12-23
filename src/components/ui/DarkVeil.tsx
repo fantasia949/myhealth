@@ -68,16 +68,24 @@ vec4 cppn_fn(vec2 coordinate,float in0,float in1,float in2){
 void mainImage(out vec4 fragColor,in vec2 fragCoord){
     vec2 uv=fragCoord/uResolution.xy*2.-1.;
     uv.y*=-1.;
-    uv+=uWarp*vec2(sin(uv.y*6.283+uTime*0.5),cos(uv.x*6.283+uTime*0.5))*0.05;
+    if(uWarp!=0.0){
+        uv+=uWarp*vec2(sin(uv.y*6.283+uTime*0.5),cos(uv.x*6.283+uTime*0.5))*0.05;
+    }
     fragColor=cppn_fn(uv,0.1*sin(0.3*uTime),0.1*sin(0.69*uTime),0.1*sin(0.44*uTime));
 }
 
 void main(){
     vec4 col;mainImage(col,gl_FragCoord.xy);
-    col.rgb=hueShiftRGB(col.rgb,uHueShift);
-    float scanline_val=sin(gl_FragCoord.y*uScanFreq)*0.5+0.5;
-    col.rgb*=1.-(scanline_val*scanline_val)*uScan;
-    col.rgb+=(rand(gl_FragCoord.xy+uTime)-0.5)*uNoise;
+    if(uHueShift!=0.0){
+        col.rgb=hueShiftRGB(col.rgb,uHueShift);
+    }
+    if(uScan!=0.0){
+        float scanline_val=sin(gl_FragCoord.y*uScanFreq)*0.5+0.5;
+        col.rgb*=1.-(scanline_val*scanline_val)*uScan;
+    }
+    if(uNoise!=0.0){
+        col.rgb+=(rand(gl_FragCoord.xy+uTime)-0.5)*uNoise;
+    }
     gl_FragColor=vec4(clamp(col.rgb,0.0,1.0),1.0);
 }
 `
@@ -92,6 +100,43 @@ export default function DarkVeil({
   resolutionScale = 1,
 }: DarkVeilProps) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const propsRef = useRef({
+    hueShift,
+    noiseIntensity,
+    scanlineIntensity,
+    speed,
+    scanlineFrequency,
+    warpAmount,
+    resolutionScale,
+  })
+  const syncUniformsRef = useRef<(() => void) | null>(null)
+  const resizeRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    propsRef.current = {
+      hueShift,
+      noiseIntensity,
+      scanlineIntensity,
+      speed,
+      scanlineFrequency,
+      warpAmount,
+      resolutionScale,
+    }
+    syncUniformsRef.current?.()
+  }, [
+    hueShift,
+    noiseIntensity,
+    scanlineIntensity,
+    speed,
+    scanlineFrequency,
+    warpAmount,
+    resolutionScale,
+  ])
+
+  useEffect(() => {
+    resizeRef.current?.()
+  }, [resolutionScale])
+
   useEffect(() => {
     const canvas = ref.current
     const parent = canvas?.parentElement
@@ -101,6 +146,7 @@ export default function DarkVeil({
     try {
       renderer = new Renderer({
         dpr: 1,
+        alpha: false,
         canvas,
       })
     } catch {
@@ -113,20 +159,30 @@ export default function DarkVeil({
     let program: Program | null = null
     let mesh: Mesh | null = null
 
+    const applyStaticUniforms = () => {
+      if (!program) return
+      const p = propsRef.current
+      program.uniforms.uHueShift.value = p.hueShift
+      program.uniforms.uNoise.value = p.noiseIntensity
+      program.uniforms.uScan.value = p.scanlineIntensity
+      program.uniforms.uScanFreq.value = p.scanlineFrequency
+      program.uniforms.uWarp.value = p.warpAmount
+    }
+
     const initScene = () => {
       geometry = new Triangle(gl)
-
+      const p = propsRef.current
       program = new Program(gl, {
         vertex,
         fragment,
         uniforms: {
           uTime: { value: 0 },
           uResolution: { value: new Vec2() },
-          uHueShift: { value: hueShift },
-          uNoise: { value: noiseIntensity },
-          uScan: { value: scanlineIntensity },
-          uScanFreq: { value: scanlineFrequency },
-          uWarp: { value: warpAmount },
+          uHueShift: { value: p.hueShift },
+          uNoise: { value: p.noiseIntensity },
+          uScan: { value: p.scanlineIntensity },
+          uScanFreq: { value: p.scanlineFrequency },
+          uWarp: { value: p.warpAmount },
         },
       })
 
@@ -140,16 +196,14 @@ export default function DarkVeil({
     let prefersReducedMotion = reducedMotionQuery?.matches ?? false
 
     let gpuFailed = false
+    let lastW = 0
+    let lastH = 0
+    let resizeRaf = 0
 
     const renderFrame = (timeSeconds: number) => {
       if (gpuFailed || gl.isContextLost() || !program || !mesh) return
       try {
-        program.uniforms.uTime.value = timeSeconds * speed
-        program.uniforms.uHueShift.value = hueShift
-        program.uniforms.uNoise.value = noiseIntensity
-        program.uniforms.uScan.value = scanlineIntensity
-        program.uniforms.uScanFreq.value = scanlineFrequency
-        program.uniforms.uWarp.value = warpAmount
+        program.uniforms.uTime.value = timeSeconds * propsRef.current.speed
         renderer.render({ scene: mesh })
       } catch {
         gpuFailed = true
@@ -196,42 +250,68 @@ export default function DarkVeil({
     let lastRender = -Infinity
     const MIN_FRAME_INTERVAL_MS = 1000 / 24
     let frame = 0
+    let frameTimer: ReturnType<typeof setTimeout> | null = null
     let contextLost = false
 
     function stopLoop() {
+      if (frameTimer !== null) {
+        clearTimeout(frameTimer)
+        frameTimer = null
+      }
       if (frame !== 0) {
         cancelAnimationFrame(frame)
         frame = 0
       }
     }
 
-    const loop = () => {
-      if (document.hidden || prefersReducedMotion || contextLost || gpuFailed) {
-        frame = 0
-        return
-      }
-      const now = performance.now()
-      if (now - lastRender >= MIN_FRAME_INTERVAL_MS) {
-        lastRender = now
-        renderFrame((now - start) / 1000)
-      }
-      if (!gpuFailed) {
+    const canAnimate = () =>
+      !document.hidden &&
+      !prefersReducedMotion &&
+      !contextLost &&
+      !gpuFailed &&
+      propsRef.current.speed !== 0
+
+    const scheduleNextFrame = () => {
+      if (!canAnimate() || frame !== 0 || frameTimer !== null) return
+      const elapsed = performance.now() - lastRender
+      const waitMs = Math.max(0, MIN_FRAME_INTERVAL_MS - elapsed)
+      if (waitMs > 4) {
+        frameTimer = setTimeout(() => {
+          frameTimer = null
+          if (canAnimate() && frame === 0) {
+            frame = requestAnimationFrame(loop)
+          }
+        }, waitMs)
+      } else {
         frame = requestAnimationFrame(loop)
       }
     }
 
+    const loop = () => {
+      frame = 0
+      if (!canAnimate()) return
+      const now = performance.now()
+      lastRender = now
+      renderFrame((now - start) / 1000)
+      scheduleNextFrame()
+    }
+
     const startLoop = () => {
-      if (!document.hidden && !prefersReducedMotion && !contextLost && !gpuFailed && frame === 0) {
-        frame = requestAnimationFrame(loop)
-      }
+      scheduleNextFrame()
     }
 
     const resize = () => {
       if (gpuFailed || gl.isContextLost()) return
       try {
-        const w = parent.clientWidth,
-          h = parent.clientHeight
-        renderer.setSize(w * resolutionScale, h * resolutionScale)
+        const w = parent.clientWidth
+        const h = parent.clientHeight
+        if (w <= 0 || h <= 0) return
+        const scaledW = Math.max(1, Math.round(w * propsRef.current.resolutionScale))
+        const scaledH = Math.max(1, Math.round(h * propsRef.current.resolutionScale))
+        if (scaledW === lastW && scaledH === lastH) return
+        lastW = scaledW
+        lastH = scaledH
+        renderer.setSize(scaledW, scaledH)
         // OGL's setSize writes pixel dimensions to inline style, which would shrink
         // the canvas to the top-left corner when resolutionScale < 1.
         canvas.style.width = '100%'
@@ -242,13 +322,36 @@ export default function DarkVeil({
             renderer.gl.drawingBufferHeight,
           )
         }
-        if (prefersReducedMotion && !contextLost) {
+        if ((prefersReducedMotion || propsRef.current.speed === 0) && !contextLost) {
           renderFrame(0)
         }
       } catch {
         gpuFailed = true
         stopLoop()
       }
+    }
+
+    const scheduleResize = () => {
+      if (resizeRaf !== 0) return
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0
+        resize()
+      })
+    }
+
+    syncUniformsRef.current = () => {
+      applyStaticUniforms()
+      if ((prefersReducedMotion || propsRef.current.speed === 0) && !contextLost && !gpuFailed) {
+        stopLoop()
+        renderFrame(0)
+      } else {
+        startLoop()
+      }
+    }
+    resizeRef.current = () => {
+      lastW = 0
+      lastH = 0
+      scheduleResize()
     }
 
     const handleVisibilityChange = () => {
@@ -282,10 +385,12 @@ export default function DarkVeil({
     const handleContextRestored = () => {
       contextLost = false
       gpuFailed = false
+      lastW = 0
+      lastH = 0
       try {
         initScene()
         resize()
-        if (prefersReducedMotion) {
+        if (prefersReducedMotion || propsRef.current.speed === 0) {
           renderFrame(0)
         } else {
           startLoop()
@@ -297,36 +402,33 @@ export default function DarkVeil({
       }
     }
 
-    window.addEventListener('resize', resize)
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null
+    resizeObserver?.observe(parent)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     reducedMotionQuery?.addEventListener('change', handleReducedMotionChange)
     canvas.addEventListener('webglcontextlost', handleContextLost)
     canvas.addEventListener('webglcontextrestored', handleContextRestored)
 
     resize()
-    if (prefersReducedMotion) {
+    if (prefersReducedMotion || propsRef.current.speed === 0) {
       renderFrame(0)
     } else {
       loop()
     }
 
     return () => {
+      syncUniformsRef.current = null
+      resizeRef.current = null
+      if (resizeRaf !== 0) cancelAnimationFrame(resizeRaf)
+      resizeObserver?.disconnect()
       stopLoop()
       canvas.removeEventListener('webglcontextlost', handleContextLost)
       canvas.removeEventListener('webglcontextrestored', handleContextRestored)
       reducedMotionQuery?.removeEventListener('change', handleReducedMotionChange)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
-      window.removeEventListener('resize', resize)
       cleanupGpu()
     }
-  }, [
-    hueShift,
-    noiseIntensity,
-    scanlineIntensity,
-    speed,
-    scanlineFrequency,
-    warpAmount,
-    resolutionScale,
-  ])
+  }, [])
   return <canvas ref={ref} aria-hidden="true" className="w-full h-full block" />
 }

@@ -1,10 +1,14 @@
 import { memo, useMemo, useState } from 'react'
 import { useAtomValue } from 'jotai'
-import { dataMapAtom, noteValuesAtom } from '../../atom/dataAtom'
+import { dataMapAtom, suppChangeDatesAtom } from '../../atom/dataAtom'
 import type { YAXisComponentOption, ScatterSeriesOption } from 'echarts'
 import { labels, formattedLabels } from '../../data'
 import { CHART_PALETTE } from '../../config/chartPalette'
-import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../config/echarts'
+import {
+  DARK_TOOLTIP_STYLE,
+  SAVE_AS_IMAGE_TOOLBOX,
+  buildSupplementMarkLine,
+} from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
 import EChart from './EChart'
@@ -84,7 +88,7 @@ const echartsOptions = {
 
 export default memo(({ keys }: ScatterChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
-  const noteValues = useAtomValue(noteValuesAtom)
+  const allSuppChangeDates = useAtomValue(suppChangeDatesAtom)
   const [showSuppMarkers, setShowSuppMarkers] = useState(false)
 
   const leftAxesCount = Math.ceil(keys.length / 2)
@@ -94,17 +98,10 @@ export default memo(({ keys }: ScatterChartProps) => {
   const gridRight = Math.max(60, Math.max(0, rightAxesCount - 1) * axisStep + 65)
   const minChartWidth = gridLeft + gridRight + 280
 
-  const suppChangeDates = useMemo(() => {
-    if (!showSuppMarkers) return []
-    const dates: { xAxis: string; name: string }[] = []
-    for (let i = 0; i < noteValues.length && i < formattedLabels.length; i++) {
-      const items = noteValues[i]?.items
-      if (items && items.length > 0) {
-        dates.push({ xAxis: formattedLabels[i], name: items.join(', ') })
-      }
-    }
-    return dates
-  }, [noteValues, showSuppMarkers])
+  const suppChangeDates = useMemo(
+    () => (showSuppMarkers ? allSuppChangeDates : []),
+    [allSuppChangeDates, showSuppMarkers],
+  )
 
   const yAxes: YAXisComponentOption[] = useMemo(() => {
     const numKeys = keys.length
@@ -179,22 +176,20 @@ export default memo(({ keys }: ScatterChartProps) => {
         itemStyle: {
           color: CHART_PALETTE[k % CHART_PALETTE.length],
         },
-        ...(k === 0 && suppChangeDates.length > 0
-          ? {
-              markLine: {
-                symbol: 'none',
-                silent: false,
-                lineStyle: { color: '#6b7280', type: 'dashed' as const, width: 1, opacity: 0.6 },
-                label: { show: false },
-                tooltip: {
-                  formatter: (param: unknown) =>
-                    `<strong>Supplement change</strong><br/>${escapeHtml((param as { name?: string })?.name ?? '')}`,
-                },
-                data: suppChangeDates,
-              },
-            }
-          : {}),
       })
+    }
+    if (suppChangeDates.length > 0 && result.length > 0) {
+      result.push({
+        name: 'Supplement changes',
+        type: 'line',
+        yAxisIndex: 0,
+        silent: true,
+        symbol: 'none',
+        lineStyle: { width: 0, opacity: 0 },
+        tooltip: { show: false },
+        data: [],
+        markLine: buildSupplementMarkLine(suppChangeDates),
+      } as unknown as ScatterSeriesOption)
     }
     return result
   }, [dataMap, keys, suppChangeDates])
@@ -220,7 +215,8 @@ export default memo(({ keys }: ScatterChartProps) => {
         top: 48,
         left: gridLeft,
         right: gridRight,
-        containLabel: true,
+        containLabel: false,
+        bottom: 60,
       },
     }),
     [yAxes, chartData, keys, gridLeft, gridRight],
@@ -229,7 +225,7 @@ export default memo(({ keys }: ScatterChartProps) => {
   if (keys.length === 0 || !hasAnyData) {
     return (
       <div
-        className="flex items-center justify-center h-[400px] w-full text-gray-400 italic border border-dashed border-[#3a3a3a80] rounded-lg"
+        className="flex items-center justify-center h-[400px] w-full text-gray-300 bg-dark-bg/80 backdrop-blur-sm italic border border-dashed border-[#3a3a3a80] rounded-lg"
         role="status"
         aria-live="polite"
       >
@@ -241,9 +237,9 @@ export default memo(({ keys }: ScatterChartProps) => {
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full bg-dark-bg/70 backdrop-blur-sm rounded-lg">
       <div className="flex justify-end px-4 pt-2">
-        <label className="inline-flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer select-none">
+        <label className="min-h-[24px] inline-flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={showSuppMarkers}
@@ -259,11 +255,7 @@ export default memo(({ keys }: ScatterChartProps) => {
         role="region"
         aria-label={`Scrollable biomarker comparison scatter plot for ${keys.join(', ')}`}
       >
-        <div
-          style={{ minWidth: minChartWidth, width: '100%' }}
-          role="img"
-          aria-label={`Biomarker comparison scatter plot for ${keys.join(', ')}`}
-        >
+        <div style={{ minWidth: minChartWidth, width: '100%' }}>
           <EChart option={options} style={{ height: 400 }} notMerge={true} theme="dark" />
         </div>
       </div>

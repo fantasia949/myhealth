@@ -19,14 +19,13 @@ const recipes: Recipe[] = [
   [
     'PhenoAge1',
     ['Albumin', 'Creatinin', 'Glucose', 'CRP-hs', '% Lymphocyte', 'MCV', 'RDW-CV', 'ALP', 'WBC'],
-    (a, b, c, d, e, f, g, h, i, age) =>
-      getPhenotypicAge(a, b, c, String(d).replace('<', ''), e, f, g, h, i, age).toFixed(1),
+    (a, b, c, d, e, f, g, h, i, age) => getPhenotypicAge(a, b, c, d, e, f, g, h, i, age).toFixed(1),
   ],
   [
     'PhenoAge2',
     ['Albumin', 'Creatinin', 'Glucose', 'CRP-hs', '% Lymphocyte', 'MCV', 'RDW-CV', 'ALP', 'WBC'],
     (a, b, c, d, e, f, g, h, i, age) =>
-      getPhenotypicAge2(a, b, c, String(d).replace('<', ''), e, f, g, h, i, age).toFixed(1),
+      getPhenotypicAge2(a, b, c, d, e, f, g, h, i, age).toFixed(1),
   ],
   ['VLDL', ['Triglyceride'], (triglyceride) => (triglyceride / 5).toFixed(0)],
   ['Age', [], (age) => age.toFixed(1)],
@@ -120,6 +119,7 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
         values[i] = null
       }
     } else {
+      const needsAge = name === 'Age' || name === 'PhenoAge1' || name === 'PhenoAge2'
       for (let i = 0; i < periods; i++) {
         let missing = false
         const fieldValues = Array<number>(numFields)
@@ -131,7 +131,7 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
           }
           const parsed =
             fields[j] === 'CRP-hs' && typeof v === 'string'
-              ? parseFiniteNumber(v.replace('<', ''))
+              ? parseFiniteNumber(v.trim().replace(/^<=?/, ''))
               : parseFiniteNumber(v)
           if (!Number.isFinite(parsed)) {
             missing = true
@@ -147,7 +147,9 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
             if (rawTgHdlRatios && fieldValues[1] !== 0) {
               rawTgHdlRatios[i] = fieldValues[0] / fieldValues[1]
             }
-            const computed = func(...fieldValues, getAge(dates[i]))
+            const computed = needsAge
+              ? func(...fieldValues, getAge(dates[i]))
+              : func(...fieldValues)
             values[i] = Number.isFinite(Number(computed)) ? computed : null
           } catch {
             values[i] = null
@@ -194,9 +196,6 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
       }
     }
 
-    if (!extra.originValues) {
-      extra.originValues = Array<string | number | null>(periods).fill(null)
-    }
     extra.inferred = true
     if (entryMap.has(name)) {
       const arr = entryMap.get(name)
@@ -208,7 +207,7 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
             arr[i] === undefined ||
             (typeof arr[i] === 'string' && String(arr[i]).trim() === '')
           if (values[i] !== null && isBlank) {
-            arr[i] = values[i] as any
+            arr[i] = values[i]
             if (existingExtra) {
               if (!existingExtra.inferredIndices) {
                 existingExtra.inferredIndices = Array<boolean>(periods).fill(false)
@@ -220,7 +219,7 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
       }
     } else {
       const unit = name === 'VLDL' ? 'mg/dL' : name === 'TIBC' ? 'µmol/L' : ''
-      data.push([name, values as any, unit, extra as any])
+      data.push([name, values, unit, extra as BioMarker[3]])
     }
   }
 

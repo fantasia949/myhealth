@@ -43,7 +43,8 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
     failureMessage: 'Failed to copy correlations to clipboard.',
   })
 
-  const correlations = useMemo(() => {
+  // alpha only filters visible correlations; keep raw stats cached across alpha changes.
+  const allCorrelations = useMemo(() => {
     if (!activeBiomarkerId) return []
 
     const biomarkerEntry = dataMap.get(activeBiomarkerId)
@@ -96,7 +97,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
 
     // Lazily build supplement vectors over valid indices only
     const suppVectors = new Map<string, Int8Array>()
-    const options = { alpha, alternative }
+    const options = { alpha: 0.05, alternative }
 
     for (let k = 0; k < count; k++) {
       const i = validIndices[k]
@@ -136,7 +137,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
       const rho = result.pcorr
       const pVal = result.pValue
 
-      if (rho !== undefined && !isNaN(rho) && pVal <= alpha) {
+      if (!Number.isNaN(rho)) {
         results.push({
           name: suppName,
           rho,
@@ -150,7 +151,12 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
       (a, b) =>
         a.pValue - b.pValue || Math.abs(b.rho) - Math.abs(a.rho) || a.name.localeCompare(b.name),
     )
-  }, [activeBiomarkerId, noteValues, dataMap, alpha, alternative, method])
+  }, [activeBiomarkerId, noteValues, dataMap, alternative, method])
+
+  const correlations = useMemo(
+    () => allCorrelations.filter((item) => item.pValue <= alpha),
+    [allCorrelations, alpha],
+  )
 
   const metricLabel = method === 'pearson' ? 'r' : 'Rho'
 
@@ -159,7 +165,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
       open={!!biomarkerId}
       onClose={onClose}
       title={`Correlations: ${activeBiomarkerId ?? ''}`}
-      panelClassName="w-full lg:w-1/3 bg-[#222222] text-dark-text border-l border-gray-700 flex flex-col"
+      panelClassName="w-full max-w-2xl bg-[#222222] text-dark-text border-l border-gray-700 flex flex-col"
       headerClassName="p-6 pb-2 border-b border-gray-700 flex justify-between items-center shrink-0 gap-2"
       headerActions={
         correlations.length > 0 ? (
@@ -174,7 +180,7 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                 const rows = correlations
                   .map(
                     (item) =>
-                      `${escapeTsvCell(item.name)}\t${item.count}\t${formatPValue(item.pValue)}\t${formatCoeff(item.rho, 3)}`,
+                      `${escapeTsvCell(item.name)}\t${item.count}\t${formatPValue(item.pValue, 6)}\t${formatCoeff(item.rho, 4, { signed: true })}`,
                   )
                   .join('\n')
                 return header + rows
@@ -252,7 +258,11 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                   <td className="py-2 px-2 text-sm text-right font-mono text-gray-400 whitespace-nowrap">
                     {item.count}
                   </td>
-                  <td className="py-2 px-2 text-sm text-right font-mono whitespace-nowrap text-green-400 font-bold">
+                  <td
+                    className={`py-2 px-2 text-sm text-right font-mono whitespace-nowrap ${
+                      item.pValue < 0.001 ? 'text-green-400 font-bold' : 'text-gray-300'
+                    }`}
+                  >
                     {formatPValue(item.pValue)}
                   </td>
                   <td className="py-2 pl-2 text-sm text-right font-mono text-gray-400 whitespace-nowrap">
@@ -264,11 +274,14 @@ const BiomarkerCorrelation = React.memo(({ biomarkerId, onClose }: BiomarkerCorr
                 <tr>
                   <td
                     colSpan={4}
-                    className="py-4 text-center text-sm text-gray-400"
+                    className="py-8 text-center text-sm text-gray-400"
                     role="status"
                     aria-live="polite"
                   >
-                    No correlations found (p &le; {alpha}).
+                    <div>No correlations found (p &le; {alpha}).</div>
+                    <div className="text-xs mt-1 text-gray-400">
+                      Try raising the Alpha threshold or switching the hypothesis.
+                    </div>
                   </td>
                 </tr>
               )}

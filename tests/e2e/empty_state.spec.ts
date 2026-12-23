@@ -7,7 +7,7 @@ test('Shows dynamic empty state and allows clearing filters', async ({ page }) =
   await page.waitForSelector('tbody tr')
 
   // Search for something that definitely doesn't exist
-  const searchInput = page.getByPlaceholder('Search')
+  const searchInput = page.locator('#search-biomarkers')
   await searchInput.click()
   await searchInput.fill('nonexistentdata123456')
 
@@ -18,7 +18,6 @@ test('Shows dynamic empty state and allows clearing filters', async ({ page }) =
 
   // Check rows count
   const rows = await page.locator('tbody tr').count()
-  console.log(`Rows count: ${rows}`)
   expect(rows).toBe(1) // The empty state row
 
   // Click Clear Filters button

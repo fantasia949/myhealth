@@ -68,7 +68,9 @@ export const askBioMarkers = async (
   }
 
   const tagText =
-    tag && tagDescription[tag] ? ` (the analysis is in context of ${tagDescription[tag]})` : ''
+    tag && Object.hasOwn(tagDescription, tag)
+      ? ` (the analysis is in context of ${tagDescription[tag]})`
+      : ''
 
   let content = `${PROMPT.ROLE}
 ${PROMPT.OBJECTIVE}
@@ -147,12 +149,17 @@ ${PROMPT.CONSTRAINS}`
     const candidates = Array.isArray(record?.candidates)
       ? (record.candidates as Array<{
           content?: { parts?: Array<{ text?: unknown; thought?: boolean }> }
+          finishReason?: unknown
         }>)
       : []
     const parts = Array.isArray(candidates[0]?.content?.parts) ? candidates[0].content.parts : []
-    const answerParts = parts.filter((part) => typeof part?.text === 'string' && !part.thought)
+    const answerParts = parts.filter(
+      (part) => typeof part?.text === 'string' && part.text.length > 0 && !part.thought,
+    )
     const fallbackParts =
-      answerParts.length > 0 ? answerParts : parts.filter((part) => typeof part?.text === 'string')
+      answerParts.length > 0
+        ? answerParts
+        : parts.filter((part) => typeof part?.text === 'string' && part.text.length > 0)
     const text =
       fallbackParts.length > 0
         ? fallbackParts.map((part) => part.text as string).join('\n')
@@ -165,11 +172,21 @@ ${PROMPT.CONSTRAINS}`
       typeof record?.error === 'object' && record.error !== null
         ? (record.error as { message?: unknown })
         : null
+    const promptFeedback =
+      typeof record?.promptFeedback === 'object' && record.promptFeedback !== null
+        ? (record.promptFeedback as { blockReason?: unknown })
+        : null
+    const reason =
+      (typeof promptFeedback?.blockReason === 'string' && promptFeedback.blockReason) ||
+      (typeof candidates[0]?.finishReason === 'string' && candidates[0].finishReason) ||
+      ''
     const errorMessage =
       (typeof errorObj?.message === 'string' && errorObj.message) ||
       (!response.ok
         ? `Gemini API request failed (${response.status} ${response.statusText})`
-        : 'No analysis returned by Gemini API')
+        : reason
+          ? `No analysis returned by Gemini API (${reason})`
+          : 'No analysis returned by Gemini API')
     throw new Error(errorMessage)
   } catch (err) {
     if (isAbortError(err) && timeout.isTimedOut()) {

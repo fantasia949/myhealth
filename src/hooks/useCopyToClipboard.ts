@@ -17,16 +17,22 @@ export function useCopyToClipboard({
   const [copyError, setCopyError] = useState<{ key: string; message: string } | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isMountedRef = useRef(true)
+  const copyRequestIdRef = useRef(0)
 
   useEffect(() => {
     isMountedRef.current = true
+    copyRequestIdRef.current++
     return () => {
       isMountedRef.current = false
-      if (timerRef.current) clearTimeout(timerRef.current)
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
     }
   }, [])
 
   const reset = useCallback(() => {
+    copyRequestIdRef.current++
     if (timerRef.current) {
       clearTimeout(timerRef.current)
       timerRef.current = null
@@ -37,26 +43,43 @@ export function useCopyToClipboard({
 
   const copy = useCallback(
     (getText: string | (() => string), overrideKey?: string) => {
+      const reqId = ++copyRequestIdRef.current
       const keyAtClick = overrideKey ?? key
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
       setCopyError(null)
       if (!navigator.clipboard?.writeText) {
         setCopyError({ key: keyAtClick, message: unavailableMessage })
         return
       }
-      const text = typeof getText === 'function' ? getText() : getText
+      let text: string
+      try {
+        text = typeof getText === 'function' ? getText() : getText
+      } catch (err) {
+        console.error('Failed to prepare clipboard text:', err)
+        if (isMountedRef.current && reqId === copyRequestIdRef.current) {
+          setCopyError({ key: keyAtClick, message: failureMessage })
+        }
+        return
+      }
       navigator.clipboard
         .writeText(text)
         .then(() => {
-          if (!isMountedRef.current) return
+          if (!isMountedRef.current || reqId !== copyRequestIdRef.current) return
           setCopiedFor(keyAtClick)
           if (timerRef.current) clearTimeout(timerRef.current)
           timerRef.current = setTimeout(() => {
-            if (isMountedRef.current) setCopiedFor(null)
+            timerRef.current = null
+            if (isMountedRef.current && reqId === copyRequestIdRef.current) {
+              setCopiedFor(null)
+            }
           }, resetMs)
         })
         .catch((err) => {
           console.error('Failed to copy to clipboard:', err)
-          if (isMountedRef.current) {
+          if (isMountedRef.current && reqId === copyRequestIdRef.current) {
             setCopyError({ key: keyAtClick, message: failureMessage })
           }
         })

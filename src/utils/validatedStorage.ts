@@ -2,6 +2,7 @@ import { createJSONStorage } from 'jotai/utils'
 
 export function createValidatedStorage<T>(sanitize: (value: unknown) => T) {
   const baseStorage = createJSONStorage<T>()
+  const baseSubscribe = baseStorage.subscribe
   return {
     ...baseStorage,
     getItem: (key: string, initialValue: T) => {
@@ -25,11 +26,11 @@ export function createValidatedStorage<T>(sanitize: (value: unknown) => T) {
         // Ignore storage removal errors in restricted environments
       }
     },
-    ...(baseStorage.subscribe
+    ...(baseSubscribe
       ? {
           subscribe: (key: string, callback: (value: T) => void, initialValue: T) => {
             try {
-              return baseStorage.subscribe!(key, (value) => callback(sanitize(value)), initialValue)
+              return baseSubscribe(key, (value) => callback(sanitize(value)), initialValue)
             } catch {
               return () => {}
             }

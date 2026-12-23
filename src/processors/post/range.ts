@@ -4,7 +4,7 @@ import type { Entry } from '../../types/biomarker'
 
 const MAX_VALUE = 9999
 
-const range: Record<string, number[]> = {
+export const range: Record<string, readonly [number, number]> = {
   Glucose: [3.9, 6.4],
   HbA1c: [4.2, 6.4],
   Uric: [202.3, 416.5],
@@ -107,7 +107,7 @@ const range: Record<string, number[]> = {
   'Lipoprotein - APO-B': [0, 90],
 }
 
-const strictRange: Record<string, number[]> = {
+export const strictRange: Record<string, readonly [number, number]> = {
   Glucose: [3.9, 4.7], // 70 - 85
   Uric: [210, 330], // 3.5 - 5.5
   Natri: [137, 142],
@@ -140,22 +140,20 @@ const CONVERTED_DISPLAY_UNITS: Record<string, string> = {
 }
 
 export default (entry: Entry, strict?: boolean): Entry => {
-  const [name, values, _unit, extra] = entry
+  const [name, values, unit, extra] = entry
   const appliedRange = strict ? { ...range, ...strictRange } : range
 
-  let rangeValues: (number | string)[] | undefined = Object.hasOwn(appliedRange, name)
-    ? appliedRange[name]
-    : undefined
-  if (rangeValues && extra) {
+  const baseRange = Object.hasOwn(appliedRange, name) ? appliedRange[name] : undefined
+  if (baseRange && extra) {
     const convert = Object.hasOwn(converter, name) ? converter[name] : undefined
-    const hasOpenMax = rangeValues.includes(MAX_VALUE)
+    const hasOpenMax = baseRange[0] === MAX_VALUE || baseRange[1] === MAX_VALUE
 
-    let min = rangeValues[0] as number
-    let max = rangeValues[1] as number
+    let min = baseRange[0]
+    let max = baseRange[1]
 
     const normalizedUnit =
-      typeof _unit === 'string'
-        ? _unit
+      typeof unit === 'string'
+        ? unit
             .trim()
             .replace(/\u03bc/g, '\u00b5')
             .toLowerCase()
@@ -167,17 +165,15 @@ export default (entry: Entry, strict?: boolean): Entry => {
       !!convert &&
       (Boolean(extra.originUnit) || (normalizedUnit !== '' && displayUnit === normalizedUnit))
 
+    let rangeValues: readonly (number | string)[] = baseRange
     if (shouldConvertRange) {
       if (min !== MAX_VALUE) min = +convert(min).toFixed(2)
       if (max !== MAX_VALUE) max = +convert(max).toFixed(2)
 
-      // Optimization: Replace array.map with a classic for loop and pre-allocated array.
-      const newRangeValues = Array<string | number>(rangeValues.length)
-      for (let i = 0; i < rangeValues.length; i++) {
-        const x = rangeValues[i]
-        newRangeValues[i] = x !== MAX_VALUE ? convert(x as number).toFixed(2) : '-'
-      }
-      rangeValues = newRangeValues
+      rangeValues = [
+        baseRange[0] !== MAX_VALUE ? convert(baseRange[0]).toFixed(2) : '-',
+        baseRange[1] !== MAX_VALUE ? convert(baseRange[1]).toFixed(2) : '-',
+      ]
     }
 
     if (hasOpenMax) {

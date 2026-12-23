@@ -34,8 +34,16 @@ test('Ask AI button shows spinner when clicked', async ({ page }) => {
   // Click the button
   await askButton.click()
 
-  // Verify the spinner SVG is present inside the Ask AI button and it is disabled while loading
-  const spinner = askButton.locator('svg[class*="animate-spin"]')
+  // Verify the button switches to cancel mode, shows the spinner SVG, and stays enabled to cancel
+  const cancelButton = page.getByRole('button', {
+    name: 'Analyzing biomarkers — click to cancel',
+  })
+  await expect(cancelButton).toBeVisible()
+  await expect(cancelButton).toBeEnabled()
+  const spinner = cancelButton.locator('svg[class*="animate-spin"]')
   await expect(spinner).toBeVisible()
-  await expect(askButton).toBeDisabled()
+
+  // Clicking cancel aborts the in-flight request and restores "Ask AI"
+  await cancelButton.click()
+  await expect(page.getByRole('button', { name: 'Ask AI' })).toBeVisible()
 })

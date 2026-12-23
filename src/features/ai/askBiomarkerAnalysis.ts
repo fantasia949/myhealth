@@ -1,8 +1,10 @@
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../config/correlations'
 import { formattedLabels } from '../../data'
-import { calculateSpearman, parseFiniteNumber } from '../../processors/stats'
+import { extractPairedValues } from '../../processors/correlationHelpers'
+import { calculateSpearman } from '../../processors/stats'
 import { askBioMarkers } from '../../service/askAI'
 import type { BioMarker } from '../../types/biomarker'
+import { formatCoeff, formatPValue } from '../../utils/format'
 
 interface AskBiomarkerAnalysisParams {
   selected: string[]
@@ -76,23 +78,8 @@ function buildRelatedContext(
   const yBuf = new Float64Array(maxLen)
 
   for (const source of selectedEntries) {
-    const sourceValues = source[1]
-    const sourceInferred = source[3]?.inferredIndices
     for (const target of candidates) {
-      const targetValues = target[1]
-      const targetInferred = target[3]?.inferredIndices
-      const len = Math.min(sourceValues.length, targetValues.length)
-      let count = 0
-      for (let k = 0; k < len; k++) {
-        if (sourceInferred?.[k] || targetInferred?.[k]) continue
-        const sNum = parseFiniteNumber(sourceValues[k])
-        const tNum = parseFiniteNumber(targetValues[k])
-        if (!Number.isNaN(sNum) && !Number.isNaN(tNum)) {
-          xBuf[count] = sNum
-          yBuf[count] = tNum
-          count++
-        }
-      }
+      const count = extractPairedValues(source, target, xBuf, yBuf)
       if (count < 4) continue
 
       const res = calculateSpearman(xBuf.subarray(0, count), yBuf.subarray(0, count), options)
@@ -114,7 +101,7 @@ function buildRelatedContext(
             ? ` on ${formattedLabels[latest.index]}`
             : ''
         related.set(target[0], {
-          line: `- ${target[0]}: ${latest.value}${unit ? ` ${unit}` : ''}${dateNote} (Correlation: ${res.pcorr.toFixed(2)}, P-Value: ${res.pValue.toFixed(4)})`,
+          line: `- ${target[0]}: ${latest.value}${unit ? ` ${unit}` : ''}${dateNote} (Correlation: ${formatCoeff(res.pcorr)}, P-Value: ${formatPValue(res.pValue)})`,
           pValue: res.pValue,
           absR,
         })
@@ -123,9 +110,12 @@ function buildRelatedContext(
   }
 
   if (related.size === 0) return undefined
+  const topRelated = Array.from(related.values())
+    .sort((a, b) => a.pValue - b.pValue || b.absR - a.absR)
+    .slice(0, 25)
   return (
     'Related Biomarkers (Significant Correlations):\n' +
-    Array.from(related.values(), (item) => item.line).join('\n')
+    topRelated.map((item) => item.line).join('\n')
   )
 }
 

@@ -1,53 +1,50 @@
 import {
-  createFilteredRowModel,
   createColumnHelper,
   createGroupedRowModel,
   createExpandedRowModel,
   tableFeatures,
-  filterFns,
-  columnFilteringFeature,
   rowExpandingFeature,
   columnGroupingFeature,
-  rowSelectionFeature,
   columnVisibilityFeature,
+  type ColumnDef,
 } from '@tanstack/react-table'
 import { labels } from '../../data'
 import type { DisplayedEntry } from './types'
 
+export interface TableMeta {
+  allSelected?: boolean
+  someSelected?: boolean
+  hasRows?: boolean
+  onToggleAll?: () => void
+  showOrigColumns?: boolean
+  onOriginValueToggle?: (checked: boolean) => void
+}
+
 export const tableSetupFeatures = tableFeatures({
-  columnFilteringFeature,
   rowExpandingFeature,
   columnGroupingFeature,
-  rowSelectionFeature,
   columnVisibilityFeature,
-  filteredRowModel: createFilteredRowModel(),
   groupedRowModel: createGroupedRowModel(),
   expandedRowModel: createExpandedRowModel(),
-  filterFns,
 })
 
 type TableFeaturesType = typeof tableSetupFeatures
 const columnHelper = createColumnHelper<TableFeaturesType, DisplayedEntry>()
 
-function getKeyFromTime(label: string) {
-  return label.slice(0, 2) + '/' + label.slice(2, 4)
+export function formatShortDateLabel(label: string) {
+  return label.length >= 4 ? `${label.slice(0, 2)}/${label.slice(2, 4)}` : label
 }
 
-export const columns: any[] = [
+// Heterogeneous column defs require `any` value type due to TanStack Table's TValue invariance.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const columns: ColumnDef<TableFeaturesType, DisplayedEntry, any>[] = [
   columnHelper.display({
     id: 'selection',
     meta: {
       className: 'w-[40px] min-w-[40px] max-w-[40px]',
     },
     header: ({ table }) => {
-      const meta = table.options.meta as
-        | {
-            allSelected?: boolean
-            someSelected?: boolean
-            hasRows?: boolean
-            onToggleAll?: () => void
-          }
-        | undefined
+      const meta = table.options.meta as TableMeta | undefined
       const isDisabled = meta?.hasRows === false
       return (
         <label className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center cursor-pointer has-[:disabled]:cursor-not-allowed">
@@ -82,10 +79,8 @@ export const columns: any[] = [
     header: 'Name',
   }),
   ...(() => {
-    // Optimization: Replace labels.map() with a classic for-loop and dense array.
-    // This avoids closure allocation overhead and V8 'holey' array de-optimization.
     const numLabels = labels.length
-    const result: any[] = []
+    const result = []
     for (let index = 0; index < numLabels; index++) {
       const label = labels[index]
       const dist = numLabels - 1 - index
@@ -95,9 +90,9 @@ export const columns: any[] = [
       else if (dist > 4) className = 'hidden lg:table-cell'
 
       result.push(
-        columnHelper.accessor((row) => row[label as keyof typeof row] ?? row.values[index], {
+        columnHelper.accessor((row) => row.values[index], {
           id: label,
-          header: getKeyFromTime(label),
+          header: formatShortDateLabel(label),
           meta: {
             isRecord: true,
             isLatest: index === numLabels - 1,
@@ -128,13 +123,11 @@ export const columns: any[] = [
   }),
   columnHelper.accessor('unit', {
     header: ({ table }) => {
-      const meta = table.options.meta as
-        | { showOrigColumns?: boolean; onOriginValueToggle?: (checked: boolean) => void }
-        | undefined
+      const meta = table.options.meta as TableMeta | undefined
       return (
         <label
           htmlFor="toggle-origin"
-          className="flex items-center gap-2 cursor-pointer"
+          className="min-h-[24px] inline-flex items-center gap-2 cursor-pointer"
           onClick={(e) => e.stopPropagation()}
         >
           <span>Unit</span>
@@ -142,7 +135,7 @@ export const columns: any[] = [
             <input
               id="toggle-origin"
               type="checkbox"
-              className="w-3 h-3 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+              className="w-3.5 h-3.5 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               aria-label="Toggle origin values"
               title="Toggle origin values"
               checked={!!meta?.showOrigColumns}

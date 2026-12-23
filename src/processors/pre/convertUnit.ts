@@ -1,4 +1,5 @@
 import type { Entry } from '../../types/biomarker'
+import { parseFiniteNumber } from '../stats'
 
 export const converter: Record<string, (value: number) => number> = {
   Glucose: (value) => value * 18,
@@ -14,15 +15,6 @@ export const converter: Record<string, (value: number) => number> = {
   Albumin: (value) => value / 10,
 }
 
-const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
-
-const parseStrictNumber = (raw: string): number => {
-  const trimmed = raw.trim()
-  if (!trimmed || !STRICT_DECIMAL_RE.test(trimmed)) return NaN
-  const num = Number(trimmed)
-  return Number.isFinite(num) ? num : NaN
-}
-
 const valueMapper = (
   val: string | undefined,
   rawUnit: string,
@@ -34,7 +26,7 @@ const valueMapper = (
 
   let unit = rawUnit ? rawUnit.trim().replace(/\u03bc/g, '\u00b5') : ''
   const unitLower = unit.toLowerCase()
-  let value = parseStrictNumber(String(val))
+  let value = parseFiniteNumber(String(val))
   if (Number.isNaN(value)) {
     return [val, unit, undefined, undefined]
   }

@@ -1,6 +1,6 @@
 import { atom } from 'jotai'
 import { atomWithStorage, unwrap } from 'jotai/utils'
-import { loadData, labels } from '../data'
+import { loadData, labels, formattedLabels } from '../data'
 import { processBiomarkers, processTime } from '../processors'
 import { parseFiniteNumber, rankData } from '../processors/stats'
 import { ALLOWED_GEMINI_MODELS } from '../service/askAI'
@@ -22,6 +22,19 @@ export const noteValuesAtom = atom((get): NoteRecord[] => {
   const notes = get(notesAtom)
   if (Object.keys(notes).length === 0) return []
   return labels.map((label) => notes[label] ?? { date: label, items: [], supps: [] })
+})
+
+export const suppChangeDatesAtom = atom<{ xAxis: string; name: string }[]>((get) => {
+  const noteValues = get(noteValuesAtom)
+  const dates: { xAxis: string; name: string }[] = []
+  const limit = Math.min(noteValues.length, formattedLabels.length)
+  for (let i = 0; i < limit; i++) {
+    const items = noteValues[i]?.items
+    if (items && items.length > 0) {
+      dates.push({ xAxis: formattedLabels[i], name: items.join(', ') })
+    }
+  }
+  return dates
 })
 
 export const dataAtom = unwrap(getBioMarkersAtom, () => [] as BioMarker[])
@@ -113,7 +126,7 @@ export const visibleDataAtom = atom((get) => {
         continue
       }
 
-      const title = extra.normalizedTitle!
+      const title = extra.normalizedTitle ?? entry[0].toLowerCase()
       let matched = false
       for (let j = 0; j < wordsLen; j++) {
         if (title.includes(words[j])) {
@@ -139,7 +152,7 @@ const sanitizeAiModel = (value: unknown): string =>
 const validatedAiModelStorage = createValidatedStorage(sanitizeAiModel)
 
 const sanitizeNullableString = (value: unknown): string | null =>
-  typeof value === 'string' ? value : null
+  typeof value === 'string' && value.trim() !== '' ? value : null
 
 const validatedNullableStringStorage = createValidatedStorage(sanitizeNullableString)
 

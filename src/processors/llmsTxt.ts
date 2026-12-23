@@ -103,12 +103,14 @@ function isPhenoAgeEntry(name: string, categoryKey: string): boolean {
 }
 
 function formatCorrelation(r: number): string {
+  if (!Number.isFinite(r)) return 'N/A'
   const rounded = r.toFixed(3)
   if (rounded === '-0.000' || rounded === '0.000') return '0.000'
   return r > 0 ? `+${rounded}` : rounded
 }
 
 function formatPValue(pValue: number): string {
+  if (!Number.isFinite(pValue) || pValue < 0 || pValue > 1) return 'N/A'
   if (pValue === 0 || pValue < 1e-16) {
     return '<1e-16'
   }
@@ -221,6 +223,19 @@ function computeSignificantCorrelations(
   return pairs
 }
 
+interface NormalizedResult {
+  normalized: NormalizedBiomarker[]
+  isoDates: string[]
+  latestDrawIndex: number
+  prevDrawIndex: number
+  totalDates: number
+}
+
+interface InternalLlmsTxtOptions extends LlmsTxtOptions {
+  precomputedCorrelations?: CorrelationPair[]
+  preNormalized?: NormalizedResult
+}
+
 /**
  * Generates an llms.txt Markdown document summarizing non-inferred biomarkers
  * present in the latest blood draw alongside their previous draw values and
@@ -231,15 +246,64 @@ export function generateLlmsTxt(
   dates: string[],
   options: LlmsTxtOptions = {},
 ): string {
+  return buildLlmsTxt(biomarkers, dates, options)
+}
+
+/**
+ * Generates both concise `llms.txt` and complete `llms-full.txt` while running
+ * the normalization and O(N²) pairwise Spearman correlation passes only once.
+ */
+export function generateLlmsTxtPair(
+  biomarkers: BioMarker[],
+  dates: string[],
+  options: Pick<LlmsTxtOptions, 'fullHistoryPath' | 'title' | 'minCorrelationSamples'> = {},
+): { llmsTxt: string; llmsFullTxt: string } {
   const {
-    includeFullHistory = false,
-    fullHistoryPath,
+    fullHistoryPath = '/llms-full.txt',
     title = 'MyHealth',
-    correlationAlpha = includeFullHistory ? 0.05 : 0.01,
-    minAbsCorrelation = includeFullHistory ? 0.4 : 0.5,
     minCorrelationSamples = 6,
   } = options
+  const fullAlpha = 0.05
+  const fullMinAbs = 0.4
+  const conciseAlpha = 0.01
+  const conciseMinAbs = 0.5
 
+  const preNormalized = normalizeBiomarkers(biomarkers, dates)
+  const fullPairs = computeSignificantCorrelations(
+    preNormalized.normalized,
+    preNormalized.totalDates,
+    fullAlpha,
+    fullMinAbs,
+    minCorrelationSamples,
+  )
+  const concisePairs = fullPairs.filter(
+    (p) => p.pValue <= conciseAlpha && Math.abs(p.r) >= conciseMinAbs,
+  )
+
+  return {
+    llmsTxt: buildLlmsTxt(biomarkers, dates, {
+      includeFullHistory: false,
+      fullHistoryPath,
+      title,
+      correlationAlpha: conciseAlpha,
+      minAbsCorrelation: conciseMinAbs,
+      minCorrelationSamples,
+      precomputedCorrelations: concisePairs,
+      preNormalized,
+    }),
+    llmsFullTxt: buildLlmsTxt(biomarkers, dates, {
+      includeFullHistory: true,
+      title,
+      correlationAlpha: fullAlpha,
+      minAbsCorrelation: fullMinAbs,
+      minCorrelationSamples,
+      precomputedCorrelations: fullPairs,
+      preNormalized,
+    }),
+  }
+}
+
+function normalizeBiomarkers(biomarkers: BioMarker[], dates: string[]) {
   const isoDates = dates.map(formatIsoDate)
   const latestDrawIndex = isoDates.length - 1
   const prevDrawIndex = latestDrawIndex - 1
@@ -332,6 +396,28 @@ export function generateLlmsTxt(
     }
   }
 
+  return { normalized, isoDates, latestDrawIndex, prevDrawIndex, totalDates: isoDates.length }
+}
+
+function buildLlmsTxt(
+  biomarkers: BioMarker[],
+  dates: string[],
+  options: InternalLlmsTxtOptions = {},
+): string {
+  const {
+    includeFullHistory = false,
+    fullHistoryPath,
+    title = 'MyHealth',
+    correlationAlpha = includeFullHistory ? 0.05 : 0.01,
+    minAbsCorrelation = includeFullHistory ? 0.4 : 0.5,
+    minCorrelationSamples = 6,
+    precomputedCorrelations,
+    preNormalized,
+  } = options
+
+  const { normalized, isoDates, latestDrawIndex, prevDrawIndex } =
+    preNormalized ?? normalizeBiomarkers(biomarkers, dates)
+
   // Group by categoryKey in canonical order (numeric categories 1-9, then b-Others)
   const categoryMap = new Map<string, NormalizedBiomarker[]>()
   for (let i = 0; i < normalized.length; i++) {
@@ -358,13 +444,15 @@ export function generateLlmsTxt(
     }
   }
 
-  const correlationPairs = computeSignificantCorrelations(
-    normalized,
-    isoDates.length,
-    correlationAlpha,
-    minAbsCorrelation,
-    minCorrelationSamples,
-  )
+  const correlationPairs =
+    precomputedCorrelations ??
+    computeSignificantCorrelations(
+      normalized,
+      isoDates.length,
+      correlationAlpha,
+      minAbsCorrelation,
+      minCorrelationSamples,
+    )
 
   const lines: string[] = []
   lines.push(`# ${title.replaceAll(/\r?\n/g, ' ')}`)
@@ -377,9 +465,9 @@ export function generateLlmsTxt(
   // Overview section
   lines.push('## Overview')
   lines.push('')
-  lines.push(`- **Latest blood draw date**: ${latestDrawDate}`)
+  lines.push(`- **Latest blood draw date**: ${escapeCell(latestDrawDate)}`)
   if (prevDrawDate) {
-    lines.push(`- **Previous blood draw date**: ${prevDrawDate}`)
+    lines.push(`- **Previous blood draw date**: ${escapeCell(prevDrawDate)}`)
   }
   lines.push(
     '- **Conventions**: Values use dashboard display units (with original lab units in parentheses in Latest/Previous columns when unit-converted). If a biomarker was not tested on the immediately preceding draw, its most recent prior value is shown with its date.',
@@ -399,8 +487,8 @@ export function generateLlmsTxt(
   lines.push('## Biomarkers by Category')
   lines.push('')
 
-  const latestHeader = `Latest (${latestDrawDate})`
-  const prevHeader = prevDrawDate ? `Previous (${prevDrawDate})` : 'Previous'
+  const latestHeader = `Latest (${escapeCell(latestDrawDate)})`
+  const prevHeader = prevDrawDate ? `Previous (${escapeCell(prevDrawDate)})` : 'Previous'
 
   for (let c = 0; c < sortedCategoryKeys.length; c++) {
     const categoryKey = sortedCategoryKeys[c]

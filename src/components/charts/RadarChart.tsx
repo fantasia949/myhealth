@@ -5,7 +5,7 @@ import { CHART_PALETTE } from '../../config/chartPalette'
 import { DARK_TOOLTIP_STYLE } from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
-import { stripTagPrefix } from '../../utils/format'
+import { parseRangeString, stripTagPrefix } from '../../utils/format'
 import EChart from './EChart'
 
 interface RadarChartProps {
@@ -21,10 +21,13 @@ export default memo(({ data, tag }: RadarChartProps) => {
       name: string
       max: number
       min: number
-      _actualValue: number
-      _unit: string
-      _range: string
-      _isNotOptimal: boolean
+    }[] = []
+    const indicatorMeta: {
+      name: string
+      actualValue: number
+      unit: string
+      range: string
+      isNotOptimal: boolean
     }[] = []
     const values: number[] = []
 
@@ -48,31 +51,19 @@ export default memo(({ data, tag }: RadarChartProps) => {
 
       if (latestValue !== null && extra && typeof extra.range === 'string') {
         const rangeStr = extra.range
-        let min = 0
-        let max = latestValue * 2
-
-        if (rangeStr.includes(' - ')) {
-          const parts = rangeStr.split(' - ')
-          min = parseFloat(parts[0])
-          max = parseFloat(parts[1])
-        } else if (rangeStr.startsWith('>=')) {
-          min = parseFloat(rangeStr.slice(2))
+        const parsed = parseRangeString(rangeStr)
+        if (parsed.min === undefined && parsed.max === undefined) continue
+        let min = parsed.min ?? (parsed.max !== undefined && parsed.max < 0 ? parsed.max * 2 : 0)
+        let max = parsed.max ?? latestValue * 2
+        if (parsed.min !== undefined && parsed.max === undefined) {
           max = Math.max(min * 2, latestValue * 1.5, min + 1)
-        } else if (rangeStr.startsWith('>')) {
-          min = parseFloat(rangeStr.slice(1))
-          max = Math.max(min * 2, latestValue * 1.5, min + 1)
-        } else if (rangeStr.startsWith('<=')) {
-          max = parseFloat(rangeStr.slice(2))
-        } else if (rangeStr.startsWith('<')) {
-          max = parseFloat(rangeStr.slice(1))
         }
-
-        if (Number.isNaN(min) || Number.isNaN(max)) continue
 
         const rawSpan = Math.abs(max - min)
         const span = rawSpan > 0 ? rawSpan : Math.max(Math.abs(max), 1)
         let paddedMax = Math.max(max + span * 0.2, latestValue)
-        const paddedMin = Math.min(Math.max(0, min - span * 0.2), latestValue)
+        const baseMin = min - span * 0.2
+        const paddedMin = Math.min(min >= 0 ? Math.max(0, baseMin) : baseMin, latestValue)
         if (paddedMax <= paddedMin) {
           paddedMax = paddedMin + (span > 0 ? span * 0.2 : 1)
         }
@@ -81,10 +72,13 @@ export default memo(({ data, tag }: RadarChartProps) => {
           name,
           max: paddedMax,
           min: paddedMin,
-          _actualValue: latestValue,
-          _unit: unit,
-          _range: rangeStr,
-          _isNotOptimal:
+        })
+        indicatorMeta.push({
+          name,
+          actualValue: latestValue,
+          unit,
+          range: rangeStr,
+          isNotOptimal:
             extra.optimality && extra.optimality.length > latestIndex
               ? extra.optimality[latestIndex]
               : false,
@@ -109,11 +103,14 @@ export default memo(({ data, tag }: RadarChartProps) => {
             const paramValues = Array.isArray(p?.value) ? p.value : null
             if (!paramValues) return ''
             let html = `<strong>${escapeHtml(displayTag)} Analysis</strong><br/>`
-            for (let idx = 0; idx < indicators.length; idx++) {
-              const indicator = indicators[idx]
-              const val = escapeHtml(paramValues[idx] ?? indicator._actualValue)
-              const color = indicator._isNotOptimal ? '#f87171' : CHART_PALETTE[2]
-              html += `<span style="color:${color}">${escapeHtml(indicator.name)}</span>: ${val} ${escapeHtml(indicator._unit)} <span style="color:#888;font-size:12px;">(Range: ${escapeHtml(indicator._range)})</span><br/>`
+            for (let idx = 0; idx < indicatorMeta.length; idx++) {
+              const meta = indicatorMeta[idx]
+              const rawNum = Number(paramValues[idx] ?? meta.actualValue)
+              const val = Number.isFinite(rawNum)
+                ? String(Number(rawNum.toPrecision(4)))
+                : escapeHtml(paramValues[idx] ?? meta.actualValue)
+              const color = meta.isNotOptimal ? '#f87171' : CHART_PALETTE[2]
+              html += `<span style="color:${color}">${escapeHtml(meta.name)}</span>: ${val} ${escapeHtml(meta.unit)} <span style="color:#888;font-size:12px;">(Range: ${escapeHtml(meta.range)})</span><br/>`
             }
             return html
           },
@@ -171,7 +168,7 @@ export default memo(({ data, tag }: RadarChartProps) => {
     if (options.insufficientCount > 0) {
       return (
         <div
-          className="w-full my-4 py-8 px-4 text-center text-sm text-gray-400 italic border border-dashed border-[#3a3a3a80] rounded-lg"
+          className="w-full my-4 py-8 px-4 text-center text-sm text-gray-300 bg-dark-bg/80 backdrop-blur-sm italic border border-dashed border-[#3a3a3a80] rounded-lg"
           role="status"
           aria-live="polite"
         >

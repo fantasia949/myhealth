@@ -4,6 +4,7 @@ import type { CallbackDataParams } from 'echarts/types/dist/shared'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { formatCoeff, formatPValue } from '../../../utils/format'
 import EChart from '../../../components/charts/EChart'
 import InfoTooltip from '../../../components/ui/InfoTooltip'
 
@@ -16,6 +17,7 @@ interface CorrelationPolarScatterProps {
 export default React.memo(({ target, correlations, alpha }: CorrelationPolarScatterProps) => {
   const chartOption = useMemo<EChartsOption>(() => {
     if (!correlations || correlations.length === 0) return {}
+    const safeAlpha = Number.isFinite(alpha) && alpha > 0 ? alpha : 0.05
 
     const polarData: {
       name: string
@@ -26,8 +28,9 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
 
     for (let i = 0; i < correlations.length; i++) {
       const [name, pValue, coeff] = correlations[i]
+      if (!Number.isFinite(pValue) || !Number.isFinite(coeff)) continue
       const radius = Math.abs(coeff)
-      const sigRatio = Math.min(pValue / alpha, 1)
+      const sigRatio = Math.max(0, Math.min(pValue / safeAlpha, 1))
       const angle = coeff >= 0 ? sigRatio * 90 : 180 + sigRatio * 90
 
       polarData.push({
@@ -63,8 +66,8 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
 
           return `
             <div style="font-weight:bold;margin-bottom:4px;">${name} (Target: ${escapeHtml(target)})</div>
-            <div>Coefficient: <span style="color:${coeff >= 0 ? '#60a5fa' : '#f87171'}">${coeff.toFixed(4)}</span></div>
-            <div>P-Value: ${pVal.toExponential(4)}</div>
+            <div>Coefficient: <span style="color:${coeff >= 0 ? '#60a5fa' : '#f87171'}">${formatCoeff(coeff, 4, { signed: true })}</span></div>
+            <div>P-Value: ${formatPValue(pVal, 4)}</div>
             <div style="margin-top:4px;font-size:11px;color:#999;">
               Radius: ${Number.isFinite(radius) ? radius.toFixed(2) : 'N/A'} | Angle: ${Number.isFinite(angle) ? angle.toFixed(1) : 'N/A'}°
             </div>
@@ -171,7 +174,6 @@ export default React.memo(({ target, correlations, alpha }: CorrelationPolarScat
           style={{ height: '100%', width: '100%' }}
           notMerge={true}
           theme="dark"
-          opts={{ renderer: 'svg' }}
         />
       </div>
     </div>

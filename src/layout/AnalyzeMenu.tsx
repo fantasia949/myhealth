@@ -66,7 +66,7 @@ export default React.memo(function AnalyzeMenu({
             }}
             className={cn(
               'min-h-[24px] flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all',
-              'bg-accent text-white hover:bg-accent/90 shadow-sm shadow-accent/20',
+              'bg-accent text-white hover:bg-accent/90 shadow-sm shadow-accent/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
               'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
             )}
           >
@@ -104,8 +104,11 @@ export default React.memo(function AnalyzeMenu({
                       close()
                     }}
                     disabled={selectedCount === 0}
+                    title={
+                      selectedCount === 0 ? 'Select at least 1 biomarker to visualize' : undefined
+                    }
                     className={cn(
-                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
                     )}
@@ -121,8 +124,13 @@ export default React.memo(function AnalyzeMenu({
                       close()
                     }}
                     disabled={selectedCount !== 2}
+                    title={
+                      selectedCount !== 2
+                        ? 'Select exactly 2 biomarkers to calculate p-value'
+                        : undefined
+                    }
                     className={cn(
-                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
                     )}
@@ -141,10 +149,13 @@ export default React.memo(function AnalyzeMenu({
                       onToggleMatrixView()
                       close()
                     }}
-                    disabled={filterTag == null}
+                    disabled={filterTag === null}
+                    title={
+                      filterTag === null ? 'Select a category tag to open the matrix' : undefined
+                    }
                     aria-pressed={isMatrixViewOpen}
                     className={cn(
-                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                       isMatrixViewOpen ? 'text-blue-400 font-semibold' : '',
                       'disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300',
@@ -168,7 +179,7 @@ export default React.memo(function AnalyzeMenu({
                     }}
                     aria-pressed={isNetworkViewOpen}
                     className={cn(
-                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                      'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                       isNetworkViewOpen ? 'text-blue-400 font-semibold' : '',
                     )}
@@ -192,7 +203,7 @@ export default React.memo(function AnalyzeMenu({
                       }}
                       aria-pressed={!!isEvolutionViewOpen}
                       className={cn(
-                        'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                        'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                         'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                         isEvolutionViewOpen ? 'text-blue-400 font-semibold' : '',
                       )}
@@ -216,7 +227,7 @@ export default React.memo(function AnalyzeMenu({
                         close()
                       }}
                       className={cn(
-                        'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                        'flex w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                         'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                       )}
                     >
@@ -235,7 +246,7 @@ export default React.memo(function AnalyzeMenu({
                       setActiveSubMenu('supplements')
                     }}
                     className={cn(
-                      'flex w-full items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors text-left',
+                      'flex w-full items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                       'text-gray-300 hover:bg-gray-800/80 hover:text-white',
                     )}
                   >
@@ -255,7 +266,7 @@ export default React.memo(function AnalyzeMenu({
                       focusOnSubmenuChangeRef.current = true
                       setActiveSubMenu('main')
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-300 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                    className="min-h-[24px] flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold text-gray-300 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
                   >
                     <ArrowLeftIcon className="h-3 w-3" aria-hidden="true" />
                     Back
@@ -265,7 +276,7 @@ export default React.memo(function AnalyzeMenu({
                     Select Supplement
                   </div>
 
-                  <div className="max-h-56 overflow-y-auto no-scrollbar space-y-0.5">
+                  <div className="max-h-56 overflow-y-auto space-y-0.5">
                     {uniqueSupplements.length === 0 ? (
                       <div className="px-3 py-2 text-xs text-gray-400 italic">
                         No supplements recorded.
@@ -279,7 +290,7 @@ export default React.memo(function AnalyzeMenu({
                             onSupplementCorrelation(supp)
                             close()
                           }}
-                          className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
+                          className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           {supp}
                         </button>

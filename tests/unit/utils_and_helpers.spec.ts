@@ -1,7 +1,16 @@
 import { test, expect } from '@playwright/test'
 import { parseGistFilename } from '../../src/utils/gistFilename'
-import { formatCoeff, formatPValue, stripTagPrefix } from '../../src/utils/format'
+import {
+  formatCoeff,
+  formatPValue,
+  parseRangeString,
+  selectTopK,
+  stripTagPrefix,
+} from '../../src/utils/format'
 import { getErrorMessage, isAbortError } from '../../src/utils/error'
+import { createTimeoutController } from '../../src/utils/fetchTimeout'
+import { createValidatedStorage } from '../../src/utils/validatedStorage'
+import { fetchQuickNote, getGistFiles, saveQuickNote } from '../../src/service/gist'
 import { deterministicKMeans } from '../../src/features/analysis/kMeans'
 import {
   extractPairedFromParsed,
@@ -171,5 +180,143 @@ test.describe('format and error helpers', () => {
     expect(isAbortError({ name: 'AbortError' })).toBe(true)
     expect(isAbortError(new Error('other'))).toBe(false)
     expect(isAbortError(null)).toBe(false)
+  })
+
+  test('formatPValue rejects negative p-values and parseRangeString / selectTopK handle edges', () => {
+    expect(formatPValue(-0.01)).toBe('N/A')
+    expect(formatPValue(0)).toBe('< 0.0001')
+
+    expect(parseRangeString('10 - 20')).toEqual({ min: 10, max: 20 })
+    expect(parseRangeString('>= 5.5')).toEqual({ min: 5.5, max: undefined })
+    expect(parseRangeString('<=100')).toEqual({ min: undefined, max: 100 })
+    expect(parseRangeString('> 0')).toEqual({ min: 0, max: undefined })
+    expect(parseRangeString('< 1.5')).toEqual({ min: undefined, max: 1.5 })
+    expect(parseRangeString(undefined)).toEqual({ min: undefined, max: undefined })
+    expect(parseRangeString('invalid')).toEqual({ min: undefined, max: undefined })
+
+    const items = [
+      { id: 'a', score: 0.2 },
+      { id: 'b', score: -0.9 },
+      { id: 'c', score: Number.NaN },
+      { id: 'd', score: 0.5 },
+      { id: 'e', score: 0.7 },
+    ]
+    expect(selectTopK(items, 2, (x) => Math.abs(x.score)).map((x) => x.id)).toEqual(['b', 'e'])
+    expect(selectTopK(items, 0, (x) => Math.abs(x.score))).toEqual([])
+    expect(selectTopK([], 3, (x: { score: number }) => x.score)).toEqual([])
+  })
+})
+
+test.describe('deterministicKMeans edge cases', () => {
+  test('handles empty array, NaN k, and empty-cluster re-seeding cleanly', () => {
+    expect(deterministicKMeans([], 3)).toEqual([])
+    expect(
+      deterministicKMeans(
+        [
+          [1, 2],
+          [3, 4],
+        ],
+        Number.NaN,
+      ),
+    ).toEqual([0, 0])
+    const res = deterministicKMeans(
+      [
+        [0, 0],
+        [0.1, 0],
+        [10, 10],
+        [10, 10],
+        [100, 100],
+      ],
+      3,
+    )
+    expect(new Set(res).size).toBe(3)
+    expect(res).toEqual([0, 0, 1, 1, 2])
+  })
+})
+
+test.describe('createTimeoutController and validatedStorage', () => {
+  test('createTimeoutController aborts on timeout, mirrors caller abort, and cleans up', async () => {
+    const timed = createTimeoutController(undefined, 15)
+    expect(timed.isTimedOut()).toBe(false)
+    await new Promise<void>((resolve) => {
+      timed.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    expect(timed.signal.aborted).toBe(true)
+    expect(timed.isTimedOut()).toBe(true)
+    timed.cleanup()
+
+    const caller = new AbortController()
+    const linked = createTimeoutController(caller.signal, 1000)
+    expect(linked.signal.aborted).toBe(false)
+    caller.abort()
+    expect(linked.signal.aborted).toBe(true)
+    expect(linked.isTimedOut()).toBe(false)
+    linked.cleanup()
+  })
+
+  test('createValidatedStorage sanitizes invalid values and falls back on corrupted JSON', () => {
+    const map = new Map<string, string>()
+    const originalWindow = (globalThis as { window?: unknown }).window
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+      removeItem: (k: string) => {
+        map.delete(k)
+      },
+      clear: () => map.clear(),
+    }
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { localStorage: mockStorage },
+    })
+    try {
+      const storage = createValidatedStorage<'a' | 'b'>((v) => (v === 'a' || v === 'b' ? v : 'a'))
+      map.set('k', JSON.stringify('invalid'))
+      expect(storage.getItem('k', 'a')).toBe('a')
+      map.set('k', '{broken')
+      expect(storage.getItem('k', 'b')).toBe('b')
+      storage.setItem('k', 'b')
+      expect(storage.getItem('k', 'a')).toBe('b')
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window
+      } else {
+        Object.defineProperty(globalThis, 'window', {
+          configurable: true,
+          value: originalWindow,
+        })
+      }
+    }
+  })
+})
+
+test.describe('gist service guards', () => {
+  test('rejects JSON array payloads and saves quick notes with PATCH', async () => {
+    const originalFetch = globalThis.fetch
+    const calls: Array<{ method: string; url: string }> = []
+    try {
+      globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+        calls.push({ method: init?.method ?? 'GET', url: String(url) })
+        if (init?.method === 'PATCH') {
+          return new Response(JSON.stringify({ id: 'ok' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify(['not', 'an', 'object']), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }) as typeof fetch
+
+      await expect(getGistFiles('tok')).rejects.toThrow()
+      await expect(fetchQuickNote('tok')).rejects.toThrow()
+      await expect(saveQuickNote('hello world', 'tok')).resolves.toBeUndefined()
+      expect(calls.some((c) => c.method === 'PATCH')).toBe(true)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })

@@ -4,7 +4,14 @@
  */
 export function deterministicKMeans(points: [number, number][], requestedK: number): number[] {
   const n = points.length
-  const k = Math.max(1, Math.min(requestedK, n))
+  if (n === 0) return []
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(points[i][0]) || !Number.isFinite(points[i][1])) {
+      return new Array<number>(n).fill(0)
+    }
+  }
+  const safeRequestedK = Number.isFinite(requestedK) ? Math.floor(requestedK) : 1
+  const k = Math.max(1, Math.min(safeRequestedK, n))
   if (k === 1) return new Array<number>(n).fill(0)
 
   let firstIdx = 0
@@ -80,11 +87,19 @@ export function deterministicKMeans(points: [number, number][], requestedK: numb
         let farthestIdx = 0
         let farthestDist = -1
         for (let i = 0; i < n; i++) {
-          const d = distSqToPoint(points[i], centroids[assignments[i]])
+          const prevC = assignments[i]
+          if (counts[prevC] <= 1) continue
+          const d = distSqToPoint(points[i], centroids[prevC])
           if (d > farthestDist) {
             farthestDist = d
             farthestIdx = i
           }
+        }
+        const prevC = assignments[farthestIdx]
+        if (counts[prevC] > 1) {
+          counts[prevC] -= 1
+          assignments[farthestIdx] = c
+          counts[c] = 1
         }
         centroids[c] = [points[farthestIdx][0], points[farthestIdx][1]]
       }

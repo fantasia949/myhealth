@@ -46,7 +46,8 @@ const SupplementCorrelation = React.memo(
       failureMessage: 'Failed to copy correlations to clipboard.',
     })
 
-    const correlations = useMemo(() => {
+    // alpha only filters visible correlations; keep raw stats cached across alpha changes.
+    const allCorrelations = useMemo(() => {
       if (!activeSupplementName) return []
 
       const maxLen = noteValues.length
@@ -70,13 +71,15 @@ const SupplementCorrelation = React.memo(
       if (!hasSuppVariation) return []
 
       const results: CorrelationResult[] = []
-      const options = { alpha, alternative }
+      const options = { alpha: 0.05, alternative }
       const sharedValidIndices = new Int32Array(maxLen)
       const sharedFilteredBiomarkerValues = new Float64Array(maxLen)
       const sharedFilteredSuppVector = new Float64Array(maxLen)
 
       for (const [biomarkerId, biomarkerEntry] of dataMap.entries()) {
-        if (CORRELATION_EXCLUDED_BIOMARKERS.includes(biomarkerId)) continue
+        if (biomarkerEntry[3]?.inferred || CORRELATION_EXCLUDED_BIOMARKERS.includes(biomarkerId)) {
+          continue
+        }
         const rawValues = biomarkerEntry[1]
         const inferredIndices = biomarkerEntry[3]?.inferredIndices
 
@@ -141,7 +144,7 @@ const SupplementCorrelation = React.memo(
         const rho = result.pcorr
         const pVal = result.pValue
 
-        if (rho !== undefined && !isNaN(rho) && pVal <= alpha) {
+        if (!Number.isNaN(rho)) {
           results.push({
             name: biomarkerId,
             rho,
@@ -155,7 +158,12 @@ const SupplementCorrelation = React.memo(
         (a, b) =>
           a.pValue - b.pValue || Math.abs(b.rho) - Math.abs(a.rho) || a.name.localeCompare(b.name),
       )
-    }, [activeSupplementName, noteValues, dataMap, alpha, alternative, method])
+    }, [activeSupplementName, noteValues, dataMap, alternative, method])
+
+    const correlations = useMemo(
+      () => allCorrelations.filter((item) => item.pValue <= alpha),
+      [allCorrelations, alpha],
+    )
 
     const metricLabel = method === 'pearson' ? 'r' : 'Rho'
 
@@ -169,7 +177,11 @@ const SupplementCorrelation = React.memo(
             <td className="py-2 px-2 text-sm text-right text-gray-400 font-mono whitespace-nowrap">
               {item.count}
             </td>
-            <td className="py-2 px-2 text-sm text-right font-mono font-bold text-green-400 whitespace-nowrap">
+            <td
+              className={`py-2 px-2 text-sm text-right font-mono whitespace-nowrap ${
+                item.pValue < 0.001 ? 'text-green-400 font-bold' : 'text-gray-300'
+              }`}
+            >
               {formatPValue(item.pValue)}
             </td>
             <td className="py-2 pl-2 text-sm text-right text-gray-400 font-mono whitespace-nowrap">
@@ -186,7 +198,7 @@ const SupplementCorrelation = React.memo(
         open={!!supplementName}
         onClose={onClose}
         title={`Correlations: ${activeSupplementName ?? ''}`}
-        panelClassName="w-full lg:w-1/3 bg-[#222222] text-dark-text border-l border-gray-700 flex flex-col"
+        panelClassName="w-full max-w-2xl bg-[#222222] text-dark-text border-l border-gray-700 flex flex-col"
         headerClassName="p-6 pb-2 border-b border-gray-700 flex justify-between items-center shrink-0 gap-2"
         headerActions={
           correlations.length > 0 ? (
@@ -201,7 +213,7 @@ const SupplementCorrelation = React.memo(
                   const rows = correlations
                     .map(
                       (item) =>
-                        `${escapeTsvCell(item.name)}\t${item.count}\t${formatPValue(item.pValue)}\t${formatCoeff(item.rho, 3)}`,
+                        `${escapeTsvCell(item.name)}\t${item.count}\t${formatPValue(item.pValue, 6)}\t${formatCoeff(item.rho, 4, { signed: true })}`,
                     )
                     .join('\n')
                   return header + rows
@@ -227,11 +239,14 @@ const SupplementCorrelation = React.memo(
           <CorrelationSettings idPrefix="supp-bio" />
           {correlations.length === 0 ? (
             <div
-              className="flex items-center justify-center h-64 text-gray-400"
+              className="flex flex-col items-center justify-center h-64 text-gray-400 text-center px-4"
               role="status"
               aria-live="polite"
             >
-              No significant correlations found (p &le; {alpha}).
+              <div>No significant correlations found (p &le; {alpha}).</div>
+              <div className="text-xs mt-1 text-gray-400">
+                Try raising the Alpha threshold or switching the hypothesis.
+              </div>
             </div>
           ) : (
             <div className="flex flex-col gap-8">
@@ -244,12 +259,12 @@ const SupplementCorrelation = React.memo(
                   />
                 )}
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
                 <table
                   className="min-w-full divide-y divide-gray-700"
                   aria-label={`Biomarker correlations for ${activeSupplementName ?? 'selected supplement'}`}
                 >
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#222222]">
                     <tr>
                       <th
                         scope="col"

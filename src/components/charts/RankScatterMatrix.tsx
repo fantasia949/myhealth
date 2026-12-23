@@ -76,10 +76,10 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
     const series: ScatterSeriesOption[] = []
 
     // Reserve outer padding so bottom X-axis and left Y-axis labels/names are not clipped on small viewports
-    const marginLeft = 14
+    const marginLeft = 16
     const marginRight = 4
     const marginTop = 4
-    const marginBottom = 14
+    const marginBottom = 16
     const gap = numVars > 3 ? 4 : 7
     const availWidth = 100 - marginLeft - marginRight
     const availHeight = 100 - marginTop - marginBottom
@@ -98,6 +98,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           height: `${cellHeight}%`,
         })
 
+        const isDiagonal = i === j
         const showXLabel = i === numVars - 1
         const showYLabel = j === 0
         const xMin = varMin[j] !== Infinity ? Math.max(0, Math.floor(varMin[j])) : 1
@@ -113,11 +114,11 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           max: xMin === xMax ? xMax + 0.5 : xMax,
           name: showXLabel ? keys[j] : '',
           nameLocation: 'middle',
-          nameGap: 24,
+          nameGap: 28,
           nameTextStyle: { fontSize: 10, width: 64, overflow: 'truncate' },
           splitLine: { show: false },
-          axisLabel: { show: showXLabel, hideOverlap: true, fontSize: 10 },
-          axisTick: { show: showXLabel },
+          axisLabel: { show: showXLabel && !isDiagonal, hideOverlap: true, fontSize: 10 },
+          axisTick: { show: showXLabel && !isDiagonal },
           axisLine: { show: true, lineStyle: { color: '#666' } },
         })
 
@@ -129,11 +130,11 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
           max: yMin === yMax ? yMax + 0.5 : yMax,
           name: showYLabel ? keys[i] : '',
           nameLocation: 'middle',
-          nameGap: 24,
+          nameGap: 28,
           nameTextStyle: { fontSize: 10, width: 64, overflow: 'truncate' },
           splitLine: { show: false },
-          axisLabel: { show: showYLabel, hideOverlap: true, fontSize: 10 },
-          axisTick: { show: showYLabel },
+          axisLabel: { show: showYLabel && !isDiagonal, hideOverlap: true, fontSize: 10 },
+          axisTick: { show: showYLabel && !isDiagonal },
           axisLine: { show: true, lineStyle: { color: '#666' } },
         })
 
@@ -202,7 +203,7 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
     if (keys.length < 2) return null
     return (
       <div
-        className="w-full mt-8 px-2 sm:px-8 py-8 border-t border-gray-800 text-center text-sm text-gray-400"
+        className="w-full mt-8 px-2 sm:px-8 py-8 border-t border-gray-800 bg-dark-bg/80 backdrop-blur-sm text-center text-sm text-gray-300 rounded-lg"
         role="status"
         aria-live="polite"
       >
@@ -214,8 +215,8 @@ export default memo(({ keys }: RankScatterMatrixProps) => {
   const minMatrixSize = Math.max(360, keys.length * 120)
 
   return (
-    <div className="w-full mt-8 px-2 sm:px-8 py-4 border-t border-gray-800">
-      <h3 className="text-gray-400 text-sm mb-4 text-center uppercase tracking-wider">
+    <div className="w-full mt-8 px-2 sm:px-8 py-4 border-t border-gray-800 bg-dark-bg/70 backdrop-blur-sm rounded-lg">
+      <h3 className="text-gray-300 text-sm mb-4 text-center uppercase tracking-wider">
         Correlation Rank Scatter Matrix
       </h3>
       <div

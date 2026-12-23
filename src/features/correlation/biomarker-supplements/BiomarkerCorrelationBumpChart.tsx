@@ -9,6 +9,7 @@ import { CorrelationResult } from '../types'
 import { calculatePearson, parseFiniteNumber, rankData } from '../../../processors/stats'
 import type { NoteRecord } from '../../../types/notes'
 import { escapeHtml } from '../../../utils/escapeHtml'
+import { selectTopK } from '../../../utils/format'
 import EChart from '../../../components/charts/EChart'
 
 interface BumpChartProps {
@@ -25,29 +26,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
     // Only proceed if we have a target biomarker and correlated supplements
     if (!targetBiomarker || !correlations || correlations.length === 0) return {}
 
-    // ⚡ Bolt Optimization: Replace O(N log N) full sort and slice with an O(N) top-K loop
-    // to eliminate intermediate array allocations and avoid sorting thousands of correlations
-    // when we only need the top 5.
-    const topCorrelations: typeof correlations = []
-    for (let i = 0; i < correlations.length; i++) {
-      const c = correlations[i]
-      const absRho = Math.abs(c.rho)
-
-      let insertIdx = topCorrelations.length
-      for (let j = 0; j < topCorrelations.length; j++) {
-        if (absRho > Math.abs(topCorrelations[j].rho)) {
-          insertIdx = j
-          break
-        }
-      }
-
-      if (insertIdx < 5) {
-        topCorrelations.splice(insertIdx, 0, c)
-        if (topCorrelations.length > 5) {
-          topCorrelations.pop()
-        }
-      }
-    }
+    const topCorrelations = selectTopK(correlations, 5, (c) => Math.abs(c.rho))
 
     if (topCorrelations.length === 0) return {}
 
@@ -109,7 +88,6 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         : Math.floor(((index + 1) * count) / numWindowsDynamic)
 
     const windowedRanksMap = new Map<string, (number | string | null)[]>()
-    // ⚡ Bolt Optimization: Avoid pre-allocating 'holey' arrays for generic types.
     for (let i = 0; i < topCorrelations.length; i++) {
       windowedRanksMap.set(topCorrelations[i].name, [])
     }
@@ -124,13 +102,13 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       const windowValidIndices = validIndices.subarray(startIdxInValid, endIdxInValid)
       const windowCount = windowValidIndices.length
 
-      // Map to a complex object with a unique value to bypass category duplication,
+      // Map to a unique string value to bypass category duplication,
       // and use a formatter to display the clean label.
-      windowLabelsDynamic.push(w.toString())
+      windowLabelsDynamic.push(String(w))
 
       if (windowCount < 3) {
         for (let i = 0; i < topCorrelations.length; i++) {
-          windowedRanksMap.get(topCorrelations[i].name)!.push(null)
+          windowedRanksMap.get(topCorrelations[i].name)?.push(null)
         }
         continue
       }
@@ -146,7 +124,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       }
       if (!hasBiomarkerVariation) {
         for (let i = 0; i < topCorrelations.length; i++) {
-          windowedRanksMap.get(topCorrelations[i].name)!.push(null)
+          windowedRanksMap.get(topCorrelations[i].name)?.push(null)
         }
         continue
       }
@@ -158,7 +136,8 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
 
       for (let c = 0; c < numCorrelations; c++) {
         const suppName = topCorrelations[c].name
-        const fullVector = suppVectors.get(suppName)!
+        const fullVector = suppVectors.get(suppName)
+        if (!fullVector) continue
 
         // ⚡ Bolt Optimization: Use subarray to create a zero-copy view of the TypedArray
         // instead of re-allocating and copying a new Int8Array for every window.
@@ -180,7 +159,10 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
             alpha: 0.05,
             alternative: 'two-sided',
           })
-          windowRhos.push({ name: suppName, rho: Math.abs(result.pcorr || 0) })
+          windowRhos.push({
+            name: suppName,
+            rho: Number.isFinite(result.pcorr) ? Math.abs(result.pcorr) : null,
+          })
         }
       }
 
@@ -204,7 +186,8 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       let currentRank = 1
       for (let i = 0; i < windowRhos.length; i++) {
         const wr = windowRhos[i]
-        const currentRanks = windowedRanksMap.get(wr.name)!
+        const currentRanks = windowedRanksMap.get(wr.name)
+        if (!currentRanks) continue
 
         if (wr.rho === null) {
           currentRanks.push(null)
@@ -252,15 +235,12 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
       })
     }
 
-    // Optimization: Replace .map()
-    const xAxisData = []
-    for (let i = 0; i < windowLabelsDynamic.length; i++) {
-      xAxisData.push(windowLabelsDynamic[i].toString())
-    }
+    const xAxisData = windowLabelsDynamic
 
     const getWindowLabelIdx = (index: number) => {
-      const endIdx = getWindowEndIdx(index)
-      const startIdx = Math.floor((index * count) / numWindowsDynamic)
+      const clamped = Math.max(0, Math.min(numWindowsDynamic - 1, index))
+      const endIdx = getWindowEndIdx(clamped)
+      const startIdx = Math.floor((clamped * count) / numWindowsDynamic)
       return validIndices[endIdx - 1] ?? validIndices[startIdx]
     }
 
@@ -282,7 +262,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
           const index = parseInt(String(pArray[0].axisValue ?? ''), 10)
           if (Number.isNaN(index)) return ''
           const lIdx = getWindowLabelIdx(index)
-          let tooltipStr = `<strong>${escapeHtml(formattedLabels[lIdx] || '')}</strong>`
+          let tooltipStr = `<strong>${escapeHtml(formattedLabels[lIdx] || '')}</strong> (two-sided |r|)`
           const rankedItems: typeof pArray = []
           for (let i = 0; i < pArray.length; i++) {
             const p = pArray[i]
@@ -354,7 +334,7 @@ export default memo(({ targetBiomarker, correlations, noteValues }: BumpChartPro
         Correlation Ranking Over Time
       </h3>
       <div
-        role="img"
+        role="region"
         aria-label={`Supplement correlation ranking over time for ${targetBiomarker}`}
       >
         <EChart

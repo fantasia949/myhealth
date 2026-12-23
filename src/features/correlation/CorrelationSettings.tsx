@@ -12,12 +12,12 @@ interface CorrelationSettingsProps {
   idPrefix: string
   className?: string
   compact?: boolean
-  onAlternativeChange?: () => void
+  onAlternativeChange?: (nextAlternative: AlternativeType) => void
 }
 
 export default function CorrelationSettings({
   idPrefix,
-  className = 'mb-4 p-3 border border-gray-700 rounded bg-dark-bg/50 grid grid-cols-3 gap-2',
+  className = 'mb-4 p-3 border border-gray-700 rounded bg-dark-bg/50 grid grid-cols-1 sm:grid-cols-3 gap-2',
   compact = true,
   onAlternativeChange,
 }: CorrelationSettingsProps) {
@@ -27,7 +27,7 @@ export default function CorrelationSettings({
 
   const labelClass = compact ? 'text-[11px] text-gray-400' : 'text-xs text-gray-400'
   const selectClass =
-    'px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer'
+    'min-h-[24px] px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer'
 
   return (
     <div className={className}>
@@ -70,8 +70,9 @@ export default function CorrelationSettings({
           id={`${idPrefix}-alt`}
           value={alternative}
           onChange={(e) => {
-            setAlternative(e.target.value as AlternativeType)
-            onAlternativeChange?.()
+            const nextAlternative = e.target.value as AlternativeType
+            setAlternative(nextAlternative)
+            onAlternativeChange?.(nextAlternative)
           }}
           className={selectClass}
         >

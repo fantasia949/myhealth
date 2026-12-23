@@ -14,7 +14,6 @@ export default (notes: Notes) => {
     }
 
     const noteItems = note.items
-    const initiallyActive = new Set(supps)
     const noteSupps = new Set(supps)
     const persistentUpdates = new Map<string, boolean>()
 
@@ -28,8 +27,7 @@ export default (notes: Notes) => {
       const token = item
         .replace(/^(?:\+|-|~)+/g, '')
         .replaceAll('?', '')
-        .trim()
-        .replace(/~+$/g, '')
+        .replaceAll('~', '')
         .trim()
       if (!token) continue
 
@@ -48,11 +46,7 @@ export default (notes: Notes) => {
 
     note.supps = [...noteSupps.values()]
 
-    // Carry forward only entering state plus persistent (non-transient) updates
-    supps.clear()
-    for (const active of initiallyActive) {
-      supps.add(active)
-    }
+    // Carry forward entering state plus persistent (non-transient) updates
     for (const [token, shouldAdd] of persistentUpdates) {
       if (shouldAdd) {
         supps.add(token)

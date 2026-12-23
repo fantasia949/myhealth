@@ -133,15 +133,18 @@ export default React.memo(function KeystoneCentralityScatter({
 
   return (
     <div className="flex flex-col">
-      <div className="flex justify-end items-center gap-2 px-2 pb-1">
-        <input
-          type="checkbox"
-          id="showOptimal"
-          checked={showOptimal}
-          onChange={(e) => setShowOptimal(e.target.checked)}
-          className="rounded border-gray-600 bg-dark-bg text-blue-500 focus:ring-blue-500 focus:ring-offset-gray-900 cursor-pointer"
-        />
-        <label htmlFor="showOptimal" className="text-xs text-gray-400 cursor-pointer select-none">
+      <div className="flex justify-end items-center px-2 pb-1">
+        <label
+          htmlFor="showOptimal"
+          className="min-h-[24px] inline-flex items-center gap-2 text-xs text-gray-300 cursor-pointer select-none"
+        >
+          <input
+            type="checkbox"
+            id="showOptimal"
+            checked={showOptimal}
+            onChange={(e) => setShowOptimal(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-gray-600 bg-dark-bg text-blue-500 focus:ring-blue-500 focus:ring-offset-gray-900 cursor-pointer"
+          />
           Show 100% Optimal Biomarkers
         </label>
       </div>
@@ -155,7 +158,7 @@ export default React.memo(function KeystoneCentralityScatter({
           to view them.
         </div>
       ) : (
-        <div role="img" aria-label={`Keystone centrality scatter plot for ${target}`}>
+        <div role="region" aria-label={`Keystone centrality scatter plot for ${target}`}>
           <EChart
             option={option}
             style={{ height: '400px', width: '100%' }}

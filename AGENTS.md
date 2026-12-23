@@ -50,26 +50,32 @@ src/
     Table.tsx              # Filterable biomarker table
     table/                 # Table types, columns, and row/cell components
   components/              # Reusable UI and chart components
-    ui/                    # PasswordInput, Spinner, DarkVeil, SupplementsPopover
-    charts/                # LineChart, ScatterChart, BoxplotChart, HistogramChart,
+    ui/                    # CopyButton, DarkVeil, Drawer, ErrorBoundary, InfoTooltip,
+                           # PasswordInput, Spinner, SupplementsPopover, markdownComponents
+    charts/                # EChart, LineChart, ScatterChart, BoxplotChart, HistogramChart,
                            # RadarChart, RankScatterMatrix, LongitudinalRankParallel
+  hooks/                   # Reusable React hooks (useCopyToClipboard)
+  utils/                   # Shared pure helpers (error, escapeHtml, escapeTsv, fetchTimeout,
+                           # format, gistFilename, validatedStorage)
   features/                # Domain-specific feature views and modals
     ai/                    # AskAIDrawer and biomarker AI context builder
     correlation/
       types.ts             # Shared correlation modal and result types
+      CorrelationSettings.tsx  # Shared method/alpha/hypothesis controls
       views/               # CorrelationHeatmap, CorrelationChordDiagram
       biomarker-to-biomarker/   # Correlation modal and sub-charts (volcano, polar, keystone, brush, etc.)
       biomarker-supplements/    # BiomarkerCorrelation modal, graph, bump chart
       supplement-biomarkers/    # SupplementCorrelation modal and graph
-    analysis/              # PValue, SystemClustering
+    analysis/              # PValue, SystemClustering, kMeans
     notes/                 # NoteEditor, GistViewer
   data/                    # Raw health data snapshots
     aggregated.ts          # Merged historical data
     index.ts               # Data loader entry point (re-exports loadData, labels)
-    loader.ts              # Dynamic import logic for time-stamped data files
+    loader.ts              # Static loader for time-stamped data files
     20251015.ts, ...       # Time-stamped data files (one per blood draw)
   processors/              # Data transformation pipeline (pre → enrich → post)
     index.ts               # Exports processBiomarkers and processTime entry points
+    correlationHelpers.ts  # Shared eligible-series and paired-value extraction helpers
     pre/                   # convertUnit, convertName, excludes
     enrich/                # inferData, sampling, phenoAge, suppStack
     post/                  # tag, range, description
@@ -79,6 +85,7 @@ src/
   service/
     askAI.ts               # Gemini API integration
     gist.ts                # GitHub Gist export
+    gist.types.ts          # Shared Gist file types
   types/
     biomarker.ts           # RawEntry, Entry, and BioMarker tuple types
     notes.ts               # Notes / supplement / annotation types
@@ -147,11 +154,15 @@ Global state is managed with **Jotai** atoms in `src/atom/`:
 - `dataMapAtom` — `Map<string, BioMarker>` keyed by display name for O(1) lookups in chart components
 - `notesAtom` — processed notes/annotations keyed by date label
 - `noteValuesAtom` — `Object.values(notes)` extracted into a derived atom to avoid per-render allocations
+- `suppChangeDatesAtom` — derived `{ xAxis, name }[]` supplement change markers shared by charts
+- `uniqueSupplementsAtom` — sorted unique supplement list derived from notes
+- `exportTsvHandlerAtom` — active table TSV export handler consumed by `Nav` and `MobileMenuDrawer`
 - `visibleDataAtom` — biomarkers filtered by current search term and active tag
 - `filterTextAtom` — current free-text search string
 - `tagAtom` — currently selected tag filter (`string | null`)
 - `rankedDataMapAtom` — Spearman rank cache (used by correlation engine)
 - `nonInferredDataAtom` — subset of `dataAtom` excluding inferred biomarkers
+- `keystoneCentralityAtom` — precomputed biomarker centrality and out-of-range frequency for prioritization scatter
 - `averageCountAtom` — selected moving-average window count
 - `correlationAlphaAtom` / `correlationAlternativeAtom` / `correlationMethodAtom` — persisted correlation settings (`localStorage`)
 - `aiKeyAtom` / `aiModelAtom` — Gemini API key and model name (stored in `localStorage`)
@@ -169,7 +180,7 @@ pnpm install
 pnpm dev
 
 # Type-check without emitting
-npx tsc --noEmit
+pnpm typecheck
 
 # Production build (output: dist/)
 pnpm build

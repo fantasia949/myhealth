@@ -15,7 +15,7 @@ import {
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { DARK_TOOLTIP_STYLE, SAVE_AS_IMAGE_TOOLBOX } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
-import { formatCoeff } from '../../../utils/format'
+import { formatCoeff, formatPValue } from '../../../utils/format'
 import type { GraphSeriesOption } from 'echarts'
 import EChart from '../../../components/charts/EChart'
 
@@ -29,30 +29,11 @@ const CorrelationChordDiagram = React.memo(() => {
   const alternative = useAtomValue(correlationAlternativeAtom)
   const method = useAtomValue(correlationMethodAtom)
 
-  const options = useMemo(() => {
-    if (!visibleData || visibleData.length === 0) return {}
+  // alpha only filters visible edges; keep raw correlations cached across alpha changes.
+  const allPairs = useMemo(() => {
+    if (!visibleData || visibleData.length === 0) return []
 
-    const nodes: Array<{
-      id: string
-      name: string
-      symbolSize: number
-      itemStyle: { color?: string }
-      label: { show: boolean; position: 'right'; color: string; formatter: string }
-    }> = []
-    const edges: Array<{
-      source: string
-      target: string
-      value: number
-      lineStyle: {
-        width: number
-        curveness: number
-        type: 'solid'
-        color: string
-        opacity: number
-      }
-    }> = []
-
-    const corrOptions = { alpha, alternative }
+    const corrOptions = { alpha: 0.05, alternative }
     const validPairs: { source: string; target: string; rho: number; pValue: number }[] = []
 
     const numData = visibleData.length
@@ -75,6 +56,20 @@ const CorrelationChordDiagram = React.memo(() => {
         const count = extractPairedFromParsed(source, target, x, y)
         if (count < 4) continue
 
+        let xMin = Infinity
+        let xMax = -Infinity
+        let yMin = Infinity
+        let yMax = -Infinity
+        for (let k = 0; k < count; k++) {
+          const sx = x[k]
+          const ty = y[k]
+          if (sx < xMin) xMin = sx
+          if (sx > xMax) xMax = sx
+          if (ty < yMin) yMin = ty
+          if (ty > yMax) yMax = ty
+        }
+        if (xMax <= xMin || yMax <= yMin) continue
+
         const xSlice = x.subarray(0, count)
         const ySlice = y.subarray(0, count)
         const result =
@@ -82,18 +77,41 @@ const CorrelationChordDiagram = React.memo(() => {
             ? calculatePearson(xSlice, ySlice, corrOptions)
             : calculateSpearman(xSlice, ySlice, corrOptions)
 
-        if (result.pValue <= alpha) {
-          validPairs.push({
-            source: source.name,
-            target: target.name,
-            rho: result.pcorr,
-            pValue: result.pValue,
-          })
-        }
+        validPairs.push({
+          source: source.name,
+          target: target.name,
+          rho: result.pcorr,
+          pValue: result.pValue,
+        })
       }
     }
+    return validPairs
+  }, [visibleData, alternative, method])
 
+  const options = useMemo(() => {
+    const validPairs = allPairs.filter((pair) => pair.pValue <= alpha)
     if (validPairs.length === 0) return null
+
+    const nodes: Array<{
+      id: string
+      name: string
+      symbolSize: number
+      itemStyle: { color?: string }
+      label: { show: boolean; position: 'right'; color: string; formatter: string }
+    }> = []
+    const edges: Array<{
+      source: string
+      target: string
+      value: number
+      pValue: number
+      lineStyle: {
+        width: number
+        curveness: number
+        type: 'solid'
+        color: string
+        opacity: number
+      }
+    }> = []
 
     const degreeMap = new Map<string, number>()
 
@@ -101,13 +119,14 @@ const CorrelationChordDiagram = React.memo(() => {
       const pair = validPairs[i]
       const isPositive = pair.rho > 0
       const absRho = Math.abs(pair.rho)
-      const width = 0.5 + Math.pow(absRho, 4) * 8
-      const opacity = 0.1 + absRho * 0.4
+      const width = 1 + Math.pow(absRho, 3) * 7
+      const opacity = 0.35 + absRho * 0.45
 
       edges.push({
         source: pair.source,
         target: pair.target,
         value: pair.rho,
+        pValue: pair.pValue,
         lineStyle: {
           width,
           curveness: 0.3,
@@ -126,7 +145,7 @@ const CorrelationChordDiagram = React.memo(() => {
       degree: degreeMap.get(item[0]) || 0,
       sortTag: item[3]?.sortTag || item[3]?.tag?.[0] || 'ZZZ',
     }))
-    nodeItems.sort((a, b) => a.sortTag.localeCompare(b.sortTag))
+    nodeItems.sort((a, b) => a.sortTag.localeCompare(b.sortTag) || a.name.localeCompare(b.name))
 
     const tagGroupsSet = new Set<string>()
     for (let i = 0; i < nodeItems.length; i++) {
@@ -165,15 +184,16 @@ const CorrelationChordDiagram = React.memo(() => {
           const p = params as
             | {
                 dataType?: string
-                data?: { value?: number; source?: string; target?: string }
+                data?: { value?: number; pValue?: number; source?: string; target?: string }
                 name?: string
               }
             | undefined
           if (!p) return ''
           if (p.dataType === 'edge' && p.data) {
-            const rho = formatCoeff(Number(p.data.value), 3)
+            const rho = formatCoeff(Number(p.data.value), 3, { signed: true })
+            const pVal = formatPValue(Number(p.data.pValue))
             const metricLabel = method === 'pearson' ? 'r' : 'Rho'
-            return `${escapeHtml(String(p.data.source ?? ''))} ↔ ${escapeHtml(String(p.data.target ?? ''))}<br/>${metricLabel}: <strong>${rho}</strong>`
+            return `${escapeHtml(String(p.data.source ?? ''))} ↔ ${escapeHtml(String(p.data.target ?? ''))}<br/>${metricLabel}: <strong>${rho}</strong><br/>P-Value: <strong>${pVal}</strong>`
           }
           return escapeHtml(String(p.name ?? ''))
         },
@@ -202,12 +222,12 @@ const CorrelationChordDiagram = React.memo(() => {
         } as GraphSeriesOption,
       ],
     }
-  }, [visibleData, alpha, alternative, method])
+  }, [visibleData, allPairs, alpha, method])
 
   if (!visibleData || visibleData.length < 2) {
     return (
       <div
-        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/50 mt-4 flex items-center justify-center text-gray-400 text-sm italic"
+        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/80 backdrop-blur-sm mt-4 flex items-center justify-center text-gray-300 text-sm italic"
         role="status"
         aria-live="polite"
       >
@@ -219,7 +239,7 @@ const CorrelationChordDiagram = React.memo(() => {
   if (!options) {
     return (
       <div
-        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/50 mt-4 flex items-center justify-center text-gray-400 text-sm italic"
+        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/80 backdrop-blur-sm mt-4 flex items-center justify-center text-gray-300 text-sm italic"
         role="status"
         aria-live="polite"
       >
@@ -230,8 +250,8 @@ const CorrelationChordDiagram = React.memo(() => {
 
   return (
     <div
-      className="w-full h-[800px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative"
-      role="img"
+      className="w-full h-[460px] sm:h-[640px] lg:h-[800px] border border-gray-700 rounded bg-dark-bg/75 backdrop-blur-sm mt-4 overflow-hidden relative"
+      role="region"
       aria-label="Biomarker correlation network chord diagram"
     >
       <EChart

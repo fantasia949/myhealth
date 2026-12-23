@@ -139,21 +139,21 @@ const LongitudinalRankParallel = React.memo(() => {
       let maxRank = 0
       let hasValidRanks = false
       if (ranks) {
-        const validRanks: number[] = []
+        let validCount = 0
+        let localMin = Infinity
+        let localMax = -Infinity
         for (let rIdx = 0; rIdx < ranks.length; rIdx++) {
           const r = ranks[rIdx]
-          if (!isNaN(r)) {
-            validRanks.push(r)
+          if (!Number.isNaN(r)) {
+            validCount++
+            if (r < localMin) localMin = r
+            if (r > localMax) localMax = r
           }
         }
-        if (validRanks.length > 1) {
+        if (validCount > 1) {
           hasValidRanks = true
-          minRank = validRanks[0]
-          maxRank = validRanks[0]
-          for (let rIdx = 1; rIdx < validRanks.length; rIdx++) {
-            if (validRanks[rIdx] < minRank) minRank = validRanks[rIdx]
-            if (validRanks[rIdx] > maxRank) maxRank = validRanks[rIdx]
-          }
+          minRank = localMin
+          maxRank = localMax
         }
       }
 
@@ -241,7 +241,9 @@ const LongitudinalRankParallel = React.memo(() => {
             const dateStr = escapeHtml(formattedLabels[idx] || label)
             const rawVal = bmObj ? bmObj.values[idx] : null
             const rawValStr =
-              rawVal !== null && rawVal !== undefined ? `${rawVal.toFixed(2)}${unitStr}` : 'N/A'
+              rawVal !== null && rawVal !== undefined && Number.isFinite(rawVal)
+                ? `${Math.abs(rawVal) > 0 && Math.abs(rawVal) < 0.1 ? rawVal.toPrecision(3) : rawVal.toFixed(2)}${unitStr}`
+                : 'N/A'
             measuredRows.push(`${dateStr}: <strong>${escapeHtml(val)}%</strong> (${rawValStr})`)
           }
 
@@ -305,7 +307,7 @@ const LongitudinalRankParallel = React.memo(() => {
   if (volatileBiomarkers.length === 0) {
     return (
       <div
-        className="flex flex-col items-center justify-center p-12 text-gray-400"
+        className="flex flex-col items-center justify-center p-12 text-gray-300 bg-dark-bg/80 backdrop-blur-sm rounded-lg"
         role="status"
         aria-live="polite"
       >
@@ -315,7 +317,7 @@ const LongitudinalRankParallel = React.memo(() => {
   }
 
   return (
-    <div className="w-full h-[520px] sm:h-[600px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative flex flex-col">
+    <div className="w-full h-[520px] sm:h-[600px] border border-gray-700 rounded bg-dark-bg/75 backdrop-blur-sm mt-4 overflow-hidden relative flex flex-col">
       <div className="flex justify-between items-center px-4 py-2 bg-[#222222] border-b border-gray-700">
         <div>
           <h3 className="text-sm font-medium text-gray-200">Longitudinal Rank Inversion</h3>

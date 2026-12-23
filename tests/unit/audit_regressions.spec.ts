@@ -397,10 +397,15 @@ test('stats preserves small non-zero p-values, range converts without originUnit
   const { getBioMarkersAtom, dataAtom, filterTextAtom, visibleDataAtom } =
     await import('../../src/atom/dataAtom')
   const store = createStore()
-  const unsub = store.sub(dataAtom, () => {})
+  let unsub: (() => void) | undefined
+  const ready = new Promise<void>((resolve) => {
+    unsub = store.sub(dataAtom, () => {
+      if (store.get(dataAtom).length > 0) resolve()
+    })
+  })
   try {
     await store.get(getBioMarkersAtom)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await ready
     const fullCount = store.get(dataAtom).length
     expect(fullCount).toBeGreaterThan(0)
     store.set(filterTextAtom, '   ')
@@ -408,7 +413,7 @@ test('stats preserves small non-zero p-values, range converts without originUnit
     store.set(filterTextAtom, '')
     expect(store.get(visibleDataAtom).length).toBe(fullCount)
   } finally {
-    unsub()
+    unsub?.()
   }
 })
 
@@ -916,7 +921,9 @@ test('Round 4: convertUnit precision & trim, BUN mg/dL range, askAI attr escapin
       },
     ],
   ])
-  expect(infRatio.find(([n]) => n === 'TG / HDL')![3].originValues).not.toContain('Infinity')
+  const infTgHdl = infRatio.find(([n]) => n === 'TG / HDL')!
+  expect(infTgHdl[3].hasOrigin).toBe(false)
+  expect(infTgHdl[3].originValues ?? []).not.toContain('Infinity')
 
   // llmsTxt does not borrow another duplicate entry's originUnit
   const { generateLlmsTxt } = await import('../../src/processors/llmsTxt')

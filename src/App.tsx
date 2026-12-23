@@ -5,6 +5,7 @@ import Nav from './layout/Nav'
 import Table from './layout/Table'
 import {
   getBioMarkersAtom,
+  dataMapAtom,
   filterTextAtom,
   tagAtom,
   aiKeyAtom,
@@ -16,6 +17,7 @@ import {
 import { BioMarker } from './types/biomarker'
 import { PasswordInput } from './components/ui/PasswordInput'
 import { Spinner } from './components/ui/Spinner'
+import { FloatingStatusToast } from './components/ui/FloatingStatusToast'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 
 const DarkVeil = React.lazy(() => import('./components/ui/DarkVeil'))
@@ -49,6 +51,7 @@ export default function App() {
   const [hasSupplementCorrelationMounted, setHasSupplementCorrelationMounted] =
     React.useState(false)
   const data = useAtomValue(getBioMarkersAtom)
+  const dataMap = useAtomValue(dataMapAtom)
   const [{ selected, isChartOpen }, setSelectionState] = React.useState<{
     selected: string[]
     isChartOpen: boolean
@@ -78,6 +81,7 @@ export default function App() {
   const isEvolutionViewOpen = activeAnalysisView === 'evolution'
 
   React.useEffect(() => {
+    if (searchText === filterText) return
     const handler = setTimeout(() => {
       React.startTransition(() => {
         setFilterText(searchText)
@@ -87,7 +91,7 @@ export default function App() {
     return () => {
       clearTimeout(handler)
     }
-  }, [searchText, setFilterText])
+  }, [searchText, filterText, setFilterText])
 
   const onTextChange = React.useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => setSearchText(e.target.value),
@@ -131,12 +135,11 @@ export default function App() {
       setActiveAnalysisView((prev) =>
         nextTag === null || prev === 'network' || prev === 'evolution' ? 'none' : prev,
       )
-      setShowOrigColumns(false)
       React.startTransition(() => {
         setFilterText('')
       })
     },
-    [setFilterTag, setFilterText, setShowOrigColumns],
+    [setFilterTag, setFilterText],
   )
 
   const onSelect = React.useCallback((name: string) => {
@@ -185,34 +188,17 @@ export default function App() {
 
   const onPValue = React.useCallback(() => {
     if (selected.length !== 2) return
-    // ⚡ Bolt Optimization: Replace heavy Set, Map, and intermediate array allocations (.filter, .map)
-    // with a direct O(K*N) lookup loop. Since selected.length is strictly bounded (typically 2),
-    // nested loops are significantly faster in V8 than object allocation and garbage collection overhead.
-    let sourceTarget: (BioMarker | undefined)[] = []
-
-    for (let i = 0; i < selected.length; i++) {
-      const targetName = selected[i]
-      let foundEntry: BioMarker | undefined = undefined
-      for (let j = 0; j < data.length; j++) {
-        if (data[j][0] === targetName) {
-          foundEntry = data[j]
-          break
-        }
-      }
-      sourceTarget.push(foundEntry)
-    }
-
-    for (let i = 0; i < sourceTarget.length; i++) {
-      if (!sourceTarget[i]) return
-    }
+    const first = dataMap.get(selected[0])
+    const second = dataMap.get(selected[1])
+    if (!first || !second) return
     setHasPValueMounted(true)
     setSourceTarget((v) => {
-      if (v && sourceTarget[0] === v[0] && sourceTarget[1] === v[1]) {
+      if (v && first === v[0] && second === v[1]) {
         return null
       }
-      return sourceTarget as BioMarker[]
+      return [first, second]
     })
-  }, [selected, data])
+  }, [selected, dataMap])
 
   const onSupplementCorrelation = React.useCallback((name: string) => {
     setHasSupplementCorrelationMounted(true)
@@ -418,6 +404,20 @@ export default function App() {
     }
   }
 
+  const [mountVeil, setMountVeil] = React.useState(false)
+  React.useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => setMountVeil(true), { timeout: 1500 })
+      return () => win.cancelIdleCallback?.(id)
+    }
+    const timer = window.setTimeout(() => setMountVeil(true), 200)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   return (
     <>
       <a
@@ -426,51 +426,53 @@ export default function App() {
       >
         Skip to content
       </a>
-      <ErrorBoundary>
-        <React.Suspense fallback={null}>
-          <div className="fixed inset-0 -z-10">
-            <DarkVeil resolutionScale={0.5} />
-          </div>
-        </React.Suspense>
-      </ErrorBoundary>
-      <Nav {...navProps} />
-      <ErrorBoundary>
-        <React.Suspense
-          fallback={
-            <div
-              className="fixed bottom-4 right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse"
-              aria-busy="true"
-              role="status"
-              aria-live="polite"
-            >
-              <Spinner />
-              <span className="text-sm font-medium">Loading module...</span>
+      {mountVeil && (
+        <ErrorBoundary fallback={null}>
+          <React.Suspense fallback={null}>
+            <div className="fixed inset-0 -z-10">
+              <DarkVeil resolutionScale={0.5} />
             </div>
-          }
-        >
-          {hasPValueMounted && (
+          </React.Suspense>
+        </ErrorBoundary>
+      )}
+      <Nav {...navProps} />
+      {hasPValueMounted && (
+        <ErrorBoundary variant="inline" onReset={onPValueClose} resetLabel="Dismiss">
+          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
             <PValue comparedSourceTarget={comparedSourceTarget} onClose={onPValueClose} />
-          )}
-          {hasCorrelationMounted && (
+          </React.Suspense>
+        </ErrorBoundary>
+      )}
+      {hasCorrelationMounted && (
+        <ErrorBoundary variant="inline" onReset={onCorrelationClose} resetLabel="Dismiss">
+          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
             <Correlation target={correlationKey} onClose={onCorrelationClose} />
-          )}
-          {hasSupplementCorrelationMounted && (
+          </React.Suspense>
+        </ErrorBoundary>
+      )}
+      {hasSupplementCorrelationMounted && (
+        <ErrorBoundary variant="inline" onReset={onSupplementCorrelationClose} resetLabel="Dismiss">
+          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
             <SupplementCorrelation
               supplementName={correlationSupplement}
               onClose={onSupplementCorrelationClose}
             />
-          )}
-          {hasClusteringMounted && (
+          </React.Suspense>
+        </ErrorBoundary>
+      )}
+      {hasClusteringMounted && (
+        <ErrorBoundary variant="inline" onReset={onClusteringClose} resetLabel="Dismiss">
+          <React.Suspense fallback={<FloatingStatusToast label="Loading module..." />}>
             <SystemClustering isOpen={isClusteringOpen} onClose={onClusteringClose} />
-          )}
-        </React.Suspense>
-      </ErrorBoundary>
+          </React.Suspense>
+        </ErrorBoundary>
+      )}
       <main id="main-content" tabIndex={-1}>
-        <ErrorBoundary>
+        <ErrorBoundary variant="inline">
           <React.Suspense
             fallback={
               <div
-                className="flex flex-col items-center justify-center p-12 gap-3 text-gray-400"
+                className="flex flex-col items-center justify-center p-12 gap-3 text-gray-200 bg-dark-bg/80 backdrop-blur-sm rounded-lg"
                 aria-busy="true"
                 role="status"
                 aria-live="polite"
@@ -486,14 +488,14 @@ export default function App() {
         {!(isNetworkViewOpen || isMatrixViewOpen || isEvolutionViewOpen) && (
           <Table {...tableProps} />
         )}
-        <div className="flex flex-wrap justify-center gap-4 mt-4 pb-8">
+        <div className="flex flex-wrap justify-center gap-4 mt-4 mb-6 mx-auto w-fit max-w-[calc(100%-2rem)] px-5 py-4 rounded-xl bg-dark-bg/80 backdrop-blur-md border border-gray-800/80">
           <div className="flex flex-col gap-1">
-            <label htmlFor="ai-model" className="text-xs text-gray-400 font-medium ml-1">
+            <label htmlFor="ai-model" className="text-xs text-gray-300 font-medium ml-1">
               AI Model
             </label>
             <select
               id="ai-model"
-              className="px-3 py-2 bg-dark-bg text-dark-text border border-gray-600 rounded focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+              className="min-h-[24px] px-3 py-2 bg-dark-bg text-dark-text border border-gray-600 rounded focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
               value={aiModel}
               onChange={onAiModelChange}
             >
@@ -502,7 +504,7 @@ export default function App() {
             </select>
           </div>
           <div className="flex flex-col gap-1">
-            <label htmlFor="gemini-key" className="text-xs text-gray-400 font-medium ml-1">
+            <label htmlFor="gemini-key" className="text-xs text-gray-300 font-medium ml-1">
               Gemini API Key
             </label>
             <PasswordInput
@@ -518,7 +520,7 @@ export default function App() {
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label htmlFor="gist-token" className="text-xs text-gray-400 font-medium ml-1">
+            <label htmlFor="gist-token" className="text-xs text-gray-300 font-medium ml-1">
               Gist Token
             </label>
             <PasswordInput

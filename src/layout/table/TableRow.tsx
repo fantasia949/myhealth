@@ -8,6 +8,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../config/correlations'
 import { Spinner } from '../../components/ui/Spinner'
+import { ErrorBoundary } from '../../components/ui/ErrorBoundary'
 import type { DisplayedEntry } from './types'
 
 const LineChart = React.lazy(() => import('../../components/charts/LineChart'))
@@ -23,6 +24,7 @@ const DataCell = React.memo(
     rawValue,
     onCopy,
     displayValue,
+    isBad = false,
     showCopiedBelow = false,
     alignTooltipRight = false,
   }: {
@@ -30,6 +32,7 @@ const DataCell = React.memo(
     rawValue: string
     onCopy?: (text: string) => Promise<boolean | void>
     displayValue: string | number | null | undefined
+    isBad?: boolean
     showCopiedBelow?: boolean
     alignTooltipRight?: boolean
   }) => {
@@ -74,18 +77,19 @@ const DataCell = React.memo(
       return <td className={className}>{displayValue}</td>
     }
 
+    const baseLabel =
+      typeof displayValue === 'string' || typeof displayValue === 'number'
+        ? `Copy ${displayValue}`
+        : 'Copy value'
+
     return (
-      <td className={cn(className, 'relative group')}>
+      <td className={cn((className ?? '').replace(/\bp-2\b/g, 'p-0'), 'relative group')}>
         <button
           type="button"
           onClick={handleInteraction}
-          className="w-full h-full text-right cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm hover:bg-gray-600/30 transition-colors"
-          aria-label={
-            typeof displayValue === 'string' || typeof displayValue === 'number'
-              ? `Copy ${displayValue}`
-              : 'Copy value'
-          }
-          title="Copy to clipboard"
+          className="w-full h-full min-w-[24px] min-h-[24px] p-2 text-right cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm hover:bg-gray-600/30 transition-colors"
+          aria-label={isBad ? `${baseLabel} (out of range)` : baseLabel}
+          title={isBad ? 'Out of range — click to copy' : 'Copy to clipboard'}
         >
           {displayValue}
         </button>
@@ -149,7 +153,9 @@ export const TableRow = React.memo(
   }: TableRowProps) => {
     const { name, values, visibleValues, visibleOptimality, visibleOriginValues, unit, extra } =
       entry
-    const safeNameId = String(rowId).replace(/[^a-zA-Z0-9-_]/g, '-')
+    const uniqueId = React.useId()
+    const checkboxId = `row-check-${uniqueId}`
+    const expandedId = `expanded-chart-${uniqueId}`
     const displayUnit = typeof unit === 'string' ? unit : ''
 
     const useOrigin = showOrigColumns && extra.hasOrigin
@@ -159,18 +165,18 @@ export const TableRow = React.memo(
       ? `${name} correlation is excluded`
       : `Correlate ${name} with other biomarkers`
     const correlationClass = isCorrelationExcluded
-      ? 'text-gray-600 cursor-not-allowed opacity-50'
+      ? 'text-gray-400 opacity-35 cursor-not-allowed'
       : 'hover:text-blue-400'
     const stickyBgClass = isSelected
-      ? 'bg-[#192848]/70 backdrop-blur-md group-hover/row:bg-[#1f3258]/80'
-      : 'bg-dark-table-row-solid/55 backdrop-blur-md group-odd/row:bg-[#2a2a2a]/55 group-hover/row:bg-gray-700/65'
+      ? 'sm:bg-[#192848]/88 sm:backdrop-blur-md sm:group-hover/row:bg-[#1f3258]/92'
+      : 'sm:bg-dark-table-row-solid/85 sm:backdrop-blur-md sm:group-odd/row:bg-[#2a2a2a]/85 sm:group-hover/row:bg-gray-700/88'
 
     return (
       <React.Fragment>
         <tr
           data-selected={isSelected ? 'true' : undefined}
           className={cn(
-            'group/row border-b border-gray-700 transition-colors',
+            'group/row transition-colors',
             isSelected
               ? 'bg-blue-900/40 hover:bg-blue-900/50'
               : 'hover:bg-gray-700/50 odd:bg-dark-accent-solid/30',
@@ -178,13 +184,13 @@ export const TableRow = React.memo(
         >
           <td
             className={cn(
-              'p-2 border border-gray-700 text-center w-[40px] min-w-[40px] max-w-[40px] sticky-left left-0 transition-colors',
+              'p-2 border-b border-r border-l border-gray-700 text-center w-[40px] min-w-[40px] max-w-[40px] sticky-left left-0 transition-colors',
               stickyBgClass,
             )}
           >
             <label className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center cursor-pointer">
               <input
-                id={safeNameId}
+                id={checkboxId}
                 type="checkbox"
                 className="w-4 h-4 text-blue-600 bg-gray-700 border-gray-600 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                 name={name}
@@ -197,7 +203,7 @@ export const TableRow = React.memo(
           </td>
           <td
             className={cn(
-              'p-2 border border-gray-700 text-center align-middle w-[112px] min-w-[112px] max-w-[112px] sticky-left left-[40px] transition-colors',
+              'p-2 border-b border-r border-gray-700 text-center align-middle w-[112px] min-w-[112px] max-w-[112px] sticky-left left-[40px] transition-colors',
               stickyBgClass,
             )}
           >
@@ -209,7 +215,7 @@ export const TableRow = React.memo(
                 className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center hover:text-blue-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
                 aria-label={isExpanded ? `Collapse chart for ${name}` : `Expand chart for ${name}`}
                 aria-expanded={isExpanded}
-                aria-controls={isExpanded ? `expanded-chart-${safeNameId}` : undefined}
+                aria-controls={isExpanded ? expandedId : undefined}
               >
                 {isExpanded ? (
                   <MinusIcon className="h-5 w-5" aria-hidden="true" />
@@ -238,7 +244,7 @@ export const TableRow = React.memo(
                 }
                 className={`min-w-[24px] min-h-[24px] inline-flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1 ${
                   isCorrelationExcluded
-                    ? 'text-gray-600 cursor-not-allowed opacity-50'
+                    ? 'text-gray-400 opacity-35 cursor-not-allowed'
                     : 'hover:text-blue-400'
                 }`}
                 aria-label={
@@ -254,20 +260,27 @@ export const TableRow = React.memo(
           <th
             scope="row"
             className={cn(
-              'p-2 border border-gray-700 whitespace-nowrap sticky-left left-[152px] transition-colors',
+              'p-2 border-b border-r border-gray-700 whitespace-nowrap sticky-left left-[152px] transition-colors',
               stickyBgClass,
             )}
             title={extra.description}
           >
             <label
-              htmlFor={safeNameId}
-              className="cursor-pointer hover:text-blue-400 block w-full h-full select-none"
+              htmlFor={checkboxId}
+              className="cursor-pointer hover:text-blue-200 block w-full h-full select-none"
             >
               {name}
+              {useOrigin && (
+                <span className="block sm:hidden text-[10px] font-normal text-blue-300">
+                  {extra.originUnit || 'orig'}
+                </span>
+              )}
             </label>
           </th>
           {visibleValues?.map((baseValue: number | string | null | undefined, index: number) => {
-            const value = useOrigin ? (visibleOriginValues?.[index] ?? baseValue) : baseValue
+            const hasOrigAtIndex =
+              useOrigin && visibleOriginValues?.[index] != null && visibleOriginValues[index] !== ''
+            const value = hasOrigAtIndex ? visibleOriginValues[index] : baseValue
             const baseClass = cellBaseClasses[index]
             const isBad =
               value != null && value !== '' && !!(visibleOptimality && visibleOptimality[index])
@@ -278,60 +291,94 @@ export const TableRow = React.memo(
                 key={index}
                 rawValue={value != null ? value.toString() : ''}
                 displayValue={value}
+                isBad={isBad}
                 onCopy={onCellClick}
                 showCopiedBelow={isFirstRow}
                 alignTooltipRight={baseClass?.includes('is-latest')}
               />
             )
           })}
-          <td className="p-2 border border-gray-700 hidden lg:table-cell">
+          <td className="p-2 border-b border-r border-gray-700 hidden lg:table-cell">
             {averageCountValue
-              ? extra
-                  .getSamples(+averageCountValue, 1, useOrigin ? extra.originValues : undefined)
-                  .join(', ')
+              ? (() => {
+                  const originVals = extra.originValues
+                  const hasCompleteOrigin =
+                    useOrigin &&
+                    Array.isArray(originVals) &&
+                    entry.values.every(
+                      (v, i) =>
+                        v == null || v === '' || (originVals[i] != null && originVals[i] !== ''),
+                    )
+                  return extra
+                    .getSamples(+averageCountValue, 1, hasCompleteOrigin ? originVals : undefined)
+                    .join(', ')
+                })()
               : null}
           </td>
-          <td className="p-2 border border-gray-700 whitespace-nowrap text-center hidden md:table-cell">
+          <td className="p-2 border-b border-r border-gray-700 whitespace-nowrap text-center hidden md:table-cell">
             {extra.range}
           </td>
-          <td className="p-2 border border-gray-700 hidden sm:table-cell">{displayUnit}</td>
+          <td className="p-2 border-b border-r border-gray-700 hidden sm:table-cell">
+            {displayUnit}
+          </td>
           {showOrigColumns && (
-            <td className="p-2 border border-gray-700 hidden sm:table-cell">
+            <td className="p-2 border-b border-r border-gray-700 hidden sm:table-cell">
               {extra.hasOrigin ? extra.originUnit : ''}
             </td>
           )}
         </tr>
         {isExpanded && (
-          <tr id={`expanded-chart-${safeNameId}`} className="bg-gray-900/65 backdrop-blur-sm">
-            <td colSpan={visibleLeafColumnsCount} className="border border-gray-700">
-              <React.Suspense
-                fallback={
-                  <div
-                    className="p-8 flex flex-col items-center justify-center gap-3 text-gray-400"
-                    aria-busy="true"
-                    role="status"
-                    aria-live="polite"
+          <tr id={expandedId} className="bg-gray-900/75 backdrop-blur-sm">
+            <td
+              colSpan={visibleLeafColumnsCount}
+              className="border-b border-r border-l border-gray-700"
+            >
+              <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                <ErrorBoundary
+                  variant="inline"
+                  onReset={() => toggleExpand(rowId)}
+                  resetLabel="Dismiss"
+                >
+                  <React.Suspense
+                    fallback={
+                      <div
+                        className="p-8 flex flex-col items-center justify-center gap-3 text-gray-400"
+                        aria-busy="true"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <Spinner />
+                        <span>Loading charts...</span>
+                      </div>
+                    }
                   >
-                    <Spinner />
-                    <span>Loading charts...</span>
-                  </div>
-                }
-              >
-                {useOrigin && (
-                  <p className="px-3 pt-2 text-xs text-gray-400">
-                    Charts display standardized values{displayUnit ? ` (${displayUnit})` : ''}.
-                  </p>
-                )}
-                <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <LineChart
-                    name={name}
-                    values={values}
-                    rangeStr={typeof extra.range === 'string' ? extra.range : undefined}
-                  />
-                  <BoxplotChart name={name} values={values} />
-                  <HistogramChart name={name} values={values} />
-                </div>
-              </React.Suspense>
+                    {(extra.description || useOrigin) && (
+                      <div className="px-3 pt-2 space-y-1">
+                        {extra.description && (
+                          <p className="text-xs text-gray-300 leading-relaxed">
+                            {extra.description}
+                          </p>
+                        )}
+                        {useOrigin && (
+                          <p className="text-xs text-gray-400">
+                            Charts display standardized values
+                            {displayUnit ? ` (${displayUnit})` : ''}.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <div className="p-3 grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <LineChart
+                        name={name}
+                        values={values}
+                        rangeStr={typeof extra.range === 'string' ? extra.range : undefined}
+                      />
+                      <BoxplotChart name={name} values={values} />
+                      <HistogramChart name={name} values={values} />
+                    </div>
+                  </React.Suspense>
+                </ErrorBoundary>
+              </div>
             </td>
           </tr>
         )}

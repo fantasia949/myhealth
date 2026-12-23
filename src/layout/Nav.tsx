@@ -12,11 +12,12 @@ import {
   SparklesIcon,
   DocumentTextIcon,
   ArrowDownTrayIcon,
+  CheckIcon,
 } from '@heroicons/react/24/outline'
 import { tags } from '../processors'
-import { askBiomarkerAnalysis } from '../features/ai/askBiomarkerAnalysis'
 import { getErrorMessage, isAbortError } from '../utils/error'
-import { useAtom, useAtomValue } from 'jotai'
+import { stripTagPrefix } from '../utils/format'
+import { useAtom, useAtomValue, useStore } from 'jotai'
 import {
   dataAtom,
   aiKeyAtom,
@@ -27,10 +28,12 @@ import {
   exportTsvHandlerAtom,
 } from '../atom/dataAtom'
 import { Spinner } from '../components/ui/Spinner'
+import { FloatingStatusToast } from '../components/ui/FloatingStatusToast'
 import { ErrorBoundary } from '../components/ui/ErrorBoundary'
-import AskAIDrawer from '../features/ai/AskAIDrawer'
 import AnalyzeMenu from './AnalyzeMenu'
-import MobileMenuDrawer from './MobileMenuDrawer'
+
+const AskAIDrawer = React.lazy(() => import('../features/ai/AskAIDrawer'))
+const MobileMenuDrawer = React.lazy(() => import('./MobileMenuDrawer'))
 
 type NavProps = {
   selected: string[]
@@ -86,17 +89,19 @@ export default React.memo<NavProps>(
     isEvolutionViewOpen,
     onToggleEvolutionView,
   }) => {
+    const store = useStore()
     const [averageCount, setAverageCount] = useAtom(averageCountAtom)
     const key = useAtomValue(aiKeyAtom)
     const model = useAtomValue(aiModelAtom)
     const gistToken = useAtomValue(gistTokenAtom)
-    const fullData = useAtomValue(dataAtom)
-    const nonInferredData = useAtomValue(nonInferredDataAtom)
     const exportTsvHandler = useAtomValue(exportTsvHandlerAtom)
 
     const [show, setShow] = React.useState(false)
     const [isAsking, setIsAsking] = React.useState(false)
     const [askError, setAskError] = React.useState<string | null>(null)
+    const [isExported, setIsExported] = React.useState(false)
+    const exportTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [selectionAnnouncement, setSelectionAnnouncement] = React.useState('')
     const [isScrolled, setIsScrolled] = React.useState(
       () => typeof window !== 'undefined' && window.scrollY > 10,
     )
@@ -113,38 +118,40 @@ export default React.memo<NavProps>(
       setAskError(null)
     }, [])
 
+    if (!exportTsvHandler.fn && isExported) {
+      setIsExported(false)
+    }
+
+    React.useEffect(() => {
+      if (!exportTsvHandler.fn && exportTimerRef.current) {
+        clearTimeout(exportTimerRef.current)
+        exportTimerRef.current = null
+      }
+    }, [exportTsvHandler.fn])
+
     React.useEffect(() => {
       return () => {
         askAbortRef.current?.abort()
         askAbortRef.current = null
+        if (exportTimerRef.current) clearTimeout(exportTimerRef.current)
       }
     }, [])
 
-    const isFirstSelectionEffectRef = React.useRef(true)
+    const prevAbortDepsRef = React.useRef({ selectedKey, filterTag })
     React.useEffect(() => {
-      if (isFirstSelectionEffectRef.current) {
-        isFirstSelectionEffectRef.current = false
-        return
+      const prev = prevAbortDepsRef.current
+      if (prev.selectedKey !== selectedKey || prev.filterTag !== filterTag) {
+        prevAbortDepsRef.current = { selectedKey, filterTag }
+        abortInFlightAI()
       }
-      abortInFlightAI()
-    }, [selectedKey, abortInFlightAI])
-
-    const isFirstFilterTagEffectRef = React.useRef(true)
-    React.useEffect(() => {
-      if (isFirstFilterTagEffectRef.current) {
-        isFirstFilterTagEffectRef.current = false
-        return
-      }
-      abortInFlightAI()
-    }, [filterTag, abortInFlightAI])
+    }, [selectedKey, filterTag, abortInFlightAI])
 
     // Optimization: Memoize tag buttons to prevent re-rendering on every keystroke
     const tagElements = React.useMemo(() => {
-      // Optimization: Replace chained .map() with classic for-loop and push to avoid holey arrays
       const elements: React.JSX.Element[] = []
       for (let i = 0; i < tags.length; i++) {
         const tag = tags[i]
-        const isSelectedTag = filterTag == tag
+        const isSelectedTag = filterTag === tag
         elements.push(
           <button
             key={tag}
@@ -153,13 +160,13 @@ export default React.memo<NavProps>(
             aria-pressed={isSelectedTag}
             onClick={onFilterByTag}
             className={cn(
-              'min-h-[24px] inline-flex items-center px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap',
+              'min-h-[24px] inline-flex items-center px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
               isSelectedTag
                 ? 'bg-accent text-white shadow-sm shadow-accent/20'
                 : 'text-gray-300 hover:text-white hover:bg-gray-800/50',
             )}
           >
-            {tag.slice(2)}
+            {stripTagPrefix(tag)}
           </button>,
         )
       }
@@ -169,7 +176,7 @@ export default React.memo<NavProps>(
     // Pre-calculate filterTag checks outside JSX
     const isFilterTagNull = filterTag === null
     const filterTagAllClasses = cn(
-      'min-h-[24px] inline-flex items-center px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap',
+      'min-h-[24px] inline-flex items-center px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
       isFilterTagNull
         ? 'bg-accent text-white shadow-sm shadow-accent/20'
         : 'text-gray-300 hover:text-white hover:bg-gray-800/50',
@@ -185,6 +192,14 @@ export default React.memo<NavProps>(
 
     React.useEffect(() => {
       const handleKeyDown = (e: KeyboardEvent) => {
+        const isCmdKShortcut =
+          e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing
+        const isSlashCandidate =
+          e.key === '/' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey
+
+        // Short-circuit before DOM queries and layout reads on regular typing
+        if (!isCmdKShortcut && !isSlashCandidate) return
+
         const activeEl = document.activeElement as HTMLElement | null
         const tagName = activeEl?.tagName
         const isEditable =
@@ -192,24 +207,16 @@ export default React.memo<NavProps>(
           tagName === 'TEXTAREA' ||
           tagName === 'SELECT' ||
           !!activeEl?.isContentEditable
+        if (isSlashCandidate && isEditable) return
+
         const hasOpenDialog = !!document.querySelector(
           '[role="dialog"], [role="alertdialog"], dialog[open]',
         )
-        const inOpenPopover = !!activeEl?.closest('[data-headlessui-state="open"]')
+        const inOpenPopover = !!activeEl?.closest('[data-headlessui-state~="open"], [data-open]')
         const searchEl = searchInputRef.current
         const isSearchVisible = !!searchEl && searchEl.offsetParent !== null
 
-        const isSlashShortcut =
-          e.key === '/' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditable
-        const isCmdKShortcut =
-          e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing
-
-        if (
-          (isSlashShortcut || isCmdKShortcut) &&
-          !hasOpenDialog &&
-          !inOpenPopover &&
-          isSearchVisible
-        ) {
+        if (!hasOpenDialog && !inOpenPopover && isSearchVisible) {
           e.preventDefault()
           searchEl.focus()
         }
@@ -220,6 +227,8 @@ export default React.memo<NavProps>(
 
     const [canvasText, setCanvasText] = React.useState<string | null>(null)
     const [askedBiomarkers, setAskedBiomarkers] = React.useState<string[]>([])
+    const [hasAIDrawerMounted, setHasAIDrawerMounted] = React.useState(false)
+    const [hasMobileDrawerMounted, setHasMobileDrawerMounted] = React.useState(false)
 
     const onAskAI = React.useCallback(async () => {
       if (selected.length === 0) {
@@ -234,6 +243,9 @@ export default React.memo<NavProps>(
       setAskError(null)
 
       try {
+        const { askBiomarkerAnalysis } = await import('../features/ai/askBiomarkerAnalysis')
+        const fullData = store.get(dataAtom)
+        const nonInferredData = store.get(nonInferredDataAtom)
         const text = await askBiomarkerAnalysis({
           selected: requestedBiomarkers,
           fullData,
@@ -245,6 +257,7 @@ export default React.memo<NavProps>(
         })
         if (controller.signal.aborted || reqId !== askRequestIdRef.current) return
         setAskedBiomarkers(requestedBiomarkers)
+        setHasAIDrawerMounted(true)
         setCanvasText(text)
       } catch (err: unknown) {
         if (controller.signal.aborted || isAbortError(err) || reqId !== askRequestIdRef.current) {
@@ -257,7 +270,7 @@ export default React.memo<NavProps>(
           setIsAsking(false)
         }
       }
-    }, [selected, filterTag, key, model, fullData, nonInferredData])
+    }, [selected, filterTag, key, model, store])
 
     const [isGistViewerOpen, setIsGistViewerOpen] = React.useState(false)
     const [hasGistViewerMounted, setHasGistViewerMounted] = React.useState(false)
@@ -286,6 +299,17 @@ export default React.memo<NavProps>(
       setHasGistViewerMounted(true)
     }, [abortInFlightAI])
 
+    const handleExportTsv = React.useCallback(() => {
+      if (!exportTsvHandler.fn) return
+      exportTsvHandler.fn()
+      setIsExported(true)
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current)
+      exportTimerRef.current = setTimeout(() => {
+        exportTimerRef.current = null
+        setIsExported(false)
+      }, 2000)
+    }, [exportTsvHandler])
+
     const onAverageCount = React.useCallback(
       (e: React.ChangeEvent<HTMLSelectElement>) => setAverageCount(e.target.value),
       [setAverageCount],
@@ -297,13 +321,13 @@ export default React.memo<NavProps>(
           className={cn(
             'sticky top-0 left-0 z-20 w-full transition-colors duration-300 ease-in-out border-b border-gray-800 shadow-lg',
             {
-              'bg-dark-accent/90 backdrop-blur-md': !isScrolled,
+              'bg-dark-accent-solid/90 backdrop-blur-md': !isScrolled,
               'bg-dark-accent-solid': isScrolled,
             },
           )}
         >
           {/* Row 1: Identity + Global Controls */}
-          <div className="flex items-center justify-between px-6 py-2 h-14 gap-4">
+          <div className="flex items-center justify-between px-4 md:px-6 py-2 h-14 gap-4">
             <div className="flex items-center gap-8 flex-1 min-w-0">
               {/* Branding - Hidden below md breakpoint to save space */}
               <div className="hidden md:flex items-center gap-2 shrink-0">
@@ -312,7 +336,11 @@ export default React.memo<NavProps>(
               </div>
 
               {/* Category Filters - Moved to Row 1 on mobile/tablet (< md) */}
-              <div className="flex md:hidden items-center gap-1 overflow-x-auto no-scrollbar mask-fade-right flex-1 min-w-0">
+              <div
+                role="group"
+                aria-label="Category filters"
+                className="flex md:hidden items-center gap-1 overflow-x-auto no-scrollbar mask-fade-right flex-1 min-w-0"
+              >
                 <button
                   type="button"
                   data-tag=""
@@ -328,7 +356,7 @@ export default React.memo<NavProps>(
                     type="button"
                     data-tag=""
                     onClick={onFilterByTag}
-                    className="px-3 py-1 text-xs font-medium text-gray-300 hover:text-white transition-colors shrink-0"
+                    className="min-h-[24px] inline-flex items-center px-3 py-1 text-xs font-medium text-gray-300 hover:text-white transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded"
                   >
                     Reset
                   </button>
@@ -358,13 +386,28 @@ export default React.memo<NavProps>(
                     placeholder="Search biomarkers..."
                     className="block w-full bg-gray-900/50 border border-gray-700 rounded-lg py-1.5 pl-9 pr-12 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
                   />
-                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                    <kbd
-                      aria-hidden="true"
-                      className="hidden sm:inline-flex items-center px-1.5 font-sans text-[10px] font-medium text-gray-300 border border-gray-700 rounded bg-gray-800"
-                    >
-                      /
-                    </kbd>
+                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center">
+                    {filterText && onClearSearch ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearSearch()
+                          searchInputRef.current?.focus()
+                        }}
+                        aria-label="Clear search"
+                        title="Clear search"
+                        className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                      >
+                        <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <kbd
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex items-center px-1.5 font-sans text-[10px] font-medium text-gray-300 border border-gray-700 rounded bg-gray-800 pointer-events-none"
+                      >
+                        /
+                      </kbd>
+                    )}
                   </div>
                 </div>
               </div>
@@ -378,7 +421,7 @@ export default React.memo<NavProps>(
                   <select
                     id="show-records"
                     aria-label="Record range"
-                    className="bg-transparent text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 focus:text-white cursor-pointer hover:text-white transition-colors"
+                    className="min-h-[24px] bg-transparent text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 focus:text-white cursor-pointer hover:text-white transition-colors"
                     value={showRecords.toString()}
                     onChange={onShowRecordsChange}
                   >
@@ -405,7 +448,7 @@ export default React.memo<NavProps>(
                   <select
                     id="average-count"
                     aria-label="Average mode"
-                    className="bg-transparent text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 focus:text-white cursor-pointer hover:text-white transition-colors"
+                    className="min-h-[24px] bg-transparent text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 focus:text-white cursor-pointer hover:text-white transition-colors"
                     value={averageCount.toString()}
                     onChange={onAverageCount}
                   >
@@ -430,7 +473,7 @@ export default React.memo<NavProps>(
                 <button
                   type="button"
                   onClick={handleOpenHistory}
-                  className="min-h-[24px] flex items-center gap-2 text-gray-300 hover:text-white text-xs font-medium border-l border-gray-700 pl-4 transition-colors"
+                  className="min-h-[24px] flex items-center gap-2 text-gray-300 hover:text-white text-xs font-medium border-l border-gray-700 pl-4 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded"
                 >
                   <ClockIcon className="h-4 w-4" aria-hidden="true" />
                   History
@@ -440,7 +483,10 @@ export default React.memo<NavProps>(
               <button
                 type="button"
                 className="lg:hidden p-2 text-gray-300 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg hover:bg-gray-800"
-                onClick={() => setShow(true)}
+                onClick={() => {
+                  setHasMobileDrawerMounted(true)
+                  setShow(true)
+                }}
                 aria-expanded={show}
                 aria-controls="mobile-menu-drawer"
                 aria-label="Open menu"
@@ -452,9 +498,13 @@ export default React.memo<NavProps>(
           </div>
 
           {/* Row 2: Context (Filters + Actions) */}
-          <div className="flex items-center justify-between px-4 md:px-6 py-2 border-t border-gray-800 h-12 bg-black/20 gap-2 md:gap-4">
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between px-4 md:px-6 py-2 border-t border-gray-800 min-h-12 bg-black/20 gap-2 md:gap-4">
             {/* Category Filters - Displayed in Row 2 only on desktop (>= md) */}
-            <div className="hidden md:flex items-center gap-1 overflow-x-auto no-scrollbar mask-fade-right">
+            <div
+              role="group"
+              aria-label="Category filters"
+              className="hidden md:flex items-center gap-1 overflow-x-auto no-scrollbar mask-fade-right"
+            >
               <button
                 type="button"
                 data-tag=""
@@ -470,7 +520,7 @@ export default React.memo<NavProps>(
                   type="button"
                   data-tag=""
                   onClick={onFilterByTag}
-                  className="min-h-[24px] inline-flex items-center px-3 py-1 text-xs font-medium text-gray-300 hover:text-white transition-colors shrink-0"
+                  className="min-h-[24px] inline-flex items-center px-3 py-1 text-xs font-medium text-gray-300 hover:text-white transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded"
                 >
                   Reset
                 </button>
@@ -478,10 +528,16 @@ export default React.memo<NavProps>(
             </div>
 
             {/* Actions - Anchored to the right using ml-auto */}
-            <div className="flex items-center justify-end gap-2 sm:gap-3 ml-auto flex-1 md:flex-initial min-w-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 sm:gap-3 ml-auto flex-1 md:flex-initial min-w-0">
               {selected.length > 0 && (
-                <div className="flex items-center gap-2 pr-2 sm:pr-3 border-r border-gray-800 mr-0.5 sm:mr-1 min-w-0">
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+                <div className="flex items-center gap-2 pr-2 sm:pr-3 sm:border-r border-gray-800 mr-0.5 sm:mr-1 min-w-0 max-w-full">
+                  <div
+                    data-selected-chips
+                    className={cn(
+                      'flex gap-1.5 overflow-x-auto no-scrollbar min-w-0',
+                      selected.length > 2 && 'mask-fade-right pr-2',
+                    )}
+                  >
                     {selected.slice(0, 3).map((item) => (
                       <div
                         key={item}
@@ -491,7 +547,30 @@ export default React.memo<NavProps>(
                         {item.length > 8 ? item.slice(0, 8) + '...' : item}
                         <button
                           type="button"
-                          onClick={() => onSelect(item)}
+                          onClick={(e) => {
+                            const remaining = selected.length - 1
+                            const chipWrapper = e.currentTarget.closest('[data-selected-chips]')
+                            setSelectionAnnouncement(`Removed ${item} from selection`)
+                            onSelect(item)
+                            requestAnimationFrame(() => {
+                              if (remaining > 0) {
+                                const nextBtn =
+                                  chipWrapper?.querySelector<HTMLButtonElement>('button')
+                                nextBtn?.focus()
+                              } else if (
+                                searchInputRef.current &&
+                                searchInputRef.current.offsetParent !== null
+                              ) {
+                                searchInputRef.current.focus()
+                              } else {
+                                const targetEl =
+                                  document.querySelector<HTMLElement>(
+                                    '[role="region"][aria-label="Biomarker measurements table"]',
+                                  ) ?? document.getElementById('main-content')
+                                targetEl?.focus()
+                              }
+                            })
+                          }}
                           className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-gray-300 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                           aria-label={`Remove ${item}`}
                           title={`Remove ${item}`}
@@ -511,7 +590,19 @@ export default React.memo<NavProps>(
                   </div>
                   <button
                     type="button"
-                    onClick={onClearSelection}
+                    onClick={() => {
+                      setSelectionAnnouncement('Cleared all selected biomarkers')
+                      onClearSelection()
+                      if (searchInputRef.current && searchInputRef.current.offsetParent !== null) {
+                        searchInputRef.current.focus()
+                      } else {
+                        const targetEl =
+                          document.querySelector<HTMLElement>(
+                            '[role="region"][aria-label="Biomarker measurements table"]',
+                          ) ?? document.getElementById('main-content')
+                        targetEl?.focus()
+                      }
+                    }}
                     className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center p-1 text-gray-300 hover:text-red-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors shrink-0"
                     title="Clear Selection"
                     aria-label="Clear all selected items"
@@ -520,75 +611,111 @@ export default React.memo<NavProps>(
                   </button>
                 </div>
               )}
+              <span className="sr-only" aria-live="polite">
+                {selectionAnnouncement}
+              </span>
 
-              <AnalyzeMenu
-                selectedCount={selected.length}
-                filterTag={filterTag}
-                onVisualize={onVisualize}
-                onPValue={onPValue}
-                isMatrixViewOpen={isMatrixViewOpen}
-                onToggleMatrixView={onToggleMatrixView}
-                isNetworkViewOpen={isNetworkViewOpen}
-                onToggleNetworkView={onToggleNetworkView}
-                isEvolutionViewOpen={isEvolutionViewOpen}
-                onToggleEvolutionView={onToggleEvolutionView}
-                onOpenClustering={onOpenClustering}
-                onSupplementCorrelation={onSupplementCorrelation}
-              />
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                <AnalyzeMenu
+                  selectedCount={selected.length}
+                  filterTag={filterTag}
+                  onVisualize={onVisualize}
+                  onPValue={onPValue}
+                  isMatrixViewOpen={isMatrixViewOpen}
+                  onToggleMatrixView={onToggleMatrixView}
+                  isNetworkViewOpen={isNetworkViewOpen}
+                  onToggleNetworkView={onToggleNetworkView}
+                  isEvolutionViewOpen={isEvolutionViewOpen}
+                  onToggleEvolutionView={onToggleEvolutionView}
+                  onOpenClustering={onOpenClustering}
+                  onSupplementCorrelation={onSupplementCorrelation}
+                />
 
-              {/* Ask AI - Text label hidden below md to save space */}
-              <button
-                type="button"
-                onClick={onAskAI}
-                disabled={isAsking || selected.length === 0}
-                aria-busy={isAsking}
-                className={cn(
-                  'min-w-[24px] min-h-[24px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
-                  'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
-                  'disabled:opacity-30 disabled:cursor-not-allowed',
-                )}
-                title="Ask AI about selected biomarkers"
-                aria-label="Ask AI"
-              >
-                {isAsking ? (
-                  <Spinner />
-                ) : (
-                  <SparklesIcon className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                )}
-                <span className="hidden md:inline">Ask AI</span>
-              </button>
+                {/* Ask AI - Text label hidden below md to save space */}
+                <button
+                  type="button"
+                  onClick={isAsking ? abortInFlightAI : onAskAI}
+                  disabled={!isAsking && selected.length === 0}
+                  aria-busy={isAsking}
+                  className={cn(
+                    'min-w-[28px] min-h-[28px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+                    'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
+                    'disabled:opacity-30 disabled:cursor-not-allowed',
+                  )}
+                  title={
+                    isAsking
+                      ? 'Cancel AI analysis'
+                      : selected.length === 0
+                        ? 'Select at least 1 biomarker to ask AI'
+                        : 'Ask AI about selected biomarkers'
+                  }
+                  aria-label={isAsking ? 'Analyzing biomarkers — click to cancel' : 'Ask AI'}
+                >
+                  {isAsking ? (
+                    <>
+                      <span className="motion-reduce:hidden flex items-center">
+                        <Spinner />
+                      </span>
+                      <XMarkIcon
+                        className="hidden motion-reduce:inline h-4 w-4 text-red-300"
+                        aria-hidden="true"
+                      />
+                    </>
+                  ) : (
+                    <SparklesIcon className="h-4 w-4 text-blue-400" aria-hidden="true" />
+                  )}
+                  <span className="hidden md:inline">{isAsking ? 'Cancel AI' : 'Ask AI'}</span>
+                </button>
 
-              {/* Quick Notes - Positioned immediately on the right side of Ask AI */}
-              <button
-                type="button"
-                onClick={handleOpenNoteEditor}
-                className={cn(
-                  'min-w-[24px] min-h-[24px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
-                  'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
-                )}
-                title="Quick Notes"
-                aria-label="Quick Notes"
-              >
-                <DocumentTextIcon className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                <span className="hidden md:inline">Notes</span>
-              </button>
+                {/* Quick Notes - Positioned immediately on the right side of Ask AI */}
+                <button
+                  type="button"
+                  onClick={handleOpenNoteEditor}
+                  className={cn(
+                    'min-w-[28px] min-h-[28px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+                    'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
+                  )}
+                  title="Quick Notes"
+                  aria-label="Quick Notes"
+                >
+                  <DocumentTextIcon className="h-4 w-4 text-blue-400" aria-hidden="true" />
+                  <span className="hidden md:inline">Notes</span>
+                </button>
 
-              {/* Export TSV - Positioned immediately after Notes */}
-              <button
-                type="button"
-                onClick={() => exportTsvHandler.fn?.()}
-                disabled={!exportTsvHandler.fn}
-                className={cn(
-                  'min-w-[24px] min-h-[24px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
-                  'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
-                  'disabled:opacity-30 disabled:cursor-not-allowed',
-                )}
-                title="Export visible biomarkers as TSV"
-                aria-label="Export visible biomarkers as TSV"
-              >
-                <ArrowDownTrayIcon className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-                <span className="hidden md:inline">Export TSV</span>
-              </button>
+                {/* Export TSV - Positioned immediately after Notes */}
+                <button
+                  type="button"
+                  onClick={handleExportTsv}
+                  disabled={!exportTsvHandler.fn}
+                  className={cn(
+                    'min-w-[28px] min-h-[28px] flex items-center justify-center gap-1.5 p-1.5 md:px-4 md:py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+                    isExported
+                      ? 'border border-green-600 text-green-300 bg-green-900/20'
+                      : 'border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500',
+                    'disabled:opacity-30 disabled:cursor-not-allowed',
+                  )}
+                  title={
+                    exportTsvHandler.fn
+                      ? isExported
+                        ? 'Exported TSV'
+                        : 'Export visible biomarkers as TSV'
+                      : 'Export unavailable in this view or when no rows are visible'
+                  }
+                  aria-label="Export visible biomarkers as TSV"
+                >
+                  {isExported ? (
+                    <CheckIcon className="h-4 w-4 text-green-400" aria-hidden="true" />
+                  ) : (
+                    <ArrowDownTrayIcon className="h-4 w-4 text-blue-400" aria-hidden="true" />
+                  )}
+                  <span className="hidden md:inline">
+                    {isExported ? 'Exported!' : 'Export TSV'}
+                  </span>
+                </button>
+              </div>
+              <span className="sr-only" aria-live="polite">
+                {isExported ? 'Biomarkers exported as TSV' : ''}
+              </span>
             </div>
           </div>
         </header>
@@ -596,84 +723,136 @@ export default React.memo<NavProps>(
         {askError && (
           <div
             role="alert"
-            className="fixed bottom-4 right-4 z-50 max-w-md flex items-start justify-between gap-3 px-4 py-3 bg-red-950/95 border border-red-700 text-red-100 rounded-lg shadow-xl text-sm"
+            className="fixed bottom-4 left-4 right-4 sm:left-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-md flex items-start justify-between gap-3 px-4 py-3 bg-red-950/95 border border-red-700 text-red-100 rounded-lg shadow-xl text-sm"
           >
-            <span>{askError}</span>
-            <button
-              type="button"
-              onClick={() => setAskError(null)}
-              className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-red-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded shrink-0"
-              aria-label="Dismiss AI error"
-              title="Dismiss"
-            >
-              <XMarkIcon className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <span className="break-words min-w-0">{askError}</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {selected.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onAskAI}
+                  className="min-h-[24px] px-2 py-0.5 text-xs font-medium bg-red-800/80 hover:bg-red-700 text-red-100 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAskError(null)}
+                className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-red-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded"
+                aria-label="Dismiss AI error"
+                title="Dismiss"
+              >
+                <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 
-        <ErrorBoundary>
-          <React.Suspense
-            fallback={
-              <div
-                className={cn(
-                  'fixed right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse',
-                  askError ? 'bottom-20' : 'bottom-4',
-                )}
-                aria-busy="true"
-                role="status"
-                aria-live="polite"
-              >
-                <Spinner />
-                <span className="text-sm font-medium">Loading module...</span>
-              </div>
-            }
+        {hasGistViewerMounted && (
+          <ErrorBoundary
+            variant="inline"
+            onReset={() => setIsGistViewerOpen(false)}
+            resetLabel="Dismiss"
           >
-            {hasGistViewerMounted && (
+            <React.Suspense
+              fallback={
+                <FloatingStatusToast
+                  label="Loading history..."
+                  className={askError ? 'bottom-20' : 'bottom-4'}
+                />
+              }
+            >
               <GistViewer isOpen={isGistViewerOpen} onClose={() => setIsGistViewerOpen(false)} />
-            )}
-            {hasNoteEditorMounted && (
+            </React.Suspense>
+          </ErrorBoundary>
+        )}
+
+        {hasNoteEditorMounted && (
+          <ErrorBoundary
+            variant="inline"
+            onReset={() => setIsNoteEditorOpen(false)}
+            resetLabel="Dismiss"
+          >
+            <React.Suspense
+              fallback={
+                <FloatingStatusToast
+                  label="Loading notes..."
+                  className={askError ? 'bottom-20' : 'bottom-4'}
+                />
+              }
+            >
               <NoteEditor isOpen={isNoteEditorOpen} onClose={() => setIsNoteEditorOpen(false)} />
-            )}
-          </React.Suspense>
-        </ErrorBoundary>
+            </React.Suspense>
+          </ErrorBoundary>
+        )}
 
-        <AskAIDrawer
-          canvasText={canvasText}
-          selected={askedBiomarkers}
-          gistToken={gistToken}
-          onClose={handleCloseAIDrawer}
-        />
+        {(canvasText !== null || hasAIDrawerMounted) && (
+          <ErrorBoundary variant="inline" onReset={handleCloseAIDrawer} resetLabel="Dismiss">
+            <React.Suspense
+              fallback={
+                <FloatingStatusToast
+                  label="Loading AI analysis..."
+                  className={askError ? 'bottom-20' : 'bottom-4'}
+                />
+              }
+            >
+              <AskAIDrawer
+                canvasText={canvasText}
+                selected={askedBiomarkers}
+                gistToken={gistToken}
+                onClose={handleCloseAIDrawer}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
+        )}
 
-        <MobileMenuDrawer
-          show={show}
-          onClose={handleCloseMobileDrawer}
-          filterText={filterText}
-          onTextChange={onTextChange}
-          isFilterTagNull={isFilterTagNull}
-          onFilterByTag={onFilterByTag}
-          selectedCount={selected.length}
-          onVisualize={onVisualize}
-          onPValue={onPValue}
-          isMatrixViewOpen={isMatrixViewOpen}
-          onToggleMatrixView={onToggleMatrixView}
-          filterTag={filterTag}
-          isNetworkViewOpen={isNetworkViewOpen}
-          onToggleNetworkView={onToggleNetworkView}
-          isEvolutionViewOpen={isEvolutionViewOpen}
-          onToggleEvolutionView={onToggleEvolutionView}
-          onOpenClustering={onOpenClustering}
-          onSupplementCorrelation={onSupplementCorrelation}
-          onAskAI={onAskAI}
-          isAsking={isAsking}
-          onOpenNoteEditor={handleOpenNoteEditor}
-          showRecords={showRecords}
-          onShowRecordsChange={onShowRecordsChange}
-          showOrigColumns={showOrigColumns}
-          onOriginValueToggle={onOriginValueToggle}
-          averageCount={averageCount}
-          onAverageCount={onAverageCount}
-          onOpenHistory={handleOpenHistory}
-        />
+        {(show || hasMobileDrawerMounted) && (
+          <ErrorBoundary variant="inline" onReset={handleCloseMobileDrawer} resetLabel="Dismiss">
+            <React.Suspense
+              fallback={
+                <FloatingStatusToast
+                  label="Loading menu..."
+                  className={askError ? 'bottom-20' : 'bottom-4'}
+                />
+              }
+            >
+              <MobileMenuDrawer
+                show={show}
+                onClose={handleCloseMobileDrawer}
+                filterText={filterText}
+                onTextChange={onTextChange}
+                onClearSearch={onClearSearch}
+                isFilterTagNull={isFilterTagNull}
+                onFilterByTag={onFilterByTag}
+                selectedCount={selected.length}
+                onVisualize={onVisualize}
+                onPValue={onPValue}
+                isMatrixViewOpen={isMatrixViewOpen}
+                onToggleMatrixView={onToggleMatrixView}
+                filterTag={filterTag}
+                isNetworkViewOpen={isNetworkViewOpen}
+                onToggleNetworkView={onToggleNetworkView}
+                isEvolutionViewOpen={isEvolutionViewOpen}
+                onToggleEvolutionView={onToggleEvolutionView}
+                onOpenClustering={onOpenClustering}
+                onSupplementCorrelation={onSupplementCorrelation}
+                onAskAI={onAskAI}
+                onCancelAI={abortInFlightAI}
+                isAsking={isAsking}
+                onOpenNoteEditor={handleOpenNoteEditor}
+                onExportTsv={handleExportTsv}
+                showRecords={showRecords}
+                onShowRecordsChange={onShowRecordsChange}
+                showOrigColumns={showOrigColumns}
+                onOriginValueToggle={onOriginValueToggle}
+                averageCount={averageCount}
+                onAverageCount={onAverageCount}
+                onOpenHistory={handleOpenHistory}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
+        )}
       </>
     )
   },

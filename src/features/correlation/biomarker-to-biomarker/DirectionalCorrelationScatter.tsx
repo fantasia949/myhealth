@@ -45,7 +45,7 @@ export default React.memo(
         const [name, _p, coeff] = sortedCorrelations[i]
         options.push(
           <option key={name} value={name}>
-            {name} (Coeff: {coeff.toFixed(2)})
+            {name} (Coeff: {Number.isFinite(coeff) ? coeff.toFixed(2) : 'N/A'})
           </option>,
         )
       }
@@ -76,7 +76,7 @@ export default React.memo(
         }
       }
       const coeff = currentCorrelation ? currentCorrelation[2] : 0
-      const color = coeff > 0 ? CHART_PALETTE[7] : CHART_PALETTE[0]
+      const color = coeff >= 0 ? CHART_PALETTE[7] : CHART_PALETTE[0]
 
       return {
         backgroundColor: 'transparent',
@@ -188,7 +188,7 @@ export default React.memo(
               id="biomarker-select"
               value={actualSelectedBiomarker || ''}
               onChange={(e) => setSelectedBiomarker(e.target.value)}
-              className="rounded border border-gray-600 bg-dark-bg px-2 py-1 text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="min-h-[24px] rounded border border-gray-600 bg-dark-bg px-2 py-1 text-xs text-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {optionElements}
             </select>
@@ -206,7 +206,6 @@ export default React.memo(
               style={{ height: '100%', width: '100%' }}
               notMerge={true}
               theme="dark"
-              opts={{ renderer: 'svg' }}
             />
           )}
         </div>

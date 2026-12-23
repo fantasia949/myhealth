@@ -1,19 +1,26 @@
 export function createTimeoutController(externalSignal?: AbortSignal, timeoutMs = 30_000) {
   const controller = new AbortController()
   let timedOut = false
+
+  if (externalSignal?.aborted) {
+    controller.abort()
+    return {
+      signal: controller.signal,
+      isTimedOut: () => false,
+      cleanup: () => {},
+    }
+  }
+
   const timeoutId = globalThis.setTimeout(() => {
     timedOut = true
     controller.abort()
   }, timeoutMs)
 
   const handleAbort = () => {
+    globalThis.clearTimeout(timeoutId)
     controller.abort()
   }
-  if (externalSignal?.aborted) {
-    controller.abort()
-  } else {
-    externalSignal?.addEventListener('abort', handleAbort, { once: true })
-  }
+  externalSignal?.addEventListener('abort', handleAbort, { once: true })
 
   return {
     signal: controller.signal,

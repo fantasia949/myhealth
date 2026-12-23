@@ -6,8 +6,7 @@ test('Clear All button appears when multiple items are selected and clears selec
   await page.goto('/')
 
   // Wait for table to load
-  await page.waitForSelector('table')
-  await page.waitForTimeout(2000)
+  await expect(page.locator('table')).toBeVisible()
 
   // Find checkboxes in the table only, excluding header checkboxes
   const checkboxes = page.locator('tbody input[type="checkbox"]')

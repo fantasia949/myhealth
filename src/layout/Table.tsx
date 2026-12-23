@@ -7,11 +7,13 @@ import {
   ChevronDownIcon,
   InboxIcon,
   MagnifyingGlassIcon,
+  XMarkIcon,
 } from '@heroicons/react/24/outline'
 import SupplementsPopover from '../components/ui/SupplementsPopover'
-import { Spinner } from '../components/ui/Spinner'
+import { FloatingStatusToast } from '../components/ui/FloatingStatusToast'
 import { ErrorBoundary } from '../components/ui/ErrorBoundary'
 import { escapeTsvCell } from '../utils/escapeTsv'
+import { stripTagPrefix } from '../utils/format'
 import { labels } from '../data'
 import {
   visibleDataAtom,
@@ -21,13 +23,52 @@ import {
   averageCountAtom,
   exportTsvHandlerAtom,
 } from '../atom/dataAtom'
-import { tableSetupFeatures, columns } from './table/columns'
+import { tableSetupFeatures, columns, formatShortDateLabel } from './table/columns'
 import { TableRow } from './table/TableRow'
 import type { DisplayedEntry, TableColumnMeta, TableProps } from './table/types'
 
 const BiomarkerCorrelation = React.lazy(
   () => import('../features/correlation/biomarker-supplements/BiomarkerCorrelation'),
 )
+
+interface InactiveToggleButtonProps {
+  groupTag: string
+  displayTag: string
+  hiddenCount: number
+  isHiddenShown: boolean
+  onToggle: (tag: string) => void
+}
+
+function InactiveToggleButton({
+  groupTag,
+  displayTag,
+  hiddenCount,
+  isHiddenShown,
+  onToggle,
+}: InactiveToggleButtonProps) {
+  const ariaLabel = isHiddenShown
+    ? `Hide ${hiddenCount} inactive ${displayTag} biomarkers`
+    : `Show ${hiddenCount} inactive ${displayTag} biomarkers`
+  const buttonTitle = isHiddenShown
+    ? `Hide inactive ${displayTag} biomarkers`
+    : `Show inactive ${displayTag} biomarkers`
+  const buttonText = isHiddenShown ? 'Hide inactive' : `Show ${hiddenCount} inactive`
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        onToggle(groupTag)
+      }}
+      className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800/75 hover:bg-gray-700/85 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+      aria-label={ariaLabel}
+      title={buttonTitle}
+    >
+      {buttonText}
+    </button>
+  )
+}
 
 export default React.memo(
   ({
@@ -50,6 +91,9 @@ export default React.memo(
     const handleOpenBiomarkerCorr = React.useCallback((name: string | null) => {
       if (name) setHasBiomarkerCorrMounted(true)
       setCorrelationBiomarker(name)
+    }, [])
+    const handleCloseBiomarkerCorr = React.useCallback(() => {
+      setCorrelationBiomarker(null)
     }, [])
     const filterText = useAtomValue(filterTextAtom)
     const tag = useAtomValue(tagAtom)
@@ -103,7 +147,7 @@ export default React.memo(
       for (let index = 0; index < count; index++) {
         const dist = count - 1 - index
         result.push(
-          cn('p-2 border border-gray-700 text-right cursor-pointer select-none', {
+          cn('p-2 border-b border-r border-gray-700 text-right cursor-pointer select-none', {
             'is-latest': dist === 0,
             'hidden sm:table-cell': dist === 2,
             'hidden md:table-cell': dist > 2 && dist <= 4,
@@ -130,7 +174,7 @@ export default React.memo(
         const values = entry[1]
         const unit = entry[2]
         const extra = entry[3]
-        const processedTags = extra.processedTags!
+        const processedTags = extra.processedTags ?? []
 
         const latestVal = values && values.length > 0 ? values[values.length - 1] : undefined
         const hasRecords =
@@ -191,7 +235,7 @@ export default React.memo(
 
       for (let i = 0; i < preparedEntries.length; i++) {
         const { entry, hasRecords, rowsByTag } = preparedEntries[i]
-        const processedTags = entry[3].processedTags!
+        const processedTags = entry[3].processedTags ?? []
 
         if (!hasRecords && !hasActiveFilterText) {
           for (let j = 0; j < processedTags.length; j++) {
@@ -265,20 +309,16 @@ export default React.memo(
 
     const selectedSet = React.useMemo(() => new Set(selected), [selected])
 
-    const { uniqueDisplayedNames, allDisplayedSelected, someDisplayedSelected, rowSelection } =
+    const { uniqueDisplayedNames, allDisplayedSelected, someDisplayedSelected } =
       React.useMemo(() => {
         const names: string[] = []
         const seen = new Set<string>()
-        const selectionState: Record<string, true> = {}
 
         for (let i = 0; i < displayedEntries.length; i++) {
           const entry = displayedEntries[i]
           if (!seen.has(entry.name)) {
             seen.add(entry.name)
             names.push(entry.name)
-          }
-          if (selectedSet.has(entry.name)) {
-            selectionState[entry.name + entry.tag] = true
           }
         }
 
@@ -290,7 +330,6 @@ export default React.memo(
           uniqueDisplayedNames: names,
           allDisplayedSelected: allSelected,
           someDisplayedSelected: someSelected,
-          rowSelection: selectionState,
         }
       }, [displayedEntries, selectedSet])
 
@@ -351,7 +390,7 @@ export default React.memo(
       document.body.appendChild(anchor)
       anchor.click()
       document.body.removeChild(anchor)
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, [displayedEntries, effectiveShowRecords, showOrigColumns])
 
     React.useEffect(() => {
@@ -361,7 +400,7 @@ export default React.memo(
         setExportTsvHandler({ fn: handleExportTsv })
       }
       return () => {
-        setExportTsvHandler({ fn: null })
+        setExportTsvHandler((prev) => (prev.fn === handleExportTsv ? { fn: null } : prev))
       }
     }, [displayedEntries.length, handleExportTsv, setExportTsvHandler])
 
@@ -381,27 +420,28 @@ export default React.memo(
       },
       data: displayedEntries,
       columns,
-      enableRowSelection: true,
       onGroupingChange: setGrouping,
       onExpandedChange: setExpanded,
       autoResetExpanded: false,
       groupedColumnMode: false,
       state: {
         columnVisibility: columnState,
-        rowSelection,
         grouping,
         expanded,
       },
-      getRowId: (originalRow) => originalRow.name + originalRow.tag,
+      getRowId: (originalRow) => `${originalRow.tag}\0${originalRow.name}`,
     })
 
     const visibleLeafColumnsCount = table.getVisibleLeafColumns().length
     const rows = table.getRowModel().rows
 
+    const tableRegionRef = React.useRef<HTMLDivElement>(null)
+
     const emptyStateMessage = React.useMemo(() => {
-      if (filterText && tag) return `No biomarkers match "${filterText}" with tag "${tag.slice(2)}"`
+      const displayTag = tag ? stripTagPrefix(tag) : ''
+      if (filterText && tag) return `No biomarkers match "${filterText}" with tag "${displayTag}"`
       if (filterText) return `No biomarkers match "${filterText}"`
-      if (tag) return `No biomarkers found in "${tag.slice(2)}"`
+      if (tag) return `No biomarkers found in "${displayTag}"`
       return 'No records found'
     }, [filterText, tag])
 
@@ -410,33 +450,51 @@ export default React.memo(
         {copyError && (
           <div
             role="alert"
-            className="fixed bottom-4 left-4 z-50 px-4 py-2 rounded-lg border border-red-700 bg-red-950/95 text-red-100 text-xs shadow-xl"
+            className="fixed bottom-4 left-4 right-4 sm:right-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-md flex items-center justify-between gap-2 px-4 py-2 rounded-lg border border-red-700 bg-red-950/95 text-red-100 text-xs shadow-xl"
           >
-            {copyError}
+            <span>{copyError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (copyErrorTimerRef.current) {
+                  clearTimeout(copyErrorTimerRef.current)
+                  copyErrorTimerRef.current = null
+                }
+                setCopyError(null)
+              }}
+              aria-label="Dismiss copy error"
+              title="Dismiss"
+              className="min-w-[24px] min-h-[24px] inline-flex items-center justify-center text-red-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded shrink-0"
+            >
+              <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         )}
         <div
-          className="w-full overflow-x-auto max-h-[calc(100dvh-7.5rem)] overflow-y-auto scroll-pt-12 sm:scroll-pl-[280px]"
+          ref={tableRegionRef}
+          className="w-full overflow-x-auto max-h-[calc(100dvh-7.5rem)] overflow-y-auto scroll-pt-12 sm:scroll-pl-[320px] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           tabIndex={0}
           role="region"
           aria-label="Biomarker measurements table"
         >
-          <table className="w-full text-sm text-left border-collapse bg-dark-table-row text-dark-text">
+          <table className="w-full text-sm text-left border-separate border-spacing-0 bg-dark-table-row text-dark-text">
             <thead className="sticky top-0 z-10">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => {
+                  {headerGroup.headers.map((header, headerIdx) => {
                     const meta = header.column.columnDef.meta as TableColumnMeta | undefined
                     const isStickyCol =
                       header.id === 'selection' || header.id === 'expand' || header.id === 'name'
+                    const title = typeof meta?.title === 'string' ? meta.title : undefined
                     return (
                       <th
                         key={header.id}
                         scope="col"
-                        title={notes[meta?.title as string]?.items?.join('\n')}
+                        title={title ? notes[title]?.items?.join('\n') : undefined}
                         className={cn(
-                          'p-2 border border-gray-700 whitespace-nowrap backdrop-blur-md',
+                          'p-2 border-t border-b border-r border-gray-700 whitespace-nowrap backdrop-blur-md',
                           {
+                            'border-l': headerIdx === 0,
                             relative: !isStickyCol,
                             'bg-dark-table-header-solid/55': !isStickyCol && !meta?.isLatest,
                             'text-right': meta?.isRecord,
@@ -463,27 +521,27 @@ export default React.memo(
                 <tr>
                   <td
                     colSpan={visibleLeafColumnsCount}
-                    className="p-16 text-center border border-gray-700 bg-dark-bg/50 backdrop-blur-sm"
+                    className="p-8 sm:p-16 text-center border-b border-r border-l border-gray-700 bg-dark-bg/70 backdrop-blur-sm"
                   >
                     <div className="flex flex-col items-center justify-center gap-4">
                       <div className="bg-gray-800/50 rounded-full p-4 mb-2">
                         {filterText || tag ? (
                           <MagnifyingGlassIcon
-                            className="h-8 w-8 text-gray-400"
+                            className="h-8 w-8 text-gray-300"
                             aria-hidden="true"
                           />
                         ) : (
-                          <InboxIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
+                          <InboxIcon className="h-8 w-8 text-gray-300" aria-hidden="true" />
                         )}
                       </div>
                       <div
-                        className="text-gray-300 text-lg font-medium"
+                        className="text-gray-200 text-lg font-medium"
                         role="status"
                         aria-live="polite"
                       >
                         {emptyStateMessage}
                       </div>
-                      <p className="text-sm text-gray-400 max-w-sm mb-2">
+                      <p className="text-sm text-gray-300 max-w-sm mb-2">
                         {filterText || tag
                           ? 'Try adjusting your search or filters to find what you are looking for.'
                           : 'Import some data to see your biomarker records here.'}
@@ -491,7 +549,10 @@ export default React.memo(
                       {(filterText || tag) && onClearFilters && (
                         <button
                           type="button"
-                          onClick={onClearFilters}
+                          onClick={() => {
+                            onClearFilters()
+                            tableRegionRef.current?.focus()
+                          }}
                           className="mt-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                           aria-label="Clear all filters"
                           title="Clear all filters"
@@ -510,9 +571,9 @@ export default React.memo(
                         <tr key={row.id} className="bg-dark-accent-solid/35 font-bold">
                           <td
                             colSpan={visibleLeafColumnsCount}
-                            className="p-2 border border-gray-700"
+                            className="p-2 border-b border-r border-l border-gray-700"
                           >
-                            <div className="flex items-center justify-between w-full">
+                            <div className="sticky left-0 flex items-center justify-between w-full max-w-[calc(100vw-2rem)]">
                               <button
                                 type="button"
                                 {...{
@@ -528,53 +589,26 @@ export default React.memo(
                               >
                                 {row.getIsExpanded() ? (
                                   <ChevronDownIcon
-                                    className="h-4 w-4 text-gray-400"
+                                    className="h-4 w-4 text-gray-300"
                                     aria-hidden="true"
                                   />
                                 ) : (
                                   <ChevronRightIcon
-                                    className="h-4 w-4 text-gray-400"
+                                    className="h-4 w-4 text-gray-300"
                                     aria-hidden="true"
                                   />
                                 )}
                                 {row.original.displayTag} ({row.subRows.length})
                               </button>
-                              {hiddenCountPerGroup[row.original.tag] > 0 &&
-                                (() => {
-                                  const groupTag = row.original.tag
-                                  const isHiddenShown = showHiddenPerGroup[groupTag]
-                                  const hiddenCount = hiddenCountPerGroup[groupTag]
-                                  const displayTag = row.original.displayTag
-
-                                  let ariaLabel = ''
-                                  let buttonTitle = ''
-                                  let buttonText = ''
-
-                                  if (isHiddenShown) {
-                                    ariaLabel = `Hide ${hiddenCount} inactive ${displayTag} biomarkers`
-                                    buttonTitle = `Hide inactive ${displayTag} biomarkers`
-                                    buttonText = 'Hide inactive'
-                                  } else {
-                                    ariaLabel = `Show ${hiddenCount} inactive ${displayTag} biomarkers`
-                                    buttonTitle = `Show inactive ${displayTag} biomarkers`
-                                    buttonText = `Show ${hiddenCount} inactive`
-                                  }
-
-                                  return (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        toggleShowHidden(groupTag)
-                                      }}
-                                      className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800/75 hover:bg-gray-700/85 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                                      aria-label={ariaLabel}
-                                      title={buttonTitle}
-                                    >
-                                      {buttonText}
-                                    </button>
-                                  )
-                                })()}
+                              {hiddenCountPerGroup[row.original.tag] > 0 && (
+                                <InactiveToggleButton
+                                  groupTag={row.original.tag}
+                                  displayTag={row.original.displayTag}
+                                  hiddenCount={hiddenCountPerGroup[row.original.tag]}
+                                  isHiddenShown={!!showHiddenPerGroup[row.original.tag]}
+                                  onToggle={toggleShowHidden}
+                                />
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -610,21 +644,19 @@ export default React.memo(
                       key={`hidden-group-${group.tag}`}
                       className="bg-dark-accent-solid/35 font-bold"
                     >
-                      <td colSpan={visibleLeafColumnsCount} className="p-2 border border-gray-700">
-                        <div className="flex items-center justify-between w-full">
+                      <td
+                        colSpan={visibleLeafColumnsCount}
+                        className="p-2 border-b border-r border-l border-gray-700"
+                      >
+                        <div className="sticky left-0 flex items-center justify-between w-full max-w-[calc(100vw-2rem)]">
                           <span className="p-1 text-gray-300">{group.displayTag} (0)</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              toggleShowHidden(group.tag)
-                            }}
-                            className="min-h-[24px] text-xs font-normal text-gray-300 hover:text-white px-2 py-1 rounded bg-gray-800/75 hover:bg-gray-700/85 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                            aria-label={`Show ${group.count} inactive ${group.displayTag} biomarkers`}
-                            title={`Show inactive ${group.displayTag} biomarkers`}
-                          >
-                            {`Show ${group.count} inactive`}
-                          </button>
+                          <InactiveToggleButton
+                            groupTag={group.tag}
+                            displayTag={group.displayTag}
+                            hiddenCount={group.count}
+                            isHiddenShown={false}
+                            onToggle={toggleShowHidden}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -635,38 +667,43 @@ export default React.memo(
             <tfoot>
               {table.getFooterGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => {
+                  {headerGroup.headers.map((header, headerIdx) => {
                     const meta = header.column.columnDef.meta as TableColumnMeta | undefined
                     const isStickyCol =
                       header.id === 'selection' || header.id === 'expand' || header.id === 'name'
                     const title = typeof meta?.title === 'string' ? meta.title : undefined
-                    const dateLabel =
-                      title && title.length >= 4
-                        ? `${title.slice(0, 2)}/${title.slice(2, 4)}`
-                        : title
-                    return (
-                      <td
-                        key={header.id}
-                        className={cn(
-                          'border border-gray-700 text-center p-0 h-full',
-                          {
-                            relative: !isStickyCol,
-                            'is-latest': meta?.isLatest,
-                            'sticky-left z-10 bg-dark-table-row-solid/60 backdrop-blur-md':
-                              isStickyCol,
-                            'left-0': header.id === 'selection',
-                            'left-[40px]': header.id === 'expand',
-                            'left-[152px]': header.id === 'name',
-                            'w-1/4': meta?.placeholder,
-                          },
-                          meta?.className,
-                        )}
-                      >
-                        {header.id === 'name' ? (
+                    const dateLabel = title ? formatShortDateLabel(title) : undefined
+                    const noteEntry = title ? notes[title] : undefined
+                    const hasPopoverContent = Boolean(
+                      noteEntry?.supps?.length || noteEntry?.items?.length,
+                    )
+                    const cellClass = cn(
+                      'border-b border-r border-gray-700 text-center p-0 h-full',
+                      {
+                        'border-l': headerIdx === 0,
+                        relative: !isStickyCol,
+                        'is-latest': meta?.isLatest,
+                        'sticky-left z-10 bg-dark-table-row-solid/60 backdrop-blur-md': isStickyCol,
+                        'left-0': header.id === 'selection',
+                        'left-[40px]': header.id === 'expand',
+                        'left-[152px]': header.id === 'name',
+                        'w-1/4': meta?.placeholder,
+                      },
+                      meta?.className,
+                    )
+                    if (header.id === 'name') {
+                      return (
+                        <th key={header.id} scope="row" className={cellClass}>
                           <span className="sr-only">Supplements</span>
-                        ) : title && notes[title]?.supps ? (
+                        </th>
+                      )
+                    }
+                    return (
+                      <td key={header.id} className={cellClass}>
+                        {hasPopoverContent ? (
                           <SupplementsPopover
-                            supps={notes[title]?.supps ?? []}
+                            supps={noteEntry?.supps ?? []}
+                            items={noteEntry?.items}
                             dateLabel={dateLabel}
                             onSupplementClick={setCorrelationSupplement}
                           />
@@ -680,23 +717,11 @@ export default React.memo(
           </table>
         </div>
         {hasBiomarkerCorrMounted && (
-          <ErrorBoundary>
-            <React.Suspense
-              fallback={
-                <div
-                  className="fixed bottom-4 right-4 z-50 flex items-center justify-center px-4 py-3 bg-gray-800 text-gray-300 rounded-md shadow-xl border border-gray-700 gap-3 motion-safe:animate-pulse"
-                  aria-busy="true"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Spinner />
-                  <span className="text-sm font-medium">Loading correlation...</span>
-                </div>
-              }
-            >
+          <ErrorBoundary variant="inline" onReset={handleCloseBiomarkerCorr} resetLabel="Dismiss">
+            <React.Suspense fallback={<FloatingStatusToast label="Loading correlation..." />}>
               <BiomarkerCorrelation
                 biomarkerId={correlationBiomarker}
-                onClose={() => setCorrelationBiomarker(null)}
+                onClose={handleCloseBiomarkerCorr}
               />
             </React.Suspense>
           </ErrorBoundary>

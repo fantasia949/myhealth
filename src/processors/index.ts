@@ -4,6 +4,7 @@ import postProcess from './post'
 import { tagKeys } from './post/tag'
 import { BioMarker, Entry } from '../types/biomarker'
 import type { Notes } from '../types/notes'
+import { stripTagPrefix } from '../utils/format'
 
 export const tags = tagKeys
 
@@ -25,7 +26,12 @@ export const processBiomarkers = (entries: Array<Entry>): BioMarker[] => {
     const entry = biomarkers[i]
     // Defensive: Ensure entry[3] and entry[3].tag exist to prevent crashes in optimized loops
     if (!entry[3]) {
-      entry[3] = { tag: [] } as unknown as BioMarker[3]
+      entry[3] = {
+        tag: [],
+        isNotOptimal: () => false,
+        getSamples: () => [],
+        optimality: [],
+      }
     }
     if (!entry[3].tag || entry[3].tag.length === 0) {
       entry[3].tag = ['b-Others']
@@ -52,7 +58,7 @@ export const processBiomarkers = (entries: Array<Entry>): BioMarker[] => {
     const processedTags = Array<{ tag: string; displayTag: string; sortKey: string }>(tagsLen)
     for (let j = 0; j < tagsLen; j++) {
       const tag = tags[j]
-      const displayTag = tag.substring(tag.indexOf('-') + 1)
+      const displayTag = stripTagPrefix(tag)
       const sortKey = /^\d/.test(tag) ? `1_${tag}` : `2_${tag}`
       processedTags[j] = { tag, displayTag, sortKey }
     }

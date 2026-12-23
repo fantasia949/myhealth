@@ -21,8 +21,9 @@ interface SystemClusteringProps {
 
 const MAX_TOOLTIP_SUPPS = 12
 
-const echartsOptions: EChartsOption & { style: CSSProperties } = {
-  style: { height: '100%', width: '100%' },
+const CHART_STYLE: CSSProperties = { height: '100%', width: '100%' }
+
+const echartsOptions: EChartsOption = {
   backgroundColor: 'transparent',
   color: CHART_PALETTE,
   toolbox: SAVE_AS_IMAGE_TOOLBOX,
@@ -31,22 +32,6 @@ const echartsOptions: EChartsOption & { style: CSSProperties } = {
     confine: true,
     extraCssText: 'white-space: normal; max-width: 320px; word-break: break-word;',
     ...DARK_TOOLTIP_STYLE,
-    formatter: (params: unknown) => {
-      const p = params as { seriesType?: string; value?: unknown; name?: string }
-      if (p?.seriesType === 'scatter') {
-        if (!Array.isArray(p.value)) return ''
-        const [xVal, yVal, suppsVal, dateVal] = p.value
-
-        const val1 = typeof xVal === 'number' && Number.isFinite(xVal) ? `${xVal.toFixed(0)}%` : '-'
-        const val2 = typeof yVal === 'number' && Number.isFinite(yVal) ? `${yVal.toFixed(0)}%` : '-'
-
-        const supps = escapeHtml(suppsVal || 'None')
-        const date = escapeHtml(dateVal || '')
-
-        return `<strong>${date}</strong><br/>Supplements: <strong>${supps}</strong><br/>X Optimality: ${val1}<br/>Y Optimality: ${val2}`
-      }
-      return escapeHtml(p?.name || '')
-    },
   },
   grid: {
     top: 32,
@@ -127,7 +112,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
     if (!data || data.length === 0 || !notes) return null
 
     const numMarkers = data.length
-    const numTimepoints = Math.min(data[0][1].length, labels.length)
+    const numTimepoints = labels.length
 
     const timepoints: [number, number, string, string][] = []
     const coords: [number, number][] = []
@@ -171,38 +156,27 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       g2 = rangedIndices.slice(half)
     }
 
+    const computeGroupOptimality = (indices: readonly number[], t: number): number | null => {
+      let valid = 0
+      let optimal = 0
+      for (let i = 0; i < indices.length; i++) {
+        const m = indices[i]
+        if (data[m][3]?.inferredIndices?.[t]) continue
+        const num = parseFiniteNumber(data[m][1][t])
+        if (Number.isNaN(num)) continue
+        valid++
+        if (data[m][3]?.optimality?.[t] !== true) {
+          optimal++
+        }
+      }
+      return valid > 0 ? (optimal / valid) * 100 : null
+    }
+
     for (let t = 0; t < numTimepoints; t++) {
-      let m1Valid = 0
-      let m1Optimal = 0
-      let m2Valid = 0
-      let m2Optimal = 0
+      const m1Score = computeGroupOptimality(g1, t)
+      const m2Score = computeGroupOptimality(g2, t)
 
-      for (const m of g1) {
-        if (data[m][3]?.inferredIndices?.[t]) continue
-        const num = parseFiniteNumber(data[m][1][t])
-        if (Number.isNaN(num)) continue
-
-        m1Valid++
-        if (data[m][3]?.optimality?.[t] !== true) {
-          m1Optimal++
-        }
-      }
-
-      for (const m of g2) {
-        if (data[m][3]?.inferredIndices?.[t]) continue
-        const num = parseFiniteNumber(data[m][1][t])
-        if (Number.isNaN(num)) continue
-
-        m2Valid++
-        if (data[m][3]?.optimality?.[t] !== true) {
-          m2Optimal++
-        }
-      }
-
-      if (m1Valid > 0 && m2Valid > 0) {
-        const m1Score = (m1Optimal / m1Valid) * 100
-        const m2Score = (m2Optimal / m2Valid) * 100
-
+      if (m1Score !== null && m2Score !== null) {
         const rawNote: NoteRecord | undefined = notes[labels[t]]
         let supps = 'None'
         if (rawNote?.supps?.length) {
@@ -249,23 +223,24 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
       ...echartsOptions,
       tooltip: {
         ...echartsOptions.tooltip,
-        formatter: (params: any) => {
-          if (params?.seriesType === 'scatter') {
-            if (!Array.isArray(params.value)) return ''
-            const [xVal, yVal, suppsVal, dateVal, clusterId] = params.value
+        formatter: (params: unknown) => {
+          const p = params as { seriesType?: string; value?: unknown; name?: string } | undefined
+          if (p?.seriesType === 'scatter') {
+            if (!Array.isArray(p.value)) return ''
+            const [xVal, yVal, suppsVal, dateVal, clusterId] = p.value
             const val1 =
               typeof xVal === 'number' && Number.isFinite(xVal) ? `${xVal.toFixed(0)}%` : '-'
             const val2 =
               typeof yVal === 'number' && Number.isFinite(yVal) ? `${yVal.toFixed(0)}%` : '-'
-            const supps = escapeHtml(suppsVal || 'None')
-            const date = escapeHtml(dateVal || '')
+            const supps = escapeHtml(String(suppsVal || 'None'))
+            const date = escapeHtml(String(dateVal || ''))
             const phaseLabel =
               typeof clusterId === 'number' && Number.isFinite(clusterId)
                 ? ` (Phase ${clusterId + 1})`
                 : ''
             return `<strong>${date}</strong>${phaseLabel}<br/>Supplements: <strong>${supps}</strong><br/>${xTooltipLabel} Optimality: ${val1}<br/>${yTooltipLabel} Optimality: ${val2}`
           }
-          return escapeHtml(params?.name || '')
+          return escapeHtml(String(p?.name || ''))
         },
       },
       dataset: [{ source: clusteredRows }],
@@ -282,11 +257,13 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
         ...echartsOptions.xAxis,
         scale: true,
         name: `${xSystemLabel} Optimality (%)`,
+        nameTextStyle: { overflow: 'truncate', width: 220 },
       },
       yAxis: {
         ...echartsOptions.yAxis,
         scale: true,
         name: `${ySystemLabel} Optimality (%)`,
+        nameTextStyle: { overflow: 'truncate', width: 220 },
       },
       series: [
         {
@@ -333,7 +310,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
             >
               <Dialog.Panel className="pointer-events-auto w-full max-w-4xl transform overflow-hidden rounded-2xl bg-[#111111] border border-[#3a3a3a] p-6 text-left align-middle shadow-xl transition-all">
                 <div className="mb-4 flex justify-between items-center gap-4">
-                  <Dialog.Title as="h3" className="text-lg font-medium leading-6 text-white">
+                  <Dialog.Title as="h2" className="text-lg font-medium leading-6 text-white">
                     Biological System Clustering
                   </Dialog.Title>
                   <button
@@ -370,7 +347,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                       >
                         {availableTags.map((t) => (
                           <option key={t} value={t}>
-                            {t.replace(/^\w-/, '')}
+                            {stripTagPrefix(t)}
                           </option>
                         ))}
                       </select>
@@ -390,7 +367,7 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                       >
                         {availableTags.map((t) => (
                           <option key={t} value={t}>
-                            {t.replace(/^\w-/, '')}
+                            {stripTagPrefix(t)}
                           </option>
                         ))}
                       </select>
@@ -410,15 +387,10 @@ const SystemClustering = memo(({ isOpen, onClose }: SystemClusteringProps) => {
                   ) : (
                     <div
                       className="h-[360px] sm:h-[520px] w-full"
-                      role="img"
+                      role="region"
                       aria-label="Biological system optimality phase clustering scatter plot"
                     >
-                      <EChart
-                        option={options}
-                        style={echartsOptions.style}
-                        notMerge={true}
-                        theme="dark"
-                      />
+                      <EChart option={options} style={CHART_STYLE} notMerge={true} theme="dark" />
                     </div>
                   )}
                 </div>

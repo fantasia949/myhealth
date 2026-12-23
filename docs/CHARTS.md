@@ -70,8 +70,8 @@ This document provides an overview of all implemented charts in the application.
 **Purpose:** A standard boxplot visualization for a single continuous variable. Analyzes the distribution, central tendency, and outliers of a specific biomarker's values across all recorded timepoints.
 **Technical info:**
 
-- **Chart Type:** `boxplot` (via custom series or `echarts-stat` transform)
-- **Data/Atom:** Props: `name: string`, `values: number[]`.
+- **Chart Type:** `boxplot` (custom `prepareBoxplotData` implementation)
+- **Data/Atom:** Props: `name: string`, `values: (number | string | null | undefined)[]`. Consumes `dataMapAtom`.
 
 ---
 
@@ -83,7 +83,7 @@ This document provides an overview of all implemented charts in the application.
 **Technical info:**
 
 - **Chart Type:** `graph` (circular layout)
-- **Data/Atom:** Directly consumes Jotai atoms: `nonInferredDataAtom`, `dataMapAtom`, `rankedDataMapAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`.
+- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`.
 
 ---
 
@@ -103,11 +103,11 @@ This document provides an overview of all implemented charts in the application.
 
 **Locations in UI:** Table Row Expansion (Data Grid)
 **Locations in code file:** `src/components/charts/HistogramChart.tsx`
-**Purpose:** A histogram visualization that uses `echarts-stat` transform to bucket continuous data into frequency bins. Helps understand the frequency distribution and density of a biomarker's values.
+**Purpose:** A histogram visualization that buckets continuous biomarker data into frequency bins using Sturges' rule (clamped to 2–12 bins). Helps understand the frequency distribution and density of a biomarker's values.
 **Technical info:**
 
-- **Chart Type:** `bar` (using `echarts-stat` histogram transform)
-- **Data/Atom:** Props: `name: string`, `values: number[]`.
+- **Chart Type:** `bar` (custom `computeHistogramBins` bucketing)
+- **Data/Atom:** Props: `name: string`, `values: (number | string | null | undefined)[]`. Consumes `dataMapAtom`.
 
 ---
 
@@ -118,8 +118,8 @@ This document provides an overview of all implemented charts in the application.
 **Purpose:** A single-series line chart with optional background mark areas to highlight specific target ranges or safe zones. Shows the trend of a single biomarker over time, overlaying a visual "optimal range" band.
 **Technical info:**
 
-- **Chart Type:** `line` (with `markArea`)
-- **Data/Atom:** Props: `name: string`, `values: number[]`, `rangeStr?: string`.
+- **Chart Type:** `line` (with `markArea` and optional supplement-change `markLine`)
+- **Data/Atom:** Props: `name: string`, `values: (number | string | null | undefined)[]`, `rangeStr?: string`. Consumes `dataMapAtom`, `suppChangeDatesAtom`.
 
 ---
 
@@ -142,8 +142,8 @@ This document provides an overview of all implemented charts in the application.
 **Purpose:** A multi-series scatter plot that plots distinct data points over time. Useful for visualizing sparse data, specific measurement events, or comparing exact measurement timing without interpolating lines between points.
 **Technical info:**
 
-- **Chart Type:** `scatter`
-- **Data/Atom:** Prop: `keys: string[]` (Array of biomarker names to plot).
+- **Chart Type:** `scatter` (with optional supplement-change `markLine`)
+- **Data/Atom:** Prop: `keys: string[]` (Array of biomarker names to plot). Consumes `dataMapAtom`, `suppChangeDatesAtom`.
 
 ---
 
@@ -155,19 +155,19 @@ This document provides an overview of all implemented charts in the application.
 **Technical info:**
 
 - **Chart Type:** `graph` (force layout)
-- **Data/Atom:** Props: `supplementName: string`, `correlations: CorrelationResult[]`.
+- **Data/Atom:** Props: `supplementName: string`, `correlations: CorrelationResult[]`, `method?: 'spearman' | 'pearson'`.
 
 ---
 
 ## SystemClustering
 
-**Locations in UI:** Sidebar / Overlay (Triggered from App header)
+**Locations in UI:** Modal Overlay (Triggered from Analyze menu)
 **Locations in code file:** `src/features/analysis/SystemClustering.tsx`
-**Purpose:** A treemap chart intended to visually cluster and group related systems, biomarkers, and metrics hierarchically. Allows users to drill down into specific physiological systems or categories.
+**Purpose:** A deterministic k-means scatter plot that clusters historical blood draws into distinct physiological phases by comparing the Optimality Index (percentage of markers within optimal range) of two selectable biological systems.
 **Technical info:**
 
-- **Chart Type:** `treemap`
-- **Data/Atom:** Props: `isOpen: boolean`, `onClose: () => void`. Directly consumes Jotai atoms for global data state (`noteValuesAtom`, `nonInferredDataAtom`).
+- **Chart Type:** `scatter` (with piecewise `visualMap` phase coloring and `deterministicKMeans`)
+- **Data/Atom:** Props: `isOpen: boolean`, `onClose: () => void`. Directly consumes Jotai atoms: `notesAtom`, `nonInferredDataAtom`.
 
 ---
 
@@ -179,7 +179,7 @@ This document provides an overview of all implemented charts in the application.
 **Technical info:**
 
 - **Chart Type:** `heatmap`
-- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `dataMapAtom`, `rankedDataMapAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`.
+- **Data/Atom:** Directly consumes Jotai atoms: `visibleDataAtom`, `correlationAlphaAtom`, `correlationAlternativeAtom`, `correlationMethodAtom`.
 
 ---
 
@@ -191,7 +191,7 @@ This document provides an overview of all implemented charts in the application.
 **Technical info:**
 
 - **Chart Type:** `scatter`
-- **Data/Atom:** Prop: `target: string`. Directly consumes Jotai atoms: `nonInferredDataAtom`, `rankedDataMapAtom`, `correlationMethodAtom`.
+- **Data/Atom:** Prop: `target: string`. Directly consumes Jotai atoms: `keystoneCentralityAtom`, `correlationMethodAtom`.
 
 ---
 
@@ -245,7 +245,7 @@ This document provides an overview of all implemented charts in the application.
 **Key Features:**
 
 - **Parallel Axis Layout:** Each vertical axis represents a measurement date in chronological order.
-- **Spearman Rank Percentiles:** Converts non-inferred historical ranks into 0–100% percentiles (with 1st percentile / top ranks at the top).
+- **Spearman Rank Percentiles:** Converts non-inferred historical ranks into 0–100% percentiles (0% / Low at the bottom, 100% / High at the top).
 - **Interactive Tooltip:** Shows biomarker name, percentile rank, and raw numerical value for each date.
 
 **Data/Atom:** Directly consumes Jotai atoms: `nonInferredDataAtom`, `rankedDataMapAtom`.

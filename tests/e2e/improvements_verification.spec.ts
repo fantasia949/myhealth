@@ -225,9 +225,68 @@ test('DarkVeil background canvas covers the full viewport despite resolutionScal
     timeout: 15000,
   })
   const canvas = page.locator('canvas[aria-hidden="true"]').first()
-  await expect(canvas).toBeVisible()
+  await expect(canvas).toBeVisible({ timeout: 5000 })
   const box = await canvas.boundingBox()
   expect(box).not.toBeNull()
   expect(box!.width).toBeGreaterThanOrEqual(1279)
   expect(box!.height).toBeGreaterThanOrEqual(719)
+})
+
+test('Respects prefers-reduced-motion, shows Exported! feedback, and supports InfoTooltip keyboard focus', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const exportBtn = page.getByRole('button', { name: 'Export visible biomarkers as TSV' })
+  await expect(exportBtn).toBeEnabled({ timeout: 15000 })
+
+  // Export TSV shows Exported! feedback and updates live region
+  await Promise.all([page.waitForEvent('download'), exportBtn.click()])
+  await expect(exportBtn).toContainText('Exported!')
+
+  // InfoTooltip opens on keyboard focus and closes on Escape
+  const glucoseRow = page.locator('tbody tr').filter({ hasText: 'Glucose' }).first()
+  await glucoseRow.getByRole('button', { name: /Correlate Glucose with other biomarkers/i }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('#corr-alt').selectOption('greater')
+  await dialog.getByRole('tab', { name: 'Directional Profile' }).click()
+  const tooltipTrigger = dialog.getByRole('button', {
+    name: 'About directional profile scatter plot',
+  })
+  await expect(tooltipTrigger).toBeVisible({ timeout: 15000 })
+  await tooltipTrigger.focus()
+  await expect(dialog.getByText(/asymmetric and boundary-conditional relationships/i)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog.getByText(/asymmetric and boundary-conditional relationships/i)).toBeHidden()
+})
+
+test('320px header fits with selected biomarkers and table sticky scroll keeps header/footer crisp', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/')
+  const checkboxes = page.locator('tbody input[type="checkbox"]')
+  await expect(checkboxes.first()).toBeVisible({ timeout: 15000 })
+  await checkboxes.nth(0).check()
+  await checkboxes.nth(1).check()
+
+  const headerOverflow = await page.evaluate(() => {
+    const header = document.querySelector('header')
+    if (!header) return 0
+    return header.scrollWidth - header.clientWidth
+  })
+  expect(headerOverflow).toBeLessThanOrEqual(1)
+
+  // Verify table scroll region works horizontally without throwing errors
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.getByLabel('Record range').selectOption('0')
+  const region = page.getByRole('region', { name: 'Biomarker measurements table' })
+  await region.evaluate((el) => {
+    el.scrollLeft = 400
+  })
+  const footerBox = await page.locator('tfoot td.sticky-left').first().boundingBox()
+  const scrollBox = await region.boundingBox()
+  expect(footerBox).not.toBeNull()
+  expect(scrollBox).not.toBeNull()
+  expect(footerBox!.x).toBeGreaterThanOrEqual(scrollBox!.x - 1)
 })

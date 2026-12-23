@@ -16,13 +16,8 @@ async function generateOutputsWithServer(server: ViteDevServer): Promise<LlmsOut
   const biomarkers = procMod.processBiomarkers(entries)
   const dates: string[] = dataMod.formattedLabels
 
-  const llmsTxt: string = llmsMod.generateLlmsTxt(biomarkers, dates, {
-    includeFullHistory: false,
+  const { llmsTxt, llmsFullTxt }: LlmsOutputs = llmsMod.generateLlmsTxtPair(biomarkers, dates, {
     fullHistoryPath: '/llms-full.txt',
-  })
-
-  const llmsFullTxt: string = llmsMod.generateLlmsTxt(biomarkers, dates, {
-    includeFullHistory: true,
   })
 
   return { llmsTxt, llmsFullTxt }
@@ -116,7 +111,7 @@ export function llmsTxtPlugin(): Plugin {
       const tempServer = await createServer({
         root: rootDir,
         configFile: false,
-        server: { middlewareMode: true },
+        server: { middlewareMode: true, ws: false, hmr: false, watch: null },
         appType: 'custom',
         logLevel: 'silent',
         optimizeDeps: { noDiscovery: true },

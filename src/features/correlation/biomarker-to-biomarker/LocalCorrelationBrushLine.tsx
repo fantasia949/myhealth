@@ -1,6 +1,6 @@
-import { memo, useMemo, useState, useCallback, useRef } from 'react'
+import { memo, useMemo, useState, useCallback, useRef, useEffect } from 'react'
 import { useAtomValue } from 'jotai'
-import { dataMapAtom, nonInferredDataAtom, noteValuesAtom } from '../../../atom/dataAtom'
+import { dataMapAtom, nonInferredDataAtom, suppChangeDatesAtom } from '../../../atom/dataAtom'
 import {
   correlationAlphaAtom,
   correlationAlternativeAtom,
@@ -16,7 +16,7 @@ import { extractPairedValues } from '../../../processors/correlationHelpers'
 import { formattedLabels } from '../../../data'
 import { CHART_PALETTE } from '../../../config/chartPalette'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../../../config/correlations'
-import { DARK_TOOLTIP_STYLE } from '../../../config/echarts'
+import { DARK_TOOLTIP_STYLE, buildSupplementMarkLine } from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
 import { formatCoeff, formatPValue } from '../../../utils/format'
 import EChart, { type EChartInstance } from '../../../components/charts/EChart'
@@ -30,11 +30,12 @@ export default memo(
   ({ target, defaultSecondary: defaultSecondaryProp }: LocalCorrelationBrushLineProps) => {
     const nonInferredData = useAtomValue(nonInferredDataAtom)
     const dataMap = useAtomValue(dataMapAtom)
-    const noteValues = useAtomValue(noteValuesAtom)
+    const allSuppChangeDates = useAtomValue(suppChangeDatesAtom)
     const alpha = useAtomValue(correlationAlphaAtom)
     const alternative = useAtomValue(correlationAlternativeAtom)
     const method = useAtomValue(correlationMethodAtom)
     const [showSuppMarkers, setShowSuppMarkers] = useState(false)
+    const windowStartSelectRef = useRef<HTMLSelectElement>(null)
 
     // Candidate biomarkers list (non-inferred, non-excluded, excluding target)
     const candidateBiomarkers = useMemo(() => {
@@ -58,7 +59,7 @@ export default memo(
       const sourceEntry = dataMap.get(target)
       if (!sourceEntry) return candidateBiomarkers[0]
 
-      const options = { alpha, alternative }
+      const options = { alpha: 0.05, alternative }
       let bestName = candidateBiomarkers[0]
       let bestPVal = Infinity
       const maxLen = sourceEntry[1].length
@@ -81,7 +82,7 @@ export default memo(
       }
 
       return bestName
-    }, [candidateBiomarkers, defaultSecondaryProp, target, method, alpha, alternative, dataMap])
+    }, [candidateBiomarkers, defaultSecondaryProp, target, method, alternative, dataMap])
 
     const [selectionState, setSelectionState] = useState<{ target: string; secondary: string }>({
       target,
@@ -110,17 +111,10 @@ export default memo(
     const currentStartIdx = brushedRange ? brushedRange[0] : 0
     const currentEndIdx = brushedRange ? brushedRange[1] : Math.max(0, formattedLabels.length - 1)
 
-    const suppChangeDates = useMemo(() => {
-      if (!showSuppMarkers) return []
-      const dates: { xAxis: string; name: string }[] = []
-      for (let i = 0; i < noteValues.length && i < formattedLabels.length; i++) {
-        const items = noteValues[i]?.items
-        if (items && items.length > 0) {
-          dates.push({ xAxis: formattedLabels[i], name: items.join(', ') })
-        }
-      }
-      return dates
-    }, [noteValues, showSuppMarkers])
+    const suppChangeDates = useMemo(
+      () => (showSuppMarkers ? allSuppChangeDates : []),
+      [allSuppChangeDates, showSuppMarkers],
+    )
 
     // Align trajectories over formattedLabels (z-scores for Pearson, pairwise complete-case ranks for Spearman)
     const trajectoryData = useMemo(() => {
@@ -136,32 +130,32 @@ export default memo(
       const secondaryInferred = secondaryEntry[3]?.inferredIndices
 
       const len = formattedLabels.length
-      const series1: [string, number | null][] = []
-      const series2: [string, number | null][] = []
+      const pairedIndices: number[] = []
+      const pairedV1: number[] = []
+      const pairedV2: number[] = []
 
+      for (let i = 0; i < len; i++) {
+        if (targetInferred?.[i] || secondaryInferred?.[i]) continue
+        const v1 = parseFiniteNumber(targetRaw[i])
+        const v2 = parseFiniteNumber(secondaryRaw[i])
+        if (!Number.isNaN(v1) && !Number.isNaN(v2)) {
+          pairedIndices.push(i)
+          pairedV1.push(v1)
+          pairedV2.push(v2)
+        }
+      }
+
+      const count = pairedIndices.length
+      if (count === 0) return null
+
+      const pairByIndex = new Map<number, [number, number]>()
       if (method === 'pearson') {
-        const pairedIndices: number[] = []
-        const pairedV1: number[] = []
-        const pairedV2: number[] = []
         let sum1 = 0
         let sum2 = 0
-
-        for (let i = 0; i < len; i++) {
-          if (targetInferred?.[i] || secondaryInferred?.[i]) continue
-          const v1 = parseFiniteNumber(targetRaw[i])
-          const v2 = parseFiniteNumber(secondaryRaw[i])
-          if (!Number.isNaN(v1) && !Number.isNaN(v2)) {
-            pairedIndices.push(i)
-            pairedV1.push(v1)
-            pairedV2.push(v2)
-            sum1 += v1
-            sum2 += v2
-          }
+        for (let k = 0; k < count; k++) {
+          sum1 += pairedV1[k]
+          sum2 += pairedV2[k]
         }
-
-        const count = pairedIndices.length
-        if (count === 0) return null
-
         const mean1 = sum1 / count
         const mean2 = sum2 / count
         let sumSq1 = 0
@@ -175,86 +169,61 @@ export default memo(
         const sd1 = count > 1 ? Math.sqrt(sumSq1 / (count - 1)) : 0
         const sd2 = count > 1 ? Math.sqrt(sumSq2 / (count - 1)) : 0
 
-        const zByIndex = new Map<number, [number, number]>()
         for (let k = 0; k < count; k++) {
-          zByIndex.set(pairedIndices[k], [
+          pairByIndex.set(pairedIndices[k], [
             sd1 > 0 ? (pairedV1[k] - mean1) / sd1 : 0,
             sd2 > 0 ? (pairedV2[k] - mean2) / sd2 : 0,
           ])
         }
-
-        for (let i = 0; i < len; i++) {
-          const dateLabel = formattedLabels[i]
-          const pair = zByIndex.get(i)
-          series1.push([dateLabel, pair ? pair[0] : null])
-          series2.push([dateLabel, pair ? pair[1] : null])
-        }
       } else {
-        const pairedIndices: number[] = []
-        const pairedTargetVals: number[] = []
-        const pairedSecondaryVals: number[] = []
-
-        for (let i = 0; i < len; i++) {
-          if (targetInferred?.[i] || secondaryInferred?.[i]) continue
-          const v1 = parseFiniteNumber(targetRaw[i])
-          const v2 = parseFiniteNumber(secondaryRaw[i])
-          if (!Number.isNaN(v1) && !Number.isNaN(v2)) {
-            pairedIndices.push(i)
-            pairedTargetVals.push(v1)
-            pairedSecondaryVals.push(v2)
-          }
-        }
-
-        if (pairedIndices.length === 0) return null
-
-        const ranked1 = rankData(new Float64Array(pairedTargetVals))
-        const ranked2 = rankData(new Float64Array(pairedSecondaryVals))
-        const pairedRankByIndex = new Map<number, [number, number]>()
-        for (let k = 0; k < pairedIndices.length; k++) {
-          pairedRankByIndex.set(pairedIndices[k], [ranked1[k], ranked2[k]])
-        }
-
-        for (let i = 0; i < len; i++) {
-          const dateLabel = formattedLabels[i]
-          const pair = pairedRankByIndex.get(i)
-          series1.push([dateLabel, pair ? pair[0] : null])
-          series2.push([dateLabel, pair ? pair[1] : null])
+        const ranked1 = rankData(new Float64Array(pairedV1))
+        const ranked2 = rankData(new Float64Array(pairedV2))
+        for (let k = 0; k < count; k++) {
+          pairByIndex.set(pairedIndices[k], [ranked1[k], ranked2[k]])
         }
       }
 
-      return { series1, series2, targetEntry, secondaryEntry }
+      const series1: [string, number | null][] = []
+      const series2: [string, number | null][] = []
+      for (let i = 0; i < len; i++) {
+        const dateLabel = formattedLabels[i]
+        const pair = pairByIndex.get(i)
+        series1.push([dateLabel, pair ? pair[0] : null])
+        series2.push([dateLabel, pair ? pair[1] : null])
+      }
+
+      return { series1, series2, pairedIndices, pairedV1, pairedV2 }
     }, [target, secondary, dataMap, method])
 
-    // Compute local or overall correlation stats
-    const stats = useMemo(() => {
+    // Compute raw local or overall correlation stats without depending on alpha
+    const rawStats = useMemo(() => {
       if (!trajectoryData || !target || !secondary) return null
 
-      const { targetEntry, secondaryEntry } = trajectoryData
-      const options = { alpha, alternative }
+      const { pairedIndices, pairedV1, pairedV2 } = trajectoryData
+      const options = { alpha: 0.05, alternative }
 
       const startIndex = brushedRange ? Math.max(0, brushedRange[0]) : 0
       const endIndex = brushedRange
         ? Math.min(formattedLabels.length - 1, brushedRange[1])
         : formattedLabels.length - 1
 
-      const maxLen = Math.min(targetEntry[1].length, secondaryEntry[1].length)
-      const xArr = new Float64Array(maxLen)
-      const yArr = new Float64Array(maxLen)
-      const count = extractPairedValues(
-        targetEntry,
-        secondaryEntry,
-        xArr,
-        yArr,
-        startIndex,
-        endIndex,
-      )
+      let count = 0
+      const xArr = new Float64Array(pairedIndices.length)
+      const yArr = new Float64Array(pairedIndices.length)
+      for (let i = 0; i < pairedIndices.length; i++) {
+        const idx = pairedIndices[i]
+        if (idx >= startIndex && idx <= endIndex) {
+          xArr[count] = pairedV1[i]
+          yArr[count] = pairedV2[i]
+          count++
+        }
+      }
 
       if (count < 4) {
         return {
           pcorr: null as number | null,
           pValue: null as number | null,
           n: count,
-          isSignificant: false,
           isBrushed: !!brushedRange,
         }
       }
@@ -270,10 +239,20 @@ export default memo(
         pcorr: res.pcorr,
         pValue: res.pValue,
         n: count,
-        isSignificant: res.pValue <= alpha,
         isBrushed: !!brushedRange,
       }
-    }, [trajectoryData, target, secondary, method, alpha, alternative, brushedRange])
+    }, [trajectoryData, target, secondary, method, alternative, brushedRange])
+
+    const stats = useMemo(
+      () =>
+        rawStats
+          ? {
+              ...rawStats,
+              isSignificant: rawStats.pValue !== null && rawStats.pValue <= alpha,
+            }
+          : null,
+      [rawStats, alpha],
+    )
 
     // Commit brushed window only once the brush drag ends to avoid calling setOption mid-drag
     const onBrushEnd = useCallback(
@@ -437,7 +416,8 @@ export default memo(
             name: target,
             type: 'line',
             smooth: true,
-            showSymbol: false,
+            showSymbol: true,
+            symbolSize: 5,
             data: trajectoryData.series1,
             lineStyle: { width: 2, color: CHART_PALETTE[7] }, // Blue
             itemStyle: { color: CHART_PALETTE[7] },
@@ -445,26 +425,14 @@ export default memo(
               silent: true,
               data: markAreaPoints,
             },
-            markLine:
-              suppChangeDates.length > 0
-                ? {
-                    symbol: 'none',
-                    silent: false,
-                    lineStyle: { color: '#6b7280', type: 'dashed', width: 1, opacity: 0.6 },
-                    label: { show: false },
-                    tooltip: {
-                      formatter: (param: { name?: string }) =>
-                        `<strong>Supplement change</strong><br/>${escapeHtml(param?.name ?? '')}`,
-                    },
-                    data: suppChangeDates,
-                  }
-                : undefined,
+            markLine: buildSupplementMarkLine(suppChangeDates),
           },
           {
             name: secondary,
             type: 'line',
             smooth: true,
-            showSymbol: false,
+            showSymbol: true,
+            symbolSize: 5,
             data: trajectoryData.series2,
             lineStyle: { width: 2, color: CHART_PALETTE[3] }, // Amber/Orange
             itemStyle: { color: CHART_PALETTE[3] },
@@ -491,6 +459,10 @@ export default memo(
         })
       }
     }, [])
+
+    useEffect(() => {
+      chartRef.current?.getEchartsInstance()?.dispatchAction({ type: 'brush', areas: [] })
+    }, [target, secondary])
 
     if (candidateBiomarkers.length === 0) {
       return (
@@ -546,7 +518,7 @@ export default memo(
                   setSelectionState({ target, secondary: nextSecondary })
                   setBrushState({ target, secondary: nextSecondary, range: null })
                 }}
-                className="px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer max-w-[200px] truncate"
+                className="min-h-[24px] px-2 py-1 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer max-w-[200px] truncate"
               >
                 {candidateBiomarkers.map((b) => (
                   <option key={b} value={b}>
@@ -555,12 +527,12 @@ export default memo(
                 ))}
               </select>
             </div>
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-400 cursor-pointer select-none">
+            <label className="min-h-[24px] inline-flex items-center gap-1.5 text-[11px] text-gray-400 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={showSuppMarkers}
                 onChange={(e) => setShowSuppMarkers(e.target.checked)}
-                className="h-3 w-3 rounded border-gray-600 bg-dark-bg text-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="h-3.5 w-3.5 rounded border-gray-600 bg-dark-bg text-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               />
               Supplement changes
             </label>
@@ -569,6 +541,8 @@ export default memo(
           {/* Stats Summary Badge */}
           {stats && (
             <div
+              role="status"
+              aria-live="polite"
               className={`px-3 py-1.5 rounded text-xs font-mono border flex flex-wrap items-center gap-x-2 gap-y-1 ${
                 stats.isSignificant
                   ? 'bg-blue-900/30 border-blue-500/50 text-blue-300'
@@ -610,12 +584,13 @@ export default memo(
             Drag/brush horizontally on the chart or select dates to analyze a local window.
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {formattedLabels.length > 1 && (
+            {trajectoryData && formattedLabels.length > 1 && (
               <>
                 <label htmlFor="window-start-select" className="text-xs text-gray-400">
                   From:
                 </label>
                 <select
+                  ref={windowStartSelectRef}
                   id="window-start-select"
                   value={currentStartIdx}
                   onChange={(e) => {
@@ -629,7 +604,7 @@ export default memo(
                     })
                     dispatchBrushRange(nextStart, nextEnd)
                   }}
-                  className="px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                  className="min-h-[24px] px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                 >
                   {formattedLabels.map((lbl, idx) => (
                     <option key={`${lbl}-${idx}`} value={idx} disabled={idx > currentEndIdx}>
@@ -654,7 +629,7 @@ export default memo(
                     })
                     dispatchBrushRange(nextStart, nextEnd)
                   }}
-                  className="px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                  className="min-h-[24px] px-2 py-0.5 bg-dark-bg border border-gray-600 rounded text-xs text-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                 >
                   {formattedLabels.map((lbl, idx) => (
                     <option key={`${lbl}-${idx}`} value={idx} disabled={idx < currentStartIdx}>
@@ -669,11 +644,10 @@ export default memo(
                 type="button"
                 onClick={() => {
                   setBrushState({ target, secondary, range: null })
-                  chartRef.current
-                    ?.getEchartsInstance()
-                    ?.dispatchAction({ type: 'brush', areas: [] })
+                  dispatchBrushRange(0, formattedLabels.length - 1)
+                  windowStartSelectRef.current?.focus()
                 }}
-                className="text-xs text-blue-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded px-1"
+                className="min-h-[24px] text-xs text-blue-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 rounded px-1"
               >
                 Clear Brush Selection
               </button>
@@ -683,7 +657,7 @@ export default memo(
 
         <div
           className="relative border border-gray-800 rounded-lg p-2 bg-black/20"
-          role={trajectoryData && option ? 'img' : undefined}
+          role={trajectoryData && option ? 'region' : undefined}
           aria-label={
             trajectoryData && option
               ? `Time-window correlation chart comparing ${target} and ${secondary}`
@@ -693,7 +667,6 @@ export default memo(
           {trajectoryData && option ? (
             <EChart
               ref={chartRef}
-              key={`${target}::${secondary}`}
               option={option}
               style={{ height: 380, width: '100%' }}
               theme="dark"

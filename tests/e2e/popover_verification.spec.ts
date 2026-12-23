@@ -8,21 +8,10 @@ test('supplements popover functionality', async ({ page }) => {
   const table = page.locator('table')
   await expect(table).toBeVisible({ timeout: 10000 })
 
-  // Wait a bit for data hydration
-  await page.waitForTimeout(2000)
-
   // Locate the "?" button in the footer
   // Use a specific locator to avoid confusion with other "?"
   const popoverButton = page.locator('tfoot button[aria-label^="View "]').first()
-
-  // Ensure it exists
-  const count = await popoverButton.count()
-  if (count === 0) {
-    console.log('No popover button found in tfoot. Maybe no supplements data for visible columns?')
-    // If no button, we can't test. But based on the image, there should be one.
-    // Let's fail if not found.
-    expect(count).toBeGreaterThan(0)
-  }
+  await expect(popoverButton).toBeVisible({ timeout: 10000 })
 
   // Scroll to it
   await popoverButton.scrollIntoViewIfNeeded()
@@ -36,7 +25,7 @@ test('supplements popover functionality', async ({ page }) => {
   await expect(popoverHeading).toBeVisible()
 
   // Check for list items inside the popover
-  const list = popoverHeading.locator('..').locator('ul')
+  const list = popoverHeading.locator('..').locator('ul').first()
   await expect(list).toBeVisible()
 
   // Check that there is at least one item

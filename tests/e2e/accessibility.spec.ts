@@ -280,14 +280,14 @@ test('desktop controls expose search label, aria-pressed filters, dialog / guard
   await expect(desktopSearch).not.toBeFocused()
   await page.keyboard.press('Escape')
 
-  // 5. Out-of-range cell in latest draw keeps red .v-bad highlight over .is-latest
+  // 5. Out-of-range cell in latest draw keeps red .v-bad highlight over .is-latest and exposes non-color label
   const latestBadCell = page.locator('td.is-latest.v-bad').first()
-  if ((await latestBadCell.count()) > 0) {
-    const bg = await latestBadCell.evaluate((el) => getComputedStyle(el).backgroundColor)
-    const rgbaMatch = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
-    const srgbMatch = bg.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/)
-    const match = rgbaMatch ?? srgbMatch
-    expect(match).not.toBeNull()
-    expect(Number(match![1])).toBeGreaterThan(Number(match![2]))
-  }
+  await expect(latestBadCell).toBeVisible()
+  await expect(latestBadCell.locator('button')).toHaveAttribute('aria-label', /\(out of range\)/)
+  const bg = await latestBadCell.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const rgbaMatch = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+  const srgbMatch = bg.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/)
+  const match = rgbaMatch ?? srgbMatch
+  expect(match).not.toBeNull()
+  expect(Number(match![1])).toBeGreaterThan(Number(match![2]))
 })

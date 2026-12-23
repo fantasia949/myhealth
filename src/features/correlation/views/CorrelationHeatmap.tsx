@@ -103,7 +103,11 @@ const CorrelationHeatmap = React.memo(() => {
     const mappedPairs: [number, number, number, number][] = []
     for (let p = 0; p < rawPairs.length; p++) {
       const [xi, yi, pValue, pcorr] = rawPairs[p]
-      mappedPairs.push([indexMap.get(xi)!, indexMap.get(yi)!, pValue, pcorr])
+      const mx = indexMap.get(xi)
+      const my = indexMap.get(yi)
+      if (mx !== undefined && my !== undefined) {
+        mappedPairs.push([mx, my, pValue, pcorr])
+      }
     }
 
     return { names, mappedPairs }
@@ -187,6 +191,7 @@ const CorrelationHeatmap = React.memo(() => {
               orient: 'vertical' as const,
               right: '3%',
               top: 'center',
+              textStyle: { color: '#ccc' },
               inRange: {
                 color: ['#ef4444', '#222222', '#10b981'],
               },
@@ -231,7 +236,7 @@ const CorrelationHeatmap = React.memo(() => {
   if (!hasData) {
     return (
       <div
-        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/50 mt-4 flex items-center justify-center text-gray-400 text-sm italic"
+        className="w-full h-64 border border-gray-700 rounded bg-dark-bg/80 backdrop-blur-sm mt-4 flex items-center justify-center text-gray-300 text-sm italic"
         role="status"
         aria-live="polite"
       >
@@ -242,7 +247,7 @@ const CorrelationHeatmap = React.memo(() => {
   }
 
   return (
-    <div className="w-full h-[520px] sm:h-[680px] lg:h-[800px] border border-gray-700 rounded bg-dark-bg/50 mt-4 overflow-hidden relative flex flex-col">
+    <div className="w-full h-[520px] sm:h-[680px] lg:h-[800px] border border-gray-700 rounded bg-dark-bg/75 backdrop-blur-sm mt-4 overflow-hidden relative flex flex-col">
       <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 bg-[#222222] border-b border-gray-700">
         <h3 className="text-sm font-medium text-gray-200">Correlation Significance Matrix</h3>
         <div className="flex flex-wrap gap-1 rounded bg-gray-800 p-1">
@@ -250,7 +255,7 @@ const CorrelationHeatmap = React.memo(() => {
             type="button"
             aria-pressed={colorMode === 'rho'}
             onClick={() => setColorMode('rho')}
-            className={`px-3 py-1 text-xs rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`min-h-[24px] px-3 py-1 text-xs rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               colorMode === 'rho' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
             }`}
           >
@@ -260,7 +265,7 @@ const CorrelationHeatmap = React.memo(() => {
             type="button"
             aria-pressed={colorMode === 'pvalue'}
             onClick={() => setColorMode('pvalue')}
-            className={`px-3 py-1 text-xs rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`min-h-[24px] px-3 py-1 text-xs rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               colorMode === 'pvalue' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
             }`}
           >
@@ -270,7 +275,7 @@ const CorrelationHeatmap = React.memo(() => {
       </div>
       <div
         className="flex-1 min-h-0"
-        role="img"
+        role="region"
         aria-label="Biomarker correlation significance heatmap matrix"
       >
         <EChart

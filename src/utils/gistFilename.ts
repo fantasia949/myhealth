@@ -19,8 +19,12 @@ export function parseGistFilename(filename: string): ParsedGistFilename | null {
     const year = parseInt(numStr.substring(0, 4), 10)
     const month = parseInt(numStr.substring(4, 6), 10)
     const day = parseInt(numStr.substring(6, 8), 10)
-    const date = new Date(year, month - 1, day)
-    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    const date = new Date(Date.UTC(year, month - 1, day))
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
       return null
     }
     timestamp = date.getTime()

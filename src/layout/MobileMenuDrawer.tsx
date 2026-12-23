@@ -15,7 +15,9 @@ import {
   ArrowLeftIcon,
 } from '@heroicons/react/24/outline'
 import { uniqueSupplementsAtom, exportTsvHandlerAtom } from '../atom/dataAtom'
+import { stripTagPrefix } from '../utils/format'
 import { tags } from '../processors'
+import { Spinner } from '../components/ui/Spinner'
 
 const subscribeLgMediaQuery = (callback: () => void) => {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -36,6 +38,7 @@ interface MobileMenuDrawerProps {
   onClose: () => void
   filterText: string
   onTextChange: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onClearSearch?: () => void
   isFilterTagNull: boolean
   onFilterByTag: (e: React.MouseEvent<HTMLElement>) => void
   selectedCount: number
@@ -51,8 +54,10 @@ interface MobileMenuDrawerProps {
   onOpenClustering?: () => void
   onSupplementCorrelation: (name: string) => void
   onAskAI: () => void
+  onCancelAI?: () => void
   isAsking: boolean
   onOpenNoteEditor: () => void
+  onExportTsv?: () => void
   showRecords: number
   onShowRecordsChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
   showOrigColumns?: boolean
@@ -67,6 +72,7 @@ export default React.memo(function MobileMenuDrawer({
   onClose,
   filterText,
   onTextChange,
+  onClearSearch,
   isFilterTagNull,
   onFilterByTag,
   selectedCount,
@@ -82,8 +88,10 @@ export default React.memo(function MobileMenuDrawer({
   onOpenClustering,
   onSupplementCorrelation,
   onAskAI,
+  onCancelAI,
   isAsking,
   onOpenNoteEditor,
+  onExportTsv,
   showRecords,
   onShowRecordsChange,
   showOrigColumns = false,
@@ -100,6 +108,7 @@ export default React.memo(function MobileMenuDrawer({
   const effectiveShow = show && !isDesktop
 
   const pendingActionRef = React.useRef<(() => void) | null>(null)
+  const searchInputRef = React.useRef<HTMLInputElement>(null)
 
   const handleCloseDrawer = () => {
     pendingActionRef.current = null
@@ -187,13 +196,35 @@ export default React.memo(function MobileMenuDrawer({
                             <MagnifyingGlassIcon className="h-4 w-4" aria-hidden="true" />
                           </div>
                           <input
+                            ref={searchInputRef}
                             type="search"
                             aria-label="Search biomarkers"
                             value={filterText}
                             onChange={onTextChange}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape' && filterText && onClearSearch) {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                onClearSearch()
+                              }
+                            }}
                             placeholder="Search biomarkers..."
-                            className="block w-full bg-gray-900 border border-gray-700 rounded-lg py-2 pl-9 pr-3 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                            className="block w-full bg-gray-900 border border-gray-700 rounded-lg py-2 pl-9 pr-9 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
                           />
+                          {filterText && onClearSearch && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClearSearch()
+                                searchInputRef.current?.focus()
+                              }}
+                              aria-label="Clear search"
+                              title="Clear search"
+                              className="min-w-[24px] min-h-[24px] absolute inset-y-0 right-1.5 my-auto inline-flex items-center justify-center text-gray-400 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                            >
+                              <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -214,7 +245,7 @@ export default React.memo(function MobileMenuDrawer({
                               handleCloseDrawer()
                             }}
                             className={cn(
-                              'px-4 py-2 rounded-lg text-sm font-medium transition-all',
+                              'px-4 py-2 rounded-lg text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                               isFilterTagNull
                                 ? 'bg-accent text-white shadow-lg shadow-accent/20'
                                 : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
@@ -223,7 +254,7 @@ export default React.memo(function MobileMenuDrawer({
                             All
                           </button>
                           {tags.map((tag) => {
-                            const isSelectedTag = filterTag == tag
+                            const isSelectedTag = filterTag === tag
                             return (
                               <button
                                 key={tag}
@@ -235,13 +266,13 @@ export default React.memo(function MobileMenuDrawer({
                                   handleCloseDrawer()
                                 }}
                                 className={cn(
-                                  'px-4 py-2 rounded-lg text-sm font-medium transition-all',
+                                  'px-4 py-2 rounded-lg text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                                   isSelectedTag
                                     ? 'bg-accent text-white shadow-lg shadow-accent/20'
                                     : 'bg-gray-900 text-gray-300 border border-gray-800 hover:bg-gray-800',
                                 )}
                               >
-                                {tag.slice(2)}
+                                {stripTagPrefix(tag)}
                               </button>
                             )
                           })}
@@ -258,7 +289,12 @@ export default React.memo(function MobileMenuDrawer({
                             type="button"
                             onClick={() => runAfterDrawerClose(onVisualize)}
                             disabled={selectedCount === 0}
-                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
+                            title={
+                              selectedCount === 0
+                                ? 'Select at least 1 biomarker to visualize'
+                                : 'Visualize selected biomarkers'
+                            }
+                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <ChartBarIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                             Visualize Selection ({selectedCount})
@@ -267,7 +303,12 @@ export default React.memo(function MobileMenuDrawer({
                             type="button"
                             onClick={() => runAfterDrawerClose(onPValue)}
                             disabled={selectedCount !== 2}
-                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30"
+                            title={
+                              selectedCount !== 2
+                                ? 'Select exactly 2 biomarkers to calculate p-value'
+                                : 'Calculate p-value between selected biomarkers'
+                            }
+                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-30 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <BeakerIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
                             Calculate P-Value
@@ -278,10 +319,15 @@ export default React.memo(function MobileMenuDrawer({
                               onToggleMatrixView()
                               handleCloseDrawer()
                             }}
-                            disabled={filterTag == null}
+                            disabled={filterTag === null}
+                            title={
+                              filterTag === null
+                                ? 'Select a category filter to open Correlation Matrix'
+                                : 'Toggle Correlation Matrix'
+                            }
                             aria-pressed={isMatrixViewOpen}
                             className={cn(
-                              'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed',
+                              'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                               isMatrixViewOpen
                                 ? 'text-blue-400 border-blue-400/30 bg-blue-500/10'
                                 : 'text-gray-300',
@@ -304,7 +350,7 @@ export default React.memo(function MobileMenuDrawer({
                             }}
                             aria-pressed={isNetworkViewOpen}
                             className={cn(
-                              'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
+                              'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                               isNetworkViewOpen
                                 ? 'text-blue-400 border-blue-400/30 bg-blue-500/10'
                                 : 'text-gray-300',
@@ -328,7 +374,7 @@ export default React.memo(function MobileMenuDrawer({
                               }}
                               aria-pressed={!!isEvolutionViewOpen}
                               className={cn(
-                                'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors',
+                                'flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
                                 isEvolutionViewOpen
                                   ? 'text-blue-400 border-blue-400/30 bg-blue-500/10'
                                   : 'text-gray-300',
@@ -348,7 +394,7 @@ export default React.memo(function MobileMenuDrawer({
                             <button
                               type="button"
                               onClick={() => runAfterDrawerClose(onOpenClustering)}
-                              className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300"
+                              className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               <SparklesIcon
                                 className="h-5 w-5 text-purple-400"
@@ -362,7 +408,7 @@ export default React.memo(function MobileMenuDrawer({
                             onClick={() => setShowSupplements((prev) => !prev)}
                             aria-expanded={showSupplements}
                             aria-controls={showSupplements ? 'mobile-supplements-list' : undefined}
-                            className="flex items-center justify-between px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
+                            className="flex items-center justify-between px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <span className="flex items-center gap-3">
                               <BeakerIcon className="h-5 w-5 text-blue-400" aria-hidden="true" />
@@ -379,7 +425,7 @@ export default React.memo(function MobileMenuDrawer({
                           {showSupplements && (
                             <div
                               id="mobile-supplements-list"
-                              className="max-h-48 overflow-y-auto no-scrollbar rounded-xl border border-gray-800 bg-gray-900/70 p-2 space-y-1"
+                              className="max-h-48 overflow-y-auto rounded-xl border border-gray-800 bg-gray-900/70 p-2 space-y-1"
                             >
                               {uniqueSupplements.length === 0 ? (
                                 <div className="px-3 py-2 text-xs text-gray-400 italic">
@@ -393,7 +439,7 @@ export default React.memo(function MobileMenuDrawer({
                                     onClick={() =>
                                       runAfterDrawerClose(() => onSupplementCorrelation(supp))
                                     }
-                                    className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left"
+                                    className="flex w-full items-center px-3 py-2 rounded-lg text-xs text-gray-300 hover:bg-gray-800 hover:text-white transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                   >
                                     {supp}
                                   </button>
@@ -403,19 +449,39 @@ export default React.memo(function MobileMenuDrawer({
                           )}
                           <button
                             type="button"
-                            onClick={() => runAfterDrawerClose(onAskAI)}
-                            disabled={isAsking || selectedCount === 0}
+                            onClick={() =>
+                              isAsking && onCancelAI ? onCancelAI() : runAfterDrawerClose(onAskAI)
+                            }
+                            disabled={isAsking ? !onCancelAI : selectedCount === 0}
+                            title={
+                              isAsking
+                                ? onCancelAI
+                                  ? 'Cancel AI analysis'
+                                  : 'AI analysis in progress'
+                                : selectedCount === 0
+                                  ? 'Select at least 1 biomarker to ask AI'
+                                  : 'Analyze selected biomarkers with AI'
+                            }
+                            aria-label={
+                              isAsking && onCancelAI
+                                ? 'Analyzing biomarkers — click to cancel'
+                                : undefined
+                            }
                             aria-busy={isAsking}
-                            className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50"
+                            className="flex items-center gap-3 px-4 py-3 bg-accent text-white rounded-xl text-sm font-bold shadow-lg shadow-accent/20 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
-                            <SparklesIcon className="h-5 w-5" aria-hidden="true" />
-                            {isAsking ? 'Asking AI...' : 'Ask AI'}
+                            {isAsking ? (
+                              <Spinner />
+                            ) : (
+                              <SparklesIcon className="h-5 w-5" aria-hidden="true" />
+                            )}
+                            {isAsking ? (onCancelAI ? 'Cancel AI' : 'Asking AI...') : 'Ask AI'}
                           </button>
 
                           <button
                             type="button"
                             onClick={() => runAfterDrawerClose(onOpenNoteEditor)}
-                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800"
+                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <DocumentTextIcon
                               className="h-5 w-5 text-blue-400"
@@ -427,13 +493,18 @@ export default React.memo(function MobileMenuDrawer({
                           <button
                             type="button"
                             disabled={!exportTsvHandler.fn}
+                            title={
+                              exportTsvHandler.fn
+                                ? 'Export visible biomarkers as TSV'
+                                : 'Export unavailable in this view or when no rows are visible'
+                            }
                             onClick={() => {
-                              const exportFn = exportTsvHandler.fn
+                              const exportFn = onExportTsv ?? exportTsvHandler.fn
                               if (exportFn) {
                                 runAfterDrawerClose(exportFn)
                               }
                             }}
-                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="flex items-center gap-3 px-4 py-3 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <ArrowDownTrayIcon
                               className="h-5 w-5 text-blue-400"
@@ -451,13 +522,17 @@ export default React.memo(function MobileMenuDrawer({
                         </h3>
                         <div className="space-y-4">
                           <div className="flex items-center justify-between p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                            <div className="flex items-center gap-3 text-gray-300">
+                            <label
+                              htmlFor="show-records-mobile"
+                              className="flex items-center gap-3 text-gray-300 text-sm font-medium cursor-pointer"
+                            >
                               <CalendarIcon className="h-5 w-5" aria-hidden="true" />
-                              <span className="text-sm font-medium">Record range</span>
-                            </div>
+                              <span>Record range</span>
+                            </label>
                             <select
+                              id="show-records-mobile"
                               aria-label="Record range"
-                              className="bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
+                              className="min-h-[24px] py-1 bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
                               value={showRecords.toString()}
                               onChange={onShowRecordsChange}
                             >
@@ -479,13 +554,17 @@ export default React.memo(function MobileMenuDrawer({
                             </select>
                           </div>
                           <div className="flex items-center justify-between p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                            <div className="flex items-center gap-3 text-gray-300">
+                            <label
+                              htmlFor="average-count-mobile"
+                              className="flex items-center gap-3 text-gray-300 text-sm font-medium cursor-pointer"
+                            >
                               <ChartBarIcon className="h-5 w-5" aria-hidden="true" />
-                              <span className="text-sm font-medium">Average mode</span>
-                            </div>
+                              <span>Average mode</span>
+                            </label>
                             <select
+                              id="average-count-mobile"
                               aria-label="Average mode"
-                              className="bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
+                              className="min-h-[24px] py-1 bg-transparent text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1"
                               value={averageCount.toString()}
                               onChange={onAverageCount}
                             >
@@ -524,7 +603,7 @@ export default React.memo(function MobileMenuDrawer({
                           <button
                             type="button"
                             onClick={() => runAfterDrawerClose(onOpenHistory)}
-                            className="flex items-center gap-3 w-full p-4 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:text-white"
+                            className="flex items-center gap-3 w-full p-4 bg-gray-900 border border-gray-800 rounded-xl text-sm font-medium text-gray-300 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             <ClockIcon className="h-5 w-5" aria-hidden="true" />
                             View History

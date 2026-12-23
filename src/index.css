@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@plugin '@tailwindcss/typography';
 
 @theme {
   --color-dark-bg: #111111;
@@ -94,25 +95,32 @@ body {
     }
   }
   .is-latest {
-    background-color: rgba(10, 10, 12, 0.45);
+    background-color: rgba(12, 12, 16, 0.55);
   }
 }
+thead th.is-latest {
+  background-color: rgba(18, 18, 22, 0.78);
+}
 tbody tr:nth-child(even) td.is-latest:not(.v-bad) {
-  background-color: rgba(0, 0, 0, 0.25);
+  background-color: rgba(12, 12, 16, 0.52);
+}
+tbody tr:nth-child(odd) td.is-latest:not(.v-bad) {
+  background-color: rgba(20, 20, 26, 0.62);
 }
 tbody tr:hover td.is-latest:not(.v-bad) {
-  background-color: color-mix(in srgb, var(--color-gray-700) 55%, rgba(0, 0, 0, 0.4));
+  background-color: color-mix(in srgb, var(--color-gray-700) 65%, rgba(10, 10, 14, 0.6));
 }
 tbody tr[data-selected='true'] td.is-latest:not(.v-bad) {
-  background-color: color-mix(in srgb, var(--color-blue-900) 55%, rgba(0, 0, 0, 0.35));
+  background-color: color-mix(in srgb, var(--color-blue-900) 65%, rgba(10, 10, 14, 0.5));
 }
 tbody tr[data-selected='true']:hover td.is-latest:not(.v-bad) {
-  background-color: color-mix(in srgb, var(--color-blue-900) 68%, rgba(0, 0, 0, 0.3));
+  background-color: color-mix(in srgb, var(--color-blue-900) 75%, rgba(10, 10, 14, 0.45));
 }
 
 .v-bad,
 .is-latest.v-bad {
-  background-color: color-mix(in srgb, var(--color-red-500) 40%, transparent);
+  background-color: color-mix(in srgb, var(--color-red-600) 42%, #18181c);
+  box-shadow: inset 3px 0 0 #ef4444;
 }
 
 /* Hide default search clear button */
@@ -122,4 +130,3 @@ input[type='search']::-webkit-search-results-button,
 input[type='search']::-webkit-search-results-decoration {
   display: none;
 }
-@plugin '@tailwindcss/typography';

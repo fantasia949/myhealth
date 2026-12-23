@@ -17,7 +17,7 @@ interface GistApiResponse {
 async function parseGistJson(response: Response, action: string): Promise<GistApiResponse> {
   try {
     const parsed: unknown = await response.json()
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error(`${action}: Invalid JSON response from GitHub.`)
     }
     return parsed as GistApiResponse
@@ -35,6 +35,7 @@ async function formatGistError(action: string, response: Response): Promise<stri
     if (
       typeof errBody === 'object' &&
       errBody !== null &&
+      !Array.isArray(errBody) &&
       'message' in errBody &&
       typeof (errBody as { message?: unknown }).message === 'string' &&
       (errBody as { message: string }).message
@@ -48,6 +49,51 @@ async function formatGistError(action: string, response: Response): Promise<stri
   const statusPart = response.status ? `${response.status}` : ''
   const suffix = [statusPart, detail].filter(Boolean).join(' ')
   return suffix ? `${action}: ${suffix}` : action
+}
+
+function buildGistHeaders(
+  token?: string | null,
+  includeJsonContentType = false,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+  }
+  if (includeJsonContentType) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const trimmedToken = token?.trim()
+  if (trimmedToken) {
+    headers.Authorization = `Bearer ${trimmedToken}`
+  }
+  return headers
+}
+
+async function gistFetch<T>(
+  action: string,
+  gistId: string,
+  init: Omit<RequestInit, 'signal'>,
+  signal: AbortSignal | undefined,
+  onSuccess: (response: Response) => Promise<T>,
+): Promise<T> {
+  const timeout = createTimeoutController(signal)
+  try {
+    const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      ...init,
+      signal: timeout.signal,
+    })
+    if (!response.ok) {
+      throw new Error(await formatGistError(action, response))
+    }
+    return await onSuccess(response)
+  } catch (err) {
+    if (isAbortError(err) && timeout.isTimedOut()) {
+      throw new Error(`${action}: Request timed out.`)
+    }
+    throw err
+  } finally {
+    timeout.cleanup()
+  }
 }
 
 export async function createGist(
@@ -66,110 +112,75 @@ export async function createGist(
       .slice(0, 120)
       .replace(/_+$/g, '') || 'analysis'
   const fileName = `${prefix}_${sanitizedKeys}_${Date.now()}.md`
-  const timeout = createTimeoutController(signal)
-  try {
-    const response = await fetch(
-      `https://api.github.com/gists/${encodeURIComponent(AI_RESULTS_GIST_ID)}`,
-      {
-        method: 'PATCH',
-        signal: timeout.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          Authorization: `Bearer ${trimmedToken}`,
-        },
-        body: JSON.stringify({
-          description: 'BioMarker AI Result',
-          files: {
-            [fileName]: {
-              content,
-            },
+
+  return gistFetch(
+    'Failed to create gist',
+    AI_RESULTS_GIST_ID,
+    {
+      method: 'PATCH',
+      headers: buildGistHeaders(trimmedToken, true),
+      body: JSON.stringify({
+        description: 'BioMarker AI Result',
+        files: {
+          [fileName]: {
+            content,
           },
-        }),
-      },
-    )
-
-    if (!response.ok) {
-      throw new Error(await formatGistError('Failed to create gist', response))
-    }
-
-    const data = await parseGistJson(response, 'Failed to create gist')
-    const htmlUrl = typeof data?.html_url === 'string' ? data.html_url : ''
-    try {
-      const parsedUrl = new URL(htmlUrl)
-      if (
-        parsedUrl.origin !== 'https://gist.github.com' ||
-        parsedUrl.username !== '' ||
-        parsedUrl.password !== ''
-      ) {
-        throw new Error('Unexpected URL')
+        },
+      }),
+    },
+    signal,
+    async (response) => {
+      const data = await parseGistJson(response, 'Failed to create gist')
+      const htmlUrl = typeof data?.html_url === 'string' ? data.html_url : ''
+      try {
+        const parsedUrl = new URL(htmlUrl)
+        if (
+          parsedUrl.origin !== 'https://gist.github.com' ||
+          parsedUrl.username !== '' ||
+          parsedUrl.password !== '' ||
+          parsedUrl.pathname.length <= 1
+        ) {
+          throw new Error('Unexpected URL')
+        }
+        return parsedUrl.href
+      } catch {
+        throw new Error('Failed to create gist: Invalid URL returned by GitHub.')
       }
-      return parsedUrl.href
-    } catch {
-      throw new Error('Failed to create gist: Invalid URL returned by GitHub.')
-    }
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
-      throw new Error('Failed to create gist: Request timed out.')
-    }
-    throw err
-  } finally {
-    timeout.cleanup()
-  }
+    },
+  )
 }
 
 export async function getGistFiles(
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<GistFile[]> {
-  const headers: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-  }
-  const trimmedToken = token?.trim()
-  if (trimmedToken) {
-    headers.Authorization = `Bearer ${trimmedToken}`
-  }
+  return gistFetch(
+    'Failed to fetch gist files',
+    AI_RESULTS_GIST_ID,
+    {
+      method: 'GET',
+      cache: 'no-store',
+      headers: buildGistHeaders(token),
+    },
+    signal,
+    async (response) => {
+      const data = await parseGistJson(response, 'Failed to fetch gist files')
+      if (!data?.files || typeof data.files !== 'object' || Array.isArray(data.files)) return []
 
-  const timeout = createTimeoutController(signal)
-  try {
-    const response = await fetch(
-      `https://api.github.com/gists/${encodeURIComponent(AI_RESULTS_GIST_ID)}`,
-      {
-        method: 'GET',
-        signal: timeout.signal,
-        headers,
-      },
-    )
-
-    if (!response.ok) {
-      throw new Error(await formatGistError('Failed to fetch gist files', response))
-    }
-
-    const data = await parseGistJson(response, 'Failed to fetch gist files')
-    if (!data?.files || typeof data.files !== 'object') return []
-
-    return Object.values(data.files)
-      .filter(
-        (file): file is { filename: string; content?: string | null; truncated?: boolean } =>
-          !!file &&
-          typeof file === 'object' &&
-          typeof (file as { filename?: unknown }).filename === 'string',
-      )
-      .map((file) => ({
-        filename: file.filename,
-        content: typeof file.content === 'string' ? file.content : '',
-        truncated: file.truncated === true,
-      }))
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
-      throw new Error('Failed to fetch gist files: Request timed out.')
-    }
-    throw err
-  } finally {
-    timeout.cleanup()
-  }
+      return Object.values(data.files)
+        .filter(
+          (file): file is { filename: string; content?: string | null; truncated?: boolean } =>
+            !!file &&
+            typeof file === 'object' &&
+            typeof (file as { filename?: unknown }).filename === 'string',
+        )
+        .map((file) => ({
+          filename: file.filename,
+          content: typeof file.content === 'string' ? file.content : '',
+          truncated: file.truncated === true,
+        }))
+    },
+  )
 }
 
 export async function fetchQuickNote(
@@ -178,50 +189,42 @@ export async function fetchQuickNote(
   filename = QUICK_NOTE_FILENAME,
   signal?: AbortSignal,
 ): Promise<{ content: string; truncated: boolean }> {
-  const headers: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-  }
-  const trimmedToken = token?.trim()
-  if (trimmedToken) {
-    headers.Authorization = `Bearer ${trimmedToken}`
-  }
-
-  const timeout = createTimeoutController(signal)
-  try {
-    const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+  return gistFetch(
+    'Failed to fetch note',
+    gistId,
+    {
       method: 'GET',
-      signal: timeout.signal,
-      headers,
-    })
-
-    if (!response.ok) {
-      throw new Error(await formatGistError('Failed to fetch note', response))
-    }
-
-    const data = await parseGistJson(response, 'Failed to fetch note')
-    const fileObj = data?.files?.[filename]
-    if (!fileObj) {
-      return { content: '', truncated: false }
-    }
-    if (fileObj.truncated === true) {
+      cache: 'no-store',
+      headers: buildGistHeaders(token),
+    },
+    signal,
+    async (response) => {
+      const data = await parseGistJson(response, 'Failed to fetch note')
+      const fileObj =
+        data?.files &&
+        typeof data.files === 'object' &&
+        !Array.isArray(data.files) &&
+        Object.hasOwn(data.files, filename)
+          ? data.files[filename]
+          : undefined
+      if (!fileObj) {
+        return { content: '', truncated: false }
+      }
+      if (fileObj.truncated === true) {
+        return {
+          content: typeof fileObj.content === 'string' ? fileObj.content : '',
+          truncated: true,
+        }
+      }
+      if (fileObj.content === ' ') {
+        return { content: '', truncated: false }
+      }
       return {
         content: typeof fileObj.content === 'string' ? fileObj.content : '',
-        truncated: true,
+        truncated: false,
       }
-    }
-    if (fileObj.content === ' ') {
-      return { content: '', truncated: false }
-    }
-    return { content: typeof fileObj.content === 'string' ? fileObj.content : '', truncated: false }
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
-      throw new Error('Failed to fetch note: Request timed out.')
-    }
-    throw err
-  } finally {
-    timeout.cleanup()
-  }
+    },
+  )
 }
 
 export async function saveQuickNote(
@@ -236,17 +239,12 @@ export async function saveQuickNote(
     throw new Error('Gist token is required to save notes.')
   }
 
-  const timeout = createTimeoutController(signal)
-  try {
-    const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+  await gistFetch(
+    'Failed to save note',
+    gistId,
+    {
       method: 'PATCH',
-      signal: timeout.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        Authorization: `Bearer ${trimmedToken}`,
-      },
+      headers: buildGistHeaders(trimmedToken, true),
       body: JSON.stringify({
         description: 'Quick Notes',
         files: {
@@ -255,17 +253,8 @@ export async function saveQuickNote(
           },
         },
       }),
-    })
-
-    if (!response.ok) {
-      throw new Error(await formatGistError('Failed to save note', response))
-    }
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError' && timeout.isTimedOut()) {
-      throw new Error('Failed to save note: Request timed out.')
-    }
-    throw err
-  } finally {
-    timeout.cleanup()
-  }
+    },
+    signal,
+    async () => {},
+  )
 }

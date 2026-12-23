@@ -13,9 +13,10 @@ interface BoxplotChartProps {
   values: (number | string | null | undefined)[]
 }
 
+const CHART_STYLE = { height: 300, width: '100%' }
+const CHART_OPTS = { renderer: 'canvas' as const }
+
 const echartsOptions = {
-  style: { height: 300, width: '100%' },
-  theme: 'dark',
   backgroundColor: 'transparent',
   tooltip: {
     trigger: 'item' as const,
@@ -118,12 +119,11 @@ function prepareBoxplotData(data: number[][]) {
 export default memo(({ name, values }: BoxplotChartProps) => {
   const dataMap = useAtomValue(dataMapAtom)
   const unit = dataMap.get(name)?.[2] || ''
-  const unitSuffix = unit ? ` ${escapeHtml(unit)}` : ''
 
   const { periods, data } = useMemo(() => {
     const groupedData: Record<string, number[]> = {}
 
-    const len = values.length
+    const len = Math.min(values.length, labels.length)
     for (let index = 0; index < len; index++) {
       const item = parseFiniteNumber(values[index])
       if (Number.isNaN(item)) continue
@@ -133,6 +133,7 @@ export default memo(({ name, values }: BoxplotChartProps) => {
 
       const yy = label.slice(0, 2)
       const mm = parseInt(label.slice(2, 4), 10)
+      if (Number.isNaN(mm) || mm < 1 || mm > 12) continue
       const year = `20${yy}`
       const half = mm <= 6 ? 'H1' : 'H2'
       const period = `${half} ${year}`
@@ -159,7 +160,70 @@ export default memo(({ name, values }: BoxplotChartProps) => {
     return { periods, data: prepareBoxplotData(datasets) }
   }, [values])
 
-  if (!data || periods.length === 0) {
+  const options = useMemo(() => {
+    if (!data || periods.length === 0) return null
+    const unitSuffix = unit ? ` ${escapeHtml(unit)}` : ''
+    return {
+      ...echartsOptions,
+      xAxis: {
+        ...echartsOptions.xAxis,
+        data: periods,
+      },
+      title: {
+        text: `${name} Distribution`,
+        left: 'center',
+        textStyle: {
+          color: '#ccc',
+        },
+      },
+      series: [
+        {
+          name: 'boxplot',
+          type: 'boxplot',
+          data: data.boxData,
+          itemStyle: {
+            color: CHART_PALETTE[7] + '88',
+            borderColor: CHART_PALETTE[7],
+          },
+          tooltip: {
+            formatter: (param: { data?: unknown }) => {
+              if (!Array.isArray(param?.data) || param.data.length < 6) return ''
+              const fmt = (raw: unknown) => {
+                const n = Number(raw)
+                return Number.isFinite(n) ? n.toFixed(2) : escapeHtml(raw)
+              }
+              return [
+                `<strong>${escapeHtml(name)} Distribution</strong>`,
+                `Max: ${fmt(param.data[5])}${unitSuffix}`,
+                `Q3: ${fmt(param.data[4])}${unitSuffix}`,
+                `Median: ${fmt(param.data[3])}${unitSuffix}`,
+                `Q1: ${fmt(param.data[2])}${unitSuffix}`,
+                `Min: ${fmt(param.data[1])}${unitSuffix}`,
+              ].join('<br/>')
+            },
+          },
+        },
+        {
+          name: 'outlier',
+          type: 'scatter',
+          data: data.outliers,
+          itemStyle: {
+            color: CHART_PALETTE[6],
+          },
+          tooltip: {
+            formatter: (param: { data?: unknown }) => {
+              if (!Array.isArray(param?.data) || param.data.length < 2) return ''
+              const val = Number(param.data[1])
+              const formatted = Number.isFinite(val) ? val.toFixed(2) : escapeHtml(param.data[1])
+              return `<strong>Outlier</strong><br/>Value: ${formatted}${unitSuffix}`
+            },
+          },
+        },
+      ],
+    }
+  }, [data, periods, name, unit])
+
+  if (!options) {
     return (
       <div
         className="flex items-center justify-center h-[300px] text-sm text-gray-400 italic"
@@ -171,70 +235,9 @@ export default memo(({ name, values }: BoxplotChartProps) => {
     )
   }
 
-  const options = {
-    ...echartsOptions,
-    xAxis: {
-      ...echartsOptions.xAxis,
-      data: periods,
-    },
-    title: {
-      text: `${name} Distribution`,
-      left: 'center',
-      textStyle: {
-        color: '#ccc',
-      },
-    },
-    series: [
-      {
-        name: 'boxplot',
-        type: 'boxplot',
-        data: data.boxData,
-        itemStyle: {
-          color: CHART_PALETTE[7] + '88',
-          borderColor: CHART_PALETTE[7],
-        },
-        tooltip: {
-          formatter: (param: { data?: unknown }) => {
-            if (!Array.isArray(param?.data) || param.data.length < 6) return ''
-            return [
-              `<strong>${escapeHtml(name)} Distribution</strong>`,
-              `Max: ${Number(param.data[5]).toFixed(2)}${unitSuffix}`,
-              `Q3: ${Number(param.data[4]).toFixed(2)}${unitSuffix}`,
-              `Median: ${Number(param.data[3]).toFixed(2)}${unitSuffix}`,
-              `Q1: ${Number(param.data[2]).toFixed(2)}${unitSuffix}`,
-              `Min: ${Number(param.data[1]).toFixed(2)}${unitSuffix}`,
-            ].join('<br/>')
-          },
-        },
-      },
-      {
-        name: 'outlier',
-        type: 'scatter',
-        data: data.outliers,
-        itemStyle: {
-          color: CHART_PALETTE[6],
-        },
-        tooltip: {
-          formatter: (param: { data?: unknown }) => {
-            if (!Array.isArray(param?.data) || param.data.length < 2) return ''
-            const val = Number(param.data[1])
-            const formatted = Number.isFinite(val) ? val.toFixed(2) : escapeHtml(param.data[1])
-            return `<strong>Outlier</strong><br/>Value: ${formatted}${unitSuffix}`
-          },
-        },
-      },
-    ],
-  }
-
   return (
     <div role="img" aria-label={`${name} boxplot distribution chart`}>
-      <EChart
-        option={options}
-        style={echartsOptions.style}
-        notMerge={true}
-        theme="dark"
-        opts={{ renderer: 'canvas' }}
-      />
+      <EChart option={options} style={CHART_STYLE} notMerge={true} theme="dark" opts={CHART_OPTS} />
     </div>
   )
 })

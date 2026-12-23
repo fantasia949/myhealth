@@ -28,7 +28,6 @@ const nameMapper: Record<string, string> = {
   'Tỷ lệ % bạch cầu Mono': '% Monocyte',
   'Tỷ lệ % bạch cầu ái toan': '% Eosinophil',
   'Tỷ lệ % bạch cầu ái kiềm': '% Basophil',
-  '% Lympho không điển hình': '% Lympho không điển hình',
   'Sắt huyết thanh': 'Serum iron',
   'Số lượng bạch cầu trung tính': 'SL Neutrophil',
   'Số lượng bạch cầu Lympho': 'SL Lymphocyte',
