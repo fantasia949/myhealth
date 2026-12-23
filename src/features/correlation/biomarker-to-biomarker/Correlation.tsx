@@ -8,12 +8,13 @@ import {
   correlationMethodAtom,
   effectiveCorrelationRangeAtom,
 } from '../../../atom/correlationAtom'
-import { adjustPValuesBH, calculatePearson, calculateSpearman } from '../../../processors/stats'
+import { formattedLabels } from '../../../data'
 import {
-  extractPairedFromParsed,
-  filterCorrelationEligible,
-  parseBiomarkerNumericSeries,
-} from '../../../processors/correlationHelpers'
+  computeEraAwarePairCorrelation,
+  type EraAwarePairResult,
+} from '../../../processors/eraCorrelation'
+import { adjustPValuesBH } from '../../../processors/stats'
+import { filterCorrelationEligible } from '../../../processors/correlationHelpers'
 import { CorrelationProps } from '../types'
 import { escapeTsvCell } from '../../../utils/escapeTsv'
 import { formatCoeff, formatPValue } from '../../../utils/format'
@@ -65,7 +66,6 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
   const adjustment = useAtomValue(correlationAdjustmentAtom)
   const { startIndex, endIndex } = useAtomValue(effectiveCorrelationRangeAtom)
   const isFdr = adjustment === 'fdr'
-  const pLabel = isFdr ? 'Q-Value (FDR)' : 'P-Value'
 
   const copyKey = activeTarget
     ? `${activeTarget}\0${method}\0${alpha}\0${alternative}\0${adjustment}\0${startIndex}\0${endIndex}`
@@ -133,7 +133,7 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     [visibleTabs, setActiveTab],
   )
 
-  const entries = React.useMemo(() => {
+  const detailedEntries = React.useMemo(() => {
     if (!Array.isArray(data) || !activeTarget) {
       return
     }
@@ -141,95 +141,90 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
     const sourceEntry = dataMap.get(activeTarget)
     if (!sourceEntry) return
 
-    const parsedSource = parseBiomarkerNumericSeries(sourceEntry)
-    const sourceRangeEnd = Math.min(parsedSource.validMask.length - 1, endIndex)
-    let sourceValidCount = 0
-    for (let i = startIndex; i <= sourceRangeEnd; i++) {
-      sourceValidCount += parsedSource.validMask[i]
-    }
-    if (sourceValidCount < 4) return []
-
     // alpha only filters significantEntries; pass fixed 0.05 here so changing alpha does not recompute correlations.
-    const options = { alpha: 0.05, alternative }
-    const maxLen = parsedSource.values.length
-    const x = new Float64Array(maxLen)
-    const y = new Float64Array(maxLen)
-    const results: [string, number, number, number][] = []
-
+    const results: EraAwarePairResult[] = []
     const eligible = filterCorrelationEligible(data)
+
     for (let i = 0; i < eligible.length; i++) {
       const item = eligible[i]
       if (item[0] === activeTarget) continue
-      const parsedTarget = parseBiomarkerNumericSeries(item)
-      const count = extractPairedFromParsed(parsedSource, parsedTarget, x, y, startIndex, endIndex)
-      if (count < 4) continue
-
-      let xMin = Infinity
-      let xMax = -Infinity
-      let yMin = Infinity
-      let yMax = -Infinity
-      for (let k = 0; k < count; k++) {
-        const vx = x[k]
-        const vy = y[k]
-        if (vx < xMin) xMin = vx
-        if (vx > xMax) xMax = vx
-        if (vy < yMin) yMin = vy
-        if (vy > yMax) yMax = vy
+      const pairRes = computeEraAwarePairCorrelation(
+        activeTarget,
+        sourceEntry[1],
+        item[0],
+        item[1],
+        formattedLabels,
+        {
+          method,
+          alternative,
+          alpha: 0.05,
+          minSamples: 6,
+          startIndex,
+          endIndex,
+          inferredIndicesA: sourceEntry[3]?.inferredIndices,
+          inferredIndicesB: item[3]?.inferredIndices,
+        },
+      )
+      if (pairRes) {
+        results.push(pairRes)
       }
-      if (!(xMax > xMin && yMax > yMin)) continue
+    }
 
-      const xSlice = x.subarray(0, count)
-      const ySlice = y.subarray(0, count)
-      const result =
-        method === 'pearson'
-          ? calculatePearson(xSlice, ySlice, options)
-          : calculateSpearman(xSlice, ySlice, options)
-      results.push([item[0], result.statistic, result.pValue, result.pcorr])
+    if (results.length > 0) {
+      const rawP = new Float64Array(results.length)
+      for (let i = 0; i < results.length; i++) rawP[i] = results[i].adjusted.pValue
+      const qValues = adjustPValuesBH(rawP)
+      for (let i = 0; i < results.length; i++) {
+        results[i].qValue = qValues[i]
+      }
     }
 
     results.sort(
-      (a, b) => a[2] - b[2] || Math.abs(b[3]) - Math.abs(a[3]) || a[0].localeCompare(b[0]),
+      (a, b) =>
+        (isFdr ? a.qValue - b.qValue : a.adjusted.pValue - b.adjusted.pValue) ||
+        a.adjusted.pValue - b.adjusted.pValue ||
+        Math.abs(b.adjusted.r) - Math.abs(a.adjusted.r) ||
+        a.b.localeCompare(b.b),
     )
     return results
-  }, [data, dataMap, activeTarget, alternative, method, startIndex, endIndex])
+  }, [data, dataMap, activeTarget, alternative, method, startIndex, endIndex, isFdr])
 
-  // With FDR on, the p-value slot of each entry is replaced by its Benjamini-Hochberg q-value
-  // (family = every biomarker tested against the target), so all downstream charts, the table
-  // and the alpha filter work on adjusted values without further changes.
-  const adjustedEntries = React.useMemo(() => {
-    if (!entries || !isFdr) return entries
-    const rawP = new Float64Array(entries.length)
-    for (let i = 0; i < entries.length; i++) rawP[i] = entries[i][2]
-    const qValues = adjustPValuesBH(rawP)
-    return entries.map((entry, i): [string, number, number, number] => [
-      entry[0],
-      entry[1],
-      qValues[i],
-      entry[3],
-    ])
-  }, [entries, isFdr])
+  const significantDetailed = React.useMemo(() => {
+    if (!detailedEntries) return []
+    return detailedEntries.filter(
+      (entry) => (isFdr ? entry.qValue : entry.adjusted.pValue) <= alpha,
+    )
+  }, [detailedEntries, alpha, isFdr])
 
-  const significantEntries = React.useMemo(() => {
-    if (!adjustedEntries) return []
-    const result: [string, number, number, number][] = []
-    for (let i = 0; i < adjustedEntries.length; i++) {
-      if (adjustedEntries[i][2] <= alpha) {
-        result.push(adjustedEntries[i])
-      }
-    }
-    return result
-  }, [adjustedEntries, alpha])
+  // Tuple projection consumed by existing chart tabs: [name, statistic, pOrQ, coeff]
+  const adjustedEntries = React.useMemo(
+    () =>
+      detailedEntries?.map((entry): [string, number, number, number] => [
+        entry.b,
+        entry.adjusted.statistic,
+        isFdr ? entry.qValue : entry.adjusted.pValue,
+        entry.adjusted.r,
+      ]),
+    [detailedEntries, isFdr],
+  )
 
-  const directionalCorrelations = React.useMemo(() => {
-    const mapped: [string, number, number][] = []
-    for (let i = 0; i < significantEntries.length; i++) {
-      const e = significantEntries[i]
-      mapped.push([e[0], e[2], e[3]])
-    }
-    return mapped
-  }, [significantEntries])
+  const significantEntries = React.useMemo(
+    () =>
+      significantDetailed.map((entry): [string, number, number, number] => [
+        entry.b,
+        entry.adjusted.statistic,
+        isFdr ? entry.qValue : entry.adjusted.pValue,
+        entry.adjusted.r,
+      ]),
+    [significantDetailed, isFdr],
+  )
 
-  const topCorrelate = entries?.[0]?.[0]
+  const directionalCorrelations = React.useMemo(
+    () => significantEntries.map((e): [string, number, number] => [e[0], e[2], e[3]]),
+    [significantEntries],
+  )
+
+  const topCorrelate = detailedEntries?.[0]?.b
 
   const tabFallback = (
     <div
@@ -264,12 +259,24 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
             ariaLabel="Copy analysis to clipboard"
             onClick={() =>
               copy(() => {
-                const header = `Biomarker\t${pLabel}\tCoeff\n`
-                const rows = significantEntries
-                  .map(
-                    (entry) =>
-                      `${escapeTsvCell(entry[0])}\t${formatPValue(entry[2], 6)}\t${formatCoeff(entry[3], 4, { signed: true })}`,
-                  )
+                const header = `Biomarker\tMethod\tn\tr\tp-value\tq (FDR)\tFlags\n`
+                const rows = significantDetailed
+                  .map((entry) => {
+                    const flags: string[] = []
+                    if (entry.rawScaleBlocked) flags.push('Scale blocked')
+                    if (entry.confoundedByEraShift) flags.push('Era shift')
+                    if (entry.timeTrendConfounded) flags.push('Time trend')
+                    else if (entry.pooledTimeTrendConfounded) flags.push('Time trend (pooled)')
+                    return [
+                      escapeTsvCell(entry.b),
+                      escapeTsvCell(entry.eraSummary),
+                      String(entry.adjusted.n),
+                      formatCoeff(entry.adjusted.r, 4, { signed: true }),
+                      formatPValue(entry.adjusted.pValue, 6),
+                      formatPValue(entry.qValue, 6),
+                      escapeTsvCell(flags.join(', ') || '-'),
+                    ].join('\t')
+                  })
                   .join('\n')
                 return header + rows
               })
@@ -424,56 +431,158 @@ export default React.memo(({ target, onClose }: CorrelationProps) => {
                 <div className="overflow-x-auto mb-8">
                   <table
                     className="min-w-full"
-                    aria-label={`${method === 'pearson' ? 'Pearson' : 'Spearman'} correlations for ${activeTarget ?? 'selected biomarker'}`}
+                    aria-label={`${method === 'pearson' ? 'Pearson' : 'Spearman'} era-aware correlations for ${activeTarget ?? 'selected biomarker'}`}
                   >
+                    <caption className="sr-only">
+                      Era-aware {method === 'pearson' ? 'Pearson' : 'Spearman'} correlations for{' '}
+                      {activeTarget ?? 'selected biomarker'} (within-era standardized residuals for
+                      multi-era pairs, BH-FDR adjusted)
+                    </caption>
                     <thead>
                       <tr className="border-b border-gray-800">
                         <th
                           scope="col"
-                          className="text-left text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-2"
+                          className="text-left text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2"
                         >
                           Biomarker
                         </th>
                         <th
                           scope="col"
-                          className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-2 w-24"
+                          className="text-left text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2 whitespace-nowrap"
                         >
-                          {pLabel}
+                          Method
                         </th>
                         <th
                           scope="col"
-                          className="text-right text-xs text-gray-400 uppercase tracking-wider font-semibold py-2 px-2 w-20"
+                          className="text-right text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2 w-12"
                         >
-                          Coeff
+                          n
+                        </th>
+                        <th
+                          scope="col"
+                          className="text-right text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2 w-20"
+                        >
+                          r
+                        </th>
+                        <th
+                          scope="col"
+                          className="text-right text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2 w-24"
+                        >
+                          p
+                        </th>
+                        <th
+                          scope="col"
+                          className="text-right text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2 w-24"
+                        >
+                          q (FDR)
+                        </th>
+                        <th
+                          scope="col"
+                          className="text-left text-xs text-gray-300 uppercase tracking-wider font-semibold py-2 px-2"
+                        >
+                          Flags
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-800">
-                      {significantEntries.length > 0 ? (
-                        significantEntries.map((entry) => (
-                          <tr key={entry[0]} className="hover:bg-white/5 transition-colors">
-                            <td
-                              className="py-2 px-2 text-sm text-gray-200 truncate max-w-[200px]"
-                              title={entry[0]}
-                            >
-                              {entry[0]}
-                            </td>
-                            <td
-                              className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${entry[2] < 0.001 ? 'text-green-400' : 'text-gray-400'}`}
-                            >
-                              {formatPValue(entry[2], 6)}
-                            </td>
-                            <td
-                              className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${Math.abs(entry[3]) > 0.7 ? 'text-blue-400 font-bold' : 'text-gray-400'}`}
-                            >
-                              {formatCoeff(entry[3], 4, { signed: true })}
-                            </td>
-                          </tr>
-                        ))
+                      {significantDetailed.length > 0 ? (
+                        significantDetailed.map((entry) => {
+                          const rawHint =
+                            entry.rawPooled !== null
+                              ? `Raw pooled r=${formatCoeff(entry.rawPooled.r, 3, { signed: true })} (n=${entry.rawPooled.n})`
+                              : 'Raw pooled blocked (incompatible scale across eras)'
+                          const strataHint =
+                            entry.strata.length > 0
+                              ? entry.strata
+                                  .map(
+                                    (s) =>
+                                      `${s.epochId}: r=${formatCoeff(s.r, 3, { signed: true })} (n=${s.n})`,
+                                  )
+                                  .join(' • ')
+                              : ''
+                          const tooltipText = [rawHint, strataHint].filter(Boolean).join(' | ')
+                          return (
+                            <tr key={entry.b} className="hover:bg-white/5 transition-colors">
+                              <td
+                                className="py-2 px-2 text-sm text-gray-200 truncate max-w-[160px]"
+                                title={entry.b}
+                              >
+                                {entry.b}
+                              </td>
+                              <td
+                                className="py-2 px-2 text-xs text-gray-300 whitespace-nowrap"
+                                title={tooltipText}
+                              >
+                                {entry.isMultiEra ? 'Era-adj' : entry.eraSummary}
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono text-xs text-gray-300 whitespace-nowrap">
+                                {entry.adjusted.n}
+                              </td>
+                              <td
+                                className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${Math.abs(entry.adjusted.r) > 0.7 ? 'text-blue-400 font-bold' : 'text-gray-300'}`}
+                              >
+                                {formatCoeff(entry.adjusted.r, 4, { signed: true })}
+                              </td>
+                              <td
+                                className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${entry.adjusted.pValue < 0.001 ? 'text-green-400' : 'text-gray-300'}`}
+                              >
+                                {formatPValue(entry.adjusted.pValue, 6)}
+                              </td>
+                              <td
+                                className={`py-2 px-2 text-right font-mono text-xs whitespace-nowrap ${entry.qValue < 0.001 ? 'text-green-400' : 'text-gray-300'}`}
+                              >
+                                {formatPValue(entry.qValue, 6)}
+                              </td>
+                              <td className="py-2 px-2 text-xs">
+                                <div className="flex flex-wrap gap-1">
+                                  {entry.rawScaleBlocked && (
+                                    <span
+                                      className="inline-flex items-center rounded bg-red-900/60 border border-red-600/70 px-1.5 py-0.5 text-[11px] text-red-200 whitespace-nowrap"
+                                      title="Incompatible raw scale across CBC analyzer eras; raw pooled correlation is blocked."
+                                    >
+                                      Scale blocked
+                                    </span>
+                                  )}
+                                  {entry.confoundedByEraShift && (
+                                    <span
+                                      className="inline-flex items-center rounded bg-amber-900/60 border border-amber-500/70 px-1.5 py-0.5 text-[11px] text-amber-200 whitespace-nowrap"
+                                      title={tooltipText}
+                                    >
+                                      Era shift
+                                    </span>
+                                  )}
+                                  {entry.timeTrendConfounded && (
+                                    <span
+                                      className="inline-flex items-center rounded bg-sky-900/60 border border-sky-500/70 px-1.5 py-0.5 text-[11px] text-sky-200 whitespace-nowrap"
+                                      title={`Both biomarkers correlate strongly with time within era (r_t=${formatCoeff(entry.rTimeX, 2, { signed: true })}, ${formatCoeff(entry.rTimeY, 2, { signed: true })}).`}
+                                    >
+                                      Time trend
+                                    </span>
+                                  )}
+                                  {!entry.timeTrendConfounded &&
+                                    entry.pooledTimeTrendConfounded && (
+                                      <span
+                                        className="inline-flex items-center rounded bg-sky-900/50 border border-sky-600/70 px-1.5 py-0.5 text-[11px] text-sky-200 whitespace-nowrap"
+                                        title={`Both biomarkers correlate strongly with time across the full pooled timeline (r_t=${formatCoeff(entry.rTimeRawX, 2, { signed: true })}, ${formatCoeff(entry.rTimeRawY, 2, { signed: true })}).`}
+                                      >
+                                        Time trend (pooled)
+                                      </span>
+                                    )}
+                                  {!entry.rawScaleBlocked &&
+                                    !entry.confoundedByEraShift &&
+                                    !entry.timeTrendConfounded &&
+                                    !entry.pooledTimeTrendConfounded && (
+                                      <span className="text-gray-500">—</span>
+                                    )}
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })
                       ) : (
                         <tr>
                           <td
-                            colSpan={3}
+                            colSpan={7}
                             className="py-12 text-center text-sm text-gray-400 border border-dashed border-gray-700 rounded bg-white/5"
                             role="status"
                             aria-live="polite"

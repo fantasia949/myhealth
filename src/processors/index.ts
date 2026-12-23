@@ -12,10 +12,13 @@ export const processTime = (notes: Notes) => {
   return enrichTime(notes)
 }
 
-export const processBiomarkers = (entries: Array<Entry>): BioMarker[] => {
+export const processBiomarkers = (
+  entries: Array<Entry>,
+  dates?: readonly string[],
+): BioMarker[] => {
   let biomarkers: BioMarker[] = preProcess(entries) as unknown as BioMarker[]
   biomarkers = enrichBiomarkers(biomarkers)
-  biomarkers = postProcess(biomarkers as unknown as Entry[]) as unknown as BioMarker[]
+  biomarkers = postProcess(biomarkers as unknown as Entry[], dates) as unknown as BioMarker[]
   // console.log(output);
 
   // Optimization: Pre-calculate normalized title to avoid repetitive toLowerCase() calls in filter loops

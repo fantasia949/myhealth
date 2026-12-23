@@ -1,3 +1,4 @@
+import { getAssayMeta, getReferenceRangeForDate } from '../../config/assayEpochs'
 import { converter } from '../pre/convertUnit'
 import { parseFiniteNumber } from '../stats'
 import type { Entry } from '../../types/biomarker'
@@ -139,11 +140,31 @@ const CONVERTED_DISPLAY_UNITS: Record<string, string> = {
   Creatinin: 'mg/dL',
 }
 
-export default (entry: Entry, strict?: boolean): Entry => {
+export default (entry: Entry, strict?: boolean, dates?: readonly string[]): Entry => {
   const [name, values, unit, extra] = entry
   const appliedRange = strict ? { ...range, ...strictRange } : range
 
-  const baseRange = Object.hasOwn(appliedRange, name) ? appliedRange[name] : undefined
+  const fallbackRange = Object.hasOwn(appliedRange, name) ? appliedRange[name] : undefined
+  const assayMeta = getAssayMeta(name, fallbackRange)
+  const latestEpoch =
+    assayMeta && assayMeta.referenceRangeVerified && assayMeta.epochs.length > 0
+      ? assayMeta.epochs[assayMeta.epochs.length - 1]
+      : undefined
+  const baseRange: readonly [number, number] | undefined = latestEpoch
+    ? [latestEpoch.min, latestEpoch.max]
+    : fallbackRange
+
+  if (assayMeta && extra) {
+    extra.assayEpochs = assayMeta.epochs
+    extra.referenceRangeVerified = assayMeta.referenceRangeVerified
+    if (assayMeta.incompatibleRawScale) {
+      extra.incompatibleRawScale = true
+    }
+    if (assayMeta.note) {
+      extra.assayNote = assayMeta.note
+    }
+  }
+
   if (baseRange && extra) {
     const convert = Object.hasOwn(converter, name) ? converter[name] : undefined
     const hasOpenMax = baseRange[0] === MAX_VALUE || baseRange[1] === MAX_VALUE
@@ -188,10 +209,27 @@ export default (entry: Entry, strict?: boolean): Entry => {
       return Number.isFinite(value) && (value < min || (!hasOpenMax && value > max))
     }
 
-    // Optimization: pre-calculate optimality using a classic loop to avoid map overhead
+    // Optimization: pre-calculate optimality using a classic loop to avoid map overhead.
+    // For verified effective-dated biomarkers, evaluate each draw against its era's range.
     const len = values.length
     const optimality = Array<boolean>(len)
+    const useDateAlignedEpochs = Boolean(
+      assayMeta?.referenceRangeVerified && dates && dates.length > 0 && !shouldConvertRange,
+    )
     for (let i = 0; i < len; i++) {
+      if (useDateAlignedEpochs && dates && i < dates.length) {
+        const epochRange = getReferenceRangeForDate(name, dates[i], fallbackRange)
+        if (epochRange) {
+          const val = values[i]
+          if (val === undefined || val === null) {
+            optimality[i] = false
+          } else {
+            const num = parseFiniteNumber(val)
+            optimality[i] = Number.isFinite(num) && (num < epochRange.min || num > epochRange.max)
+          }
+          continue
+        }
+      }
       optimality[i] = extra.isNotOptimal(values[i])
     }
     extra.optimality = optimality

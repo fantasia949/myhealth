@@ -219,3 +219,39 @@ test('bounds measurement loop when values exceed dates length without emitting u
   expect(summary).not.toContain('undefined')
   expect(summary).not.toContain('105')
 })
+
+test('llms-full.txt includes Assay / Reference Range Changes table and BH-FDR q-value column', () => {
+  const dates = [
+    '2025/01/01',
+    '2025/02/01',
+    '2025/03/01',
+    '2025/04/01',
+    '2025/05/01',
+    '2025/06/01',
+    '2025/12/28',
+    '2026/01/29',
+  ]
+  const biomarkers: BioMarker[] = [
+    makeBiomarker('RDW-CV', ['11.2', '11.4', '11.3', '11.5', '11.4', '11.6', '13.6', '13.4'], '%', {
+      tag: ['1-RBC'],
+      sortTag: '1-RBC',
+    }),
+    makeBiomarker('Glucose', ['4.1', '4.2', '4.3', '4.4', '4.5', '4.6', '4.7', '4.8'], 'mmol/L', {
+      tag: ['2-Metabolic'],
+      sortTag: '2-Metabolic',
+    }),
+    makeBiomarker('Insulin', ['4.0', '4.5', '5.0', '5.5', '6.0', '6.5', '7.0', '7.5'], 'µU/mL', {
+      tag: ['2-Metabolic'],
+      sortTag: '2-Metabolic',
+    }),
+  ]
+
+  const full = generateLlmsTxt(biomarkers, dates, { includeFullHistory: true })
+  expect(full).toContain('## Assay / Reference Range Changes')
+  expect(full).toContain('2025-12-28')
+  expect(full).toContain('| PDW | Platelet | 15.5 – 18.9 | 9.8 – 15.2 |')
+  expect(full).toContain('`incompatibleRawScale: true`')
+  expect(full).toContain(
+    '| Biomarker A | Biomarker B | r | p-value | q-value (FDR) | n | Method / Era | Flags |',
+  )
+})

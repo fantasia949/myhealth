@@ -1,3 +1,5 @@
+import type { EffectiveReferenceRange } from '../config/assayEpochs'
+
 type RawSubEntry = [
   name: string,
   value: string | number,
@@ -34,6 +36,10 @@ export interface BioMarkerExtra {
   sortTag?: string
   processedTags?: { tag: string; displayTag: string; sortKey: string }[]
   optimality: boolean[]
+  assayEpochs?: readonly EffectiveReferenceRange[]
+  referenceRangeVerified?: boolean
+  incompatibleRawScale?: boolean
+  assayNote?: string
 }
 
 export type Entry = [

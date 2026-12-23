@@ -11,7 +11,7 @@ import { createValidatedStorage } from '../utils/validatedStorage'
 const sourceAtom = atom(() => loadData())
 
 export const getBioMarkersAtom = atom((get) =>
-  get(sourceAtom).then(([data]) => processBiomarkers(data)),
+  get(sourceAtom).then(([data]) => processBiomarkers(data, formattedLabels)),
 )
 
 const asyncNotesAtom = atom((get) => get(sourceAtom).then(([, notes]) => processTime(notes)))

@@ -13,8 +13,8 @@ async function generateOutputsWithServer(server: ViteDevServer): Promise<LlmsOut
   ])
 
   const [entries] = await dataMod.loadData()
-  const biomarkers = procMod.processBiomarkers(entries)
   const dates: string[] = dataMod.formattedLabels
+  const biomarkers = procMod.processBiomarkers(entries, dates)
 
   const { llmsTxt, llmsFullTxt }: LlmsOutputs = llmsMod.generateLlmsTxtPair(biomarkers, dates, {
     fullHistoryPath: '/llms-full.txt',
@@ -100,7 +100,8 @@ export function llmsTxtPlugin(): Plugin {
         normalized.includes('/src/data/') ||
         normalized.includes('/src/processors/') ||
         normalized.includes('/src/utils/format.ts') ||
-        normalized.includes('/src/config/correlations.ts')
+        normalized.includes('/src/config/correlations.ts') ||
+        normalized.includes('/src/config/assayEpochs.ts')
       ) {
         generation += 1
         cachedOutputs = null

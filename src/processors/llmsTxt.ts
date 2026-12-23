@@ -1,6 +1,12 @@
 import { BioMarker } from '../types/biomarker'
+import {
+  CBC_CHANGE_DATE,
+  VERIFIED_CBC_ASSAY_META,
+  VERIFIED_CBC_BIOMARKER_NAMES,
+} from '../config/assayEpochs'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
-import { calculateSpearmanRanked, parseFiniteNumber, rankData } from './stats'
+import { computeEraAwarePairwiseMatrix, type EraAwarePairResult } from './eraCorrelation'
+import { parseFiniteNumber } from './stats'
 
 interface LlmsTxtOptions {
   /** When true, include all earlier historical values beyond the previous draw. */
@@ -39,7 +45,13 @@ interface CorrelationPair {
   b: string
   r: number
   pValue: number
+  qValue: number
   n: number
+  eraSummary: string
+  rawScaleBlocked: boolean
+  confoundedByEraShift: boolean
+  timeTrendConfounded: boolean
+  pooledTimeTrendConfounded: boolean
 }
 
 const DEFAULT_CATEGORY_KEY = 'b-Others'
@@ -146,80 +158,75 @@ function isTrivialPercentAbsolutePairNormalized(a: string, b: string): boolean {
   return false
 }
 
+function mapEraPair(res: EraAwarePairResult): CorrelationPair {
+  return {
+    a: res.a,
+    b: res.b,
+    r: res.adjusted.r,
+    pValue: res.adjusted.pValue,
+    qValue: res.qValue,
+    n: res.adjusted.n,
+    eraSummary: res.isMultiEra ? `Era-adj (${res.adjustmentStrategy})` : res.eraSummary,
+    rawScaleBlocked: res.rawScaleBlocked,
+    confoundedByEraShift: res.confoundedByEraShift,
+    timeTrendConfounded: res.timeTrendConfounded,
+    pooledTimeTrendConfounded: res.pooledTimeTrendConfounded,
+  }
+}
+
+function formatPairFlags(pair: CorrelationPair): string {
+  const flags: string[] = []
+  if (pair.rawScaleBlocked) flags.push('raw-scale-blocked')
+  if (pair.confoundedByEraShift) flags.push('era-shift')
+  if (pair.timeTrendConfounded) flags.push('time-trend')
+  else if (pair.pooledTimeTrendConfounded) flags.push('time-trend-pooled')
+  return flags.length > 0 ? flags.join(', ') : '-'
+}
+
 function computeSignificantCorrelations(
   items: NormalizedBiomarker[],
-  totalDates: number,
+  isoDates: string[],
   alpha: number,
   minAbsCorrelation: number,
   minSamples: number,
 ): CorrelationPair[] {
+  const totalDates = isoDates.length
   if (items.length < 2 || totalDates < minSamples) return []
 
-  const eligible: NormalizedBiomarker[] = []
-  const eligibleLowerNames: string[] = []
+  const seriesInputs: Array<{ name: string; values: (number | null)[] }> = []
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     if (
       item.numericByIndex.size >= minSamples &&
       !CORRELATION_EXCLUDED_BIOMARKERS.includes(item.name)
     ) {
-      eligible.push(item)
-      eligibleLowerNames.push(item.name.trim().toLowerCase())
+      const values = new Array<number | null>(totalDates).fill(null)
+      for (const [idx, val] of item.numericByIndex) {
+        if (idx >= 0 && idx < totalDates) values[idx] = val
+      }
+      seriesInputs.push({ name: item.name, values })
     }
   }
 
+  const matrix = computeEraAwarePairwiseMatrix(seriesInputs, isoDates, {
+    method: 'spearman',
+    alternative: 'two-sided',
+    alpha,
+    minSamples,
+    skipPair: (a, b) =>
+      isTrivialPercentAbsolutePairNormalized(a.trim().toLowerCase(), b.trim().toLowerCase()),
+  })
+
   const pairs: CorrelationPair[] = []
-  const xBuf = new Float64Array(totalDates)
-  const yBuf = new Float64Array(totalDates)
-  const options = { alpha, alternative: 'two-sided' as const }
-
-  for (let i = 0; i < eligible.length; i++) {
-    const a = eligible[i]
-    const lowerA = eligibleLowerNames[i]
-    for (let j = i + 1; j < eligible.length; j++) {
-      const b = eligible[j]
-      if (isTrivialPercentAbsolutePairNormalized(lowerA, eligibleLowerNames[j])) continue
-      let count = 0
-      let xMin = Infinity
-      let xMax = -Infinity
-      let yMin = Infinity
-      let yMax = -Infinity
-
-      // Pairwise-complete overlapping numeric measurements to avoid spurious
-      // missing-data correlations between sparse biomarkers.
-      for (const [idx, valA] of a.numericByIndex) {
-        const valB = b.numericByIndex.get(idx)
-        if (valB !== undefined) {
-          xBuf[count] = valA
-          yBuf[count] = valB
-          if (valA < xMin) xMin = valA
-          if (valA > xMax) xMax = valA
-          if (valB < yMin) yMin = valB
-          if (valB > yMax) yMax = valB
-          count++
-        }
-      }
-
-      if (count < minSamples || !(xMax > xMin && yMax > yMin)) continue
-
-      const ranksX = rankData(xBuf.subarray(0, count))
-      const ranksY = rankData(yBuf.subarray(0, count))
-      const res = calculateSpearmanRanked(ranksX, ranksY, options)
-
-      if (Number.isNaN(res.pValue) || Number.isNaN(res.pcorr)) continue
-      if (res.pValue <= alpha && Math.abs(res.pcorr) >= minAbsCorrelation) {
-        pairs.push({
-          a: a.name,
-          b: b.name,
-          r: res.pcorr,
-          pValue: res.pValue,
-          n: count,
-        })
-      }
+  for (let i = 0; i < matrix.length; i++) {
+    const res = matrix[i]
+    if (res.adjusted.pValue <= alpha && Math.abs(res.adjusted.r) >= minAbsCorrelation) {
+      pairs.push(mapEraPair(res))
     }
   }
 
   pairs.sort((p1, p2) => {
+    if (p1.qValue !== p2.qValue) return p1.qValue - p2.qValue
     if (p1.pValue !== p2.pValue) return p1.pValue - p2.pValue
     const absDiff = Math.abs(p2.r) - Math.abs(p1.r)
     if (absDiff !== 0) return absDiff
@@ -279,7 +286,7 @@ export function generateLlmsTxtPair(
   const preNormalized = normalizeBiomarkers(biomarkers, dates)
   const fullPairs = computeSignificantCorrelations(
     preNormalized.normalized,
-    preNormalized.totalDates,
+    preNormalized.isoDates,
     fullAlpha,
     fullMinAbs,
     minCorrelationSamples,
@@ -456,7 +463,7 @@ function buildLlmsTxt(
     precomputedCorrelations ??
     computeSignificantCorrelations(
       normalized,
-      isoDates.length,
+      isoDates,
       correlationAlpha,
       minAbsCorrelation,
       minCorrelationSamples,
@@ -488,6 +495,39 @@ function buildLlmsTxt(
     lines.push(
       `- [Complete Biomarker History](${fullHistoryPath}): Full longitudinal record with all earlier blood draws and extended correlations`,
     )
+    lines.push('')
+  }
+
+  if (includeFullHistory) {
+    lines.push('## Assay / Reference Range Changes')
+    lines.push('')
+    lines.push(
+      `The laboratory switched CBC hematology analyzers starting **\`${CBC_CHANGE_DATE}\`** (same lab, updated measurement algorithms, numeric precision, and reference intervals). Raw historical measurements are preserved verbatim.`,
+    )
+    lines.push('')
+    lines.push(
+      `- **\`cbc_v1\`**: \`< ${CBC_CHANGE_DATE}\` (through \`2025-11-20\`; integer \`MCV\`, 2-decimal \`% Neutrophil\`)`,
+    )
+    lines.push(
+      `- **\`cbc_v2\`**: \`>= ${CBC_CHANGE_DATE}\` (1-decimal \`MCV\` and \`% Neutrophil\`)`,
+    )
+    lines.push(
+      '- **Note**: `PDW` has non-overlapping reference ranges across eras (`incompatibleRawScale: true`); raw pooled correlations crossing the boundary are blocked.',
+    )
+    lines.push('')
+    lines.push('| Biomarker | Panel | `cbc_v1` (< 2025-12-28) | `cbc_v2` (>= 2025-12-28) | Notes |')
+    lines.push('| --- | --- | --- | --- | --- |')
+    for (let i = 0; i < VERIFIED_CBC_BIOMARKER_NAMES.length; i++) {
+      const markerName = VERIFIED_CBC_BIOMARKER_NAMES[i]
+      const meta = VERIFIED_CBC_ASSAY_META[markerName]
+      const v1 = meta.epochs[0]
+      const v2 = meta.epochs[1]
+      const scaleTag = meta.incompatibleRawScale ? ' (`incompatibleRawScale: true`)' : ''
+      const noteText = `${meta.note ?? '-'}${scaleTag}`
+      lines.push(
+        `| ${escapeCell(markerName)} | ${escapeCell(meta.panel)} | ${v1.min} – ${v1.max} | ${v2.min} – ${v2.max} | ${escapeCell(noteText)} |`,
+      )
+    }
     lines.push('')
   }
 
@@ -550,17 +590,34 @@ function buildLlmsTxt(
   if (correlationPairs.length > 0) {
     lines.push('## Significant Biomarker Correlations')
     lines.push('')
-    lines.push(
-      `Pairwise Spearman rank correlations across overlapping blood draws (\`n >= ${minCorrelationSamples}\`, two-sided \`p <= ${correlationAlpha}\`, \`|r| >= ${minAbsCorrelation}\`), sorted by significance:`,
-    )
-    lines.push('')
-    lines.push('| Biomarker A | Biomarker B | Spearman r | p-value | n |')
-    lines.push('| --- | --- | --- | --- | --- |')
-    for (let i = 0; i < correlationPairs.length; i++) {
-      const pair = correlationPairs[i]
+    if (includeFullHistory) {
       lines.push(
-        `| ${escapeCell(pair.a)} | ${escapeCell(pair.b)} | ${formatCorrelation(pair.r)} | ${formatPValue(pair.pValue)} | ${pair.n} |`,
+        `Era-aware pairwise Spearman correlations across overlapping blood draws (\`n >= ${minCorrelationSamples}\`, two-sided \`p <= ${correlationAlpha}\`, \`|r| >= ${minAbsCorrelation}\`). Multi-era pairs (CBC \`cbc_v1\` vs \`cbc_v2\`) use **within-era standardized rank residuals** (\`within-era-rank-z\`, \`df = N - 2K\`) rather than raw pooled values; raw pooled \`PDW\` correlations are blocked. Benjamini–Hochberg FDR \`q-value\` is adjusted across the full tested family.`,
       )
+      lines.push('')
+      lines.push(
+        '| Biomarker A | Biomarker B | r | p-value | q-value (FDR) | n | Method / Era | Flags |',
+      )
+      lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |')
+      for (let i = 0; i < correlationPairs.length; i++) {
+        const pair = correlationPairs[i]
+        lines.push(
+          `| ${escapeCell(pair.a)} | ${escapeCell(pair.b)} | ${formatCorrelation(pair.r)} | ${formatPValue(pair.pValue)} | ${formatPValue(pair.qValue)} | ${pair.n} | ${escapeCell(pair.eraSummary)} | ${escapeCell(formatPairFlags(pair))} |`,
+        )
+      }
+    } else {
+      lines.push(
+        `Era-aware pairwise Spearman rank correlations across overlapping blood draws (\`n >= ${minCorrelationSamples}\`, two-sided \`p <= ${correlationAlpha}\`, \`|r| >= ${minAbsCorrelation}\`; multi-era CBC pairs use within-era standardized rank residuals), sorted by BH-FDR significance:`,
+      )
+      lines.push('')
+      lines.push('| Biomarker A | Biomarker B | Spearman r | p-value | n |')
+      lines.push('| --- | --- | --- | --- | --- |')
+      for (let i = 0; i < correlationPairs.length; i++) {
+        const pair = correlationPairs[i]
+        lines.push(
+          `| ${escapeCell(pair.a)} | ${escapeCell(pair.b)} | ${formatCorrelation(pair.r)} | ${formatPValue(pair.pValue)} | ${pair.n} |`,
+        )
+      }
     }
     lines.push('')
   }

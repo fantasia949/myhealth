@@ -115,7 +115,7 @@ function betai(a: number, b: number, x: number) {
   }
 }
 
-function studentT_twoSidedTail(t: number, df: number) {
+export function studentT_twoSidedTail(t: number, df: number) {
   const x = df / (df + t * t)
   return betai(df / 2.0, 0.5, x)
 }
