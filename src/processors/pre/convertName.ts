@@ -36,7 +36,7 @@ const nameMapper: Record<string, string> = {
   'Số lượng bạch cầu ái kiềm': 'SL Basophil',
   'Protein máu': 'Protein Total',
   'Albumin máu': 'Albumin',
-  'Số lượng tiểu cầu có KT lớn': 'SL tiểu cầu KT lớn',
+  'Số lượng tiểu cầu có KT lớn': 'P-LCC',
   'Ure máu': 'Ure',
   'Creatinin máu': 'Creatinin',
   'Uric acid máu': 'Uric',
