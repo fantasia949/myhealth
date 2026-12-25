@@ -1,4 +1,9 @@
 import type { Entry } from '../../types/biomarker'
+import {
+  CONVERTED_VALUE_DECIMALS,
+  normalizeUnitString,
+  resolveBiomarkerUnit,
+} from '../../config/biomarkerDisplay'
 import { parseFiniteNumber } from '../stats'
 
 export const TG_HDL_MGDL_TO_MMOL = 0.0113 * 38.610039
@@ -26,7 +31,7 @@ const valueMapper = (
     return [undefined, undefined, undefined, undefined]
   }
 
-  let unit = rawUnit ? rawUnit.trim().replace(/\u03bc/g, '\u00b5') : ''
+  let unit = normalizeUnitString(rawUnit)
   const unitLower = unit.toLowerCase()
   let value = parseFiniteNumber(String(val))
   if (Number.isNaN(value)) {
@@ -93,12 +98,13 @@ const valueMapper = (
   }
 
   // Only format values that were actually unit-converted; preserve original precision otherwise
-  const resultValue = originValue !== undefined ? value.toFixed(2) : String(val)
+  const resultValue =
+    originValue !== undefined ? value.toFixed(CONVERTED_VALUE_DECIMALS) : String(val)
 
   return [
     resultValue,
     unit,
-    originValue !== undefined ? originValue.toFixed(2) : undefined,
+    originValue !== undefined ? originValue.toFixed(CONVERTED_VALUE_DECIMALS) : undefined,
     originUnit,
   ]
 }
@@ -149,5 +155,5 @@ export default ([name, values, unit, extra]: Entry): Entry => {
   newExtra.originValues = originValues
   newExtra.originUnit = originUnit
 
-  return [name, newValues, newUnit || unit, newExtra]
+  return [name, newValues, resolveBiomarkerUnit(name, newUnit || unit), newExtra]
 }

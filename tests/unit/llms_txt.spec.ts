@@ -108,8 +108,8 @@ test('outputs only latest and previous draw columns with requested exclusions', 
   // Glucose row includes latest and previous draw values with original unit
   expect(concise).toContain('| Glucose | 79.20 (4.40 mmol/L) | 81.90 (4.55 mmol/L) | mg/L |')
 
-  // APO-B wasn't tested on 2026-01-20 so its earlier date is shown in brackets
-  expect(concise).toContain('| Lipoprotein - APO-B | 69.03 | 76.49 [2025-06-15] | mg/dl |')
+  // APO-B wasn't tested on 2026-01-20 so its earlier date is shown in brackets; mg/dl normalizes to mg/dL
+  expect(concise).toContain('| Lipoprotein - APO-B | 69.03 | 76.49 [2025-06-15] | mg/dL |')
 
   // Duplicate Ferritin merged into a single row
   const ferritinRows = concise.split('\n').filter((line) => line.startsWith('| Ferritin |'))
@@ -254,4 +254,63 @@ test('llms-full.txt includes Assay / Reference Range Changes table and BH-FDR q-
   expect(full).toContain(
     '| Biomarker A | Biomarker B | r | p-value | q-value (FDR) | n | Method / Era | Flags |',
   )
+})
+
+test('applies single-source-of-truth unit fallbacks, micro normalization, eGFR casing, and fallback dates', () => {
+  const dates = ['2026/01/29', '2026/08/29', '2026/11/18']
+  const biomarkers: BioMarker[] = [
+    makeBiomarker('Weight', [67.8, 66.9, 67.4], '', {
+      tag: ['2-Metabolic'],
+      sortTag: '2-Metabolic',
+    }),
+    makeBiomarker('ALP', ['49.92', undefined, '44.59'], 'U/L', {
+      tag: ['3-Liver'],
+      sortTag: '3-Liver',
+    }),
+    makeBiomarker('eGFR-Cystatin-C', ['107.0', '113.0', '97.0'], 'ml/phút/1.73m²', {
+      tag: ['6-Kidney'],
+      sortTag: '6-Kidney',
+    }),
+    makeBiomarker('eGFR', ['78.0', '105.0', '99.0'], 'ml/phút/1.73m2', {
+      tag: ['6-Kidney'],
+      sortTag: '6-Kidney',
+    }),
+    makeBiomarker('Serum iron', ['90.12', '113.70', '102.91'], '\u03bcg/dL', {
+      tag: ['9-Mineral'],
+      sortTag: '9-Mineral',
+      hasOrigin: true,
+      originUnit: '\u03bcmol/L',
+      originValues: ['16.13', '20.35', '18.42'],
+    }),
+    makeBiomarker('PDW', ['16.6', '16.8', '16.8'], '', {
+      tag: ['7-Platelet'],
+      sortTag: '7-Platelet',
+    }),
+    makeBiomarker('PLT', ['126', '130', '123'], 'G/L', {
+      tag: ['7-Platelet'],
+      sortTag: '7-Platelet',
+    }),
+    makeBiomarker('Protein Total', ['68.8', '66.4', '63.5'], 'g/L', {
+      tag: ['3-Liver'],
+      sortTag: '3-Liver',
+    }),
+    makeBiomarker('Sleep score', [85, 85, 90], '', {
+      tag: ['b-Others'],
+      sortTag: 'b-Others',
+    }),
+  ]
+
+  const concise = generateLlmsTxt(biomarkers, dates)
+  expect(concise).toContain('| Weight | 67.4 | 66.9 | kg |')
+  expect(concise).toContain('| ALP | 44.59 | 49.92 [2026-01-29] | U/L |')
+  expect(concise).toContain('| eGFR-Cystatin-C | 97.0 | 113.0 | mL/phút/1.73m² |')
+  expect(concise).toContain('| eGFR | 99.0 | 105.0 | mL/phút/1.73m² |')
+  expect(concise).toContain(
+    '| Serum iron | 102.91 (18.42 \u00b5mol/L) | 113.70 (20.35 \u00b5mol/L) | \u00b5g/dL |',
+  )
+  expect(concise).not.toContain('\u03bc')
+  expect(concise).toContain('| PDW | 16.8 | 16.8 | - |')
+  expect(concise).toContain('| PLT | 123 | 130 | G/L |')
+  expect(concise).toContain('| Protein Total | 63.5 | 66.4 | g/L |')
+  expect(concise).toContain('| Sleep score | 90 | 85 | - |')
 })

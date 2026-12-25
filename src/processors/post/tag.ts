@@ -60,7 +60,7 @@ const tag: Record<string, string[]> = {
     'Ure',
     'Creatinin',
     'eGFR',
-    'eGFR-Cystatinc-c',
+    'eGFR-Cystatin-C',
     'eGFR (Creatinin-Cystatin C máu)',
     'BUN',
     'Cystatin C',

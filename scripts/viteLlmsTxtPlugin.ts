@@ -101,7 +101,8 @@ export function llmsTxtPlugin(): Plugin {
         normalized.includes('/src/processors/') ||
         normalized.includes('/src/utils/format.ts') ||
         normalized.includes('/src/config/correlations.ts') ||
-        normalized.includes('/src/config/assayEpochs.ts')
+        normalized.includes('/src/config/assayEpochs.ts') ||
+        normalized.includes('/src/config/biomarkerDisplay.ts')
       ) {
         generation += 1
         cachedOutputs = null

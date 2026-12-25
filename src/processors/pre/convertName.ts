@@ -1,4 +1,5 @@
 import type { Entry } from '../../types/biomarker'
+import { BIOMARKER_DISPLAY_NAME_ALIASES } from '../../config/biomarkerDisplay'
 
 const nameMapper: Record<string, string> = {
   'Số lượng hồng cầu (RBC)': 'RBC',
@@ -49,6 +50,7 @@ const nameMapper: Record<string, string> = {
   'Tỉ lệ tiểu cầu có KT lớn': 'P-LCR',
   'Tỷ lệ Prothrombin': 'Prothrombin',
   'Estradiol (E2)': 'Estradiol',
+  ...BIOMARKER_DISPLAY_NAME_ALIASES,
 }
 
 export function normalizeBiomarkerName(name: string): string {

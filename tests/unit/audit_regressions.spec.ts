@@ -257,7 +257,9 @@ test('stats NaN guards, sampling count <= 0, preProcess immutability, range open
   const iron = processed.find(([name]) => name === 'Serum iron')!
   expect(iron[2]).toBe('µg/dL')
 
-  const egfrCys = processed.find(([name]) => name === 'eGFR-Cystatinc-c')!
+  const egfrCys = processed.find(([name]) => name === 'eGFR-Cystatin-C')!
+  expect(egfrCys).toBeDefined()
+  expect(egfrCys[2]).toBe('mL/phút/1.73m²')
   expect(egfrCys[3].range).toBe('>=90')
 
   await expect(

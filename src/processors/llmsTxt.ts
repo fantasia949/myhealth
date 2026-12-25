@@ -4,6 +4,7 @@ import {
   VERIFIED_CBC_ASSAY_META,
   VERIFIED_CBC_BIOMARKER_NAMES,
 } from '../config/assayEpochs'
+import { normalizeUnitString, resolveBiomarkerUnit } from '../config/biomarkerDisplay'
 import { CORRELATION_EXCLUDED_BIOMARKERS } from '../config/correlations'
 import { computeEraAwarePairwiseMatrix, type EraAwarePairResult } from './eraCorrelation'
 import { parseFiniteNumber } from './stats'
@@ -95,8 +96,7 @@ function normalizeValue(raw: unknown): string | null {
 }
 
 function normalizeUnit(unit: unknown): string {
-  if (typeof unit !== 'string') return ''
-  return unit.trim()
+  return normalizeUnitString(unit)
 }
 
 function escapeCell(text: string): string {
@@ -343,7 +343,7 @@ function normalizeBiomarkers(biomarkers: BioMarker[], dates: string[]) {
       continue
     }
 
-    const unit = normalizeUnit(rawUnit)
+    const unit = resolveBiomarkerUnit(name, rawUnit)
     const originUnit = extra?.hasOrigin ? normalizeUnit(extra.originUnit) : undefined
 
     let record = mergedMap.get(name)

@@ -1,4 +1,5 @@
 import { getAssayMeta, getReferenceRangeForDate } from '../../config/assayEpochs'
+import { normalizeUnitString } from '../../config/biomarkerDisplay'
 import { converter } from '../pre/convertUnit'
 import { parseFiniteNumber } from '../stats'
 import type { Entry } from '../../types/biomarker'
@@ -41,7 +42,7 @@ export const range: Record<string, readonly [number, number]> = {
   Ure: [2.76, 8.07],
   Creatinin: [62, 106],
   eGFR: [90, MAX_VALUE],
-  'eGFR-Cystatinc-c': [90, MAX_VALUE],
+  'eGFR-Cystatin-C': [90, MAX_VALUE],
   'eGFR (Creatinin-Cystatin C máu)': [90, MAX_VALUE],
   BUN: [7, 20], // mg/dL
   RBC: [4.4, 4.9],
@@ -172,13 +173,7 @@ export default (entry: Entry, strict?: boolean, dates?: readonly string[]): Entr
     let min = baseRange[0]
     let max = baseRange[1]
 
-    const normalizedUnit =
-      typeof unit === 'string'
-        ? unit
-            .trim()
-            .replace(/\u03bc/g, '\u00b5')
-            .toLowerCase()
-        : ''
+    const normalizedUnit = normalizeUnitString(unit).toLowerCase()
     const displayUnit = Object.hasOwn(CONVERTED_DISPLAY_UNITS, name)
       ? CONVERTED_DISPLAY_UNITS[name].toLowerCase()
       : ''

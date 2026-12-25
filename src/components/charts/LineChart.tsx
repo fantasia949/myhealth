@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai'
 import { dataMapAtom, suppChangeDatesAtom } from '../../atom/dataAtom'
 import { labels, formattedLabels } from '../../data'
 import {
+  CBC_CHANGE_DATE,
   CBC_CHANGE_DISPLAY_DATE,
   CBC_CHANGE_LABEL,
   CBC_EPOCH_V1_ID,
@@ -398,40 +399,53 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
   return (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 mb-1">
-        {hasVerifiedRanges ? (
-          <div
-            role="group"
-            aria-label={`Value scale for ${name}`}
-            className="inline-flex rounded border border-gray-700 bg-gray-800/70 p-0.5 text-xs"
-          >
-            <button
-              type="button"
-              aria-pressed={activeScaleMode === 'raw'}
-              onClick={() => setScaleMode('raw')}
-              className={`px-2 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
-                activeScaleMode === 'raw'
-                  ? 'bg-blue-600 text-white font-medium'
-                  : 'text-gray-300 hover:text-white hover:bg-gray-700/60'
+        <div className="flex flex-wrap items-center gap-2">
+          {hasVerifiedRanges && (
+            <div
+              role="group"
+              aria-label={`Value scale for ${name}`}
+              className="inline-flex rounded border border-gray-700 bg-gray-800/70 p-0.5 text-xs"
+            >
+              <button
+                type="button"
+                aria-pressed={activeScaleMode === 'raw'}
+                onClick={() => setScaleMode('raw')}
+                className={`px-2 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                  activeScaleMode === 'raw'
+                    ? 'bg-blue-600 text-white font-medium'
+                    : 'text-gray-300 hover:text-white hover:bg-gray-700/60'
+                }`}
+              >
+                Raw Value
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeScaleMode === 'pctRI'}
+                onClick={() => setScaleMode('pctRI')}
+                className={`px-2 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
+                  activeScaleMode === 'pctRI'
+                    ? 'bg-blue-600 text-white font-medium'
+                    : 'text-gray-300 hover:text-white hover:bg-gray-700/60'
+                }`}
+              >
+                %RI (Normalized)
+              </button>
+            </div>
+          )}
+          {isCbcMarker && (
+            <span
+              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+                incompatibleScale
+                  ? 'border-amber-600/60 bg-amber-900/30 text-amber-300'
+                  : 'border-sky-700/60 bg-sky-900/30 text-sky-200'
               }`}
             >
-              Raw Value
-            </button>
-            <button
-              type="button"
-              aria-pressed={activeScaleMode === 'pctRI'}
-              onClick={() => setScaleMode('pctRI')}
-              className={`px-2 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors ${
-                activeScaleMode === 'pctRI'
-                  ? 'bg-blue-600 text-white font-medium'
-                  : 'text-gray-300 hover:text-white hover:bg-gray-700/60'
-              }`}
-            >
-              %RI (Normalized)
-            </button>
-          </div>
-        ) : (
-          <span />
-        )}
+              {incompatibleScale
+                ? `2 assay eras · đổi thang đo từ ${CBC_CHANGE_DATE}`
+                : '2 assay eras'}
+            </span>
+          )}
+        </div>
         <label className="min-h-[24px] inline-flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer select-none">
           <input
             type="checkbox"
