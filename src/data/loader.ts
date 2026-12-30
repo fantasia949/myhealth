@@ -10,7 +10,7 @@ import s260602 from './20260602'
 import s260703 from './20260703'
 import s260829 from './20260829'
 import s261118 from './20261118'
-import s261219 from './20261229'
+import s261229 from './20261229'
 import type { RawEntry } from '../types/biomarker'
 import type { Notes } from '../types/notes'
 
@@ -25,7 +25,7 @@ const snapshots = [
   ['260703', s260703],
   ['260829', s260829],
   ['261118', s261118],
-  ['261219', s261219],
+  ['261229', s261229],
 ] as const
 
 const addLabels = snapshots.map(([label]) => label)
