@@ -50,6 +50,7 @@ const nameMapper: Record<string, string> = {
   'Tỉ lệ tiểu cầu có KT lớn': 'P-LCR',
   'Tỷ lệ Prothrombin': 'Prothrombin',
   'Estradiol (E2)': 'Estradiol',
+  'Hồng cầu mạng lưới': 'Reticulocyte',
   ...BIOMARKER_DISPLAY_NAME_ALIASES,
 }
 

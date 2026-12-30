@@ -1,7 +1,7 @@
 import type { Entry } from '../../types/biomarker'
 
 const tag: Record<string, string[]> = {
-  '1-RBC': ['RBC', 'MCV', 'MCH', 'Hb', 'MCHC', 'HCT', 'RDW-CV', 'RDW-SD'],
+  '1-RBC': ['RBC', 'MCV', 'MCH', 'Hb', 'MCHC', 'HCT', 'RDW-CV', 'RDW-SD', 'Reticulocyte'],
   '2-Metabolic': [
     'Insulin',
     'Glucose',
@@ -78,6 +78,7 @@ const tag: Record<string, string[]> = {
     'TG Quick',
     'Prothrombin',
     'P-LCR',
+    'P-LCC',
   ],
   '8-WBC': [
     'WBC',
