@@ -19,7 +19,9 @@ import { CHART_PALETTE } from '../../config/chartPalette'
 import {
   DARK_TOOLTIP_STYLE,
   SAVE_AS_IMAGE_TOOLBOX,
+  buildSupplementChangeMap,
   buildSupplementMarkLine,
+  formatSupplementChangesTooltip,
 } from '../../config/echarts'
 import { computePctRI } from '../../processors/normalization'
 import { parseFiniteNumber } from '../../processors/stats'
@@ -161,6 +163,7 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
     () => (showSuppMarkers ? allSuppChangeDates : []),
     [allSuppChangeDates, showSuppMarkers],
   )
+  const suppChangeMap = useMemo(() => buildSupplementChangeMap(suppChangeDates), [suppChangeDates])
 
   const options = useMemo(() => {
     let markArea: MarkAreaComponentOption | undefined = undefined
@@ -327,9 +330,11 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
           if (!active || !active.value) {
             return ''
           }
-          const dateLabel = escapeHtml(active.value[0])
+          const rawDate = String(active.value[0])
+          const dateLabel = escapeHtml(rawDate)
           const seriesName = escapeHtml(active.seriesName)
           const rawVal = active.value[1]
+          const suppHtml = formatSupplementChangesTooltip(rawDate, suppChangeMap)
           if (
             rawVal === '-' ||
             rawVal === '' ||
@@ -338,22 +343,22 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
             rawVal === undefined ||
             Number.isNaN(rawVal)
           ) {
-            return `<strong>${dateLabel}</strong><br/>${active.marker ?? ''} ${seriesName}: <strong>No Data</strong>`
+            return `<strong>${dateLabel}</strong><br/>${active.marker ?? ''} ${seriesName}: <strong>No Data</strong>${suppHtml}`
           }
-          const info = metaByDate.get(active.value[0])
+          const info = metaByDate.get(rawDate)
           const unitStr = unit ? ` ${escapeHtml(unit)}` : ''
           if (activeScaleMode === 'pctRI' && info?.pctRI !== undefined) {
             const refLine =
               info.refMin !== undefined && info.refMax !== undefined
                 ? `<br/><span style="color:#9ca3af">Raw: ${escapeHtml(info.raw)}${unitStr} • Ref: ${info.refMin}–${info.refMax}${info.epochId ? ` [${escapeHtml(info.epochId)}]` : ''}</span>`
                 : ''
-            return `<strong>${dateLabel}</strong><br/>${active.marker ?? ''} ${seriesName}: <strong>${info.pctRI.toFixed(1)}% RI</strong>${refLine}`
+            return `<strong>${dateLabel}</strong><br/>${active.marker ?? ''} ${seriesName}: <strong>${info.pctRI.toFixed(1)}% RI</strong>${refLine}${suppHtml}`
           }
           const refNote =
             info?.refMin !== undefined && info?.refMax !== undefined
               ? `<br/><span style="color:#9ca3af">Ref: ${info.refMin}–${info.refMax}${info.epochId ? ` [${escapeHtml(info.epochId)}]` : ''}</span>`
               : ''
-          return `<strong>${dateLabel}</strong><br/>${active.marker ?? ''} ${seriesName}: <strong>${escapeHtml(rawVal)}${unitStr}</strong>${refNote}`
+          return `<strong>${dateLabel}</strong><br/>${active.marker ?? ''} ${seriesName}: <strong>${escapeHtml(rawVal)}${unitStr}</strong>${refNote}${suppHtml}`
         },
       },
       title: {
@@ -376,6 +381,7 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
     dataMax,
     unit,
     suppChangeDates,
+    suppChangeMap,
     activeScaleMode,
     hasVerifiedRanges,
     assayMeta,

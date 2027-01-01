@@ -93,4 +93,26 @@ export function buildSupplementMarkLine(dates: readonly SupplementChangeDate[]) 
   }
 }
 
+export function buildSupplementChangeMap(
+  dates: readonly SupplementChangeDate[],
+): Map<string, string> {
+  const map = new Map<string, string>()
+  for (let i = 0; i < dates.length; i++) {
+    const { xAxis, name } = dates[i]
+    if (!xAxis || !name) continue
+    const prev = map.get(xAxis)
+    map.set(xAxis, prev ? `${prev}, ${name}` : name)
+  }
+  return map
+}
+
+export function formatSupplementChangesTooltip(
+  date: string,
+  suppChangesByDate: ReadonlyMap<string, string>,
+): string {
+  const changes = suppChangesByDate.get(date)
+  if (!changes) return ''
+  return `<div style="max-width:300px;white-space:normal;color:#d1d5db;margin-top:6px;padding-top:4px;border-top:1px solid rgba(75,85,99,0.5);font-size:11px;line-height:1.35"><strong style="color:#f3f4f6">Supplement changes:</strong> ${escapeHtml(changes)}</div>`
+}
+
 export { echarts }

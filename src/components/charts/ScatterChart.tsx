@@ -7,7 +7,9 @@ import { CHART_PALETTE } from '../../config/chartPalette'
 import {
   DARK_TOOLTIP_STYLE,
   SAVE_AS_IMAGE_TOOLBOX,
+  buildSupplementChangeMap,
   buildSupplementMarkLine,
+  formatSupplementChangesTooltip,
 } from '../../config/echarts'
 import { parseFiniteNumber } from '../../processors/stats'
 import { escapeHtml } from '../../utils/escapeHtml'
@@ -15,6 +17,51 @@ import EChart from './EChart'
 
 interface ScatterChartProps {
   keys: string[]
+}
+
+const formatScatterTooltip = (params: unknown, suppChangeMap: ReadonlyMap<string, string>) => {
+  const pArray = (Array.isArray(params) ? params : [params]) as Array<{
+    value?: [string, number | string, string]
+    marker?: string
+    seriesName?: string
+  }>
+  if (pArray.length === 0) return ''
+
+  let title = ''
+  for (let i = 0; i < pArray.length; i++) {
+    const val = pArray[i]?.value
+    if (val && val[0]) {
+      title = val[0]
+      break
+    }
+  }
+
+  if (!title) return ''
+
+  let tooltipStr = `<strong>${escapeHtml(title)}</strong>`
+  let hasValidValues = false
+
+  for (let i = 0; i < pArray.length; i++) {
+    const p = pArray[i]
+    if (!p?.value) continue
+    const val = p.value[1]
+
+    if (
+      val !== null &&
+      val !== undefined &&
+      val !== '-' &&
+      val !== '' &&
+      val !== 'NaN' &&
+      !Number.isNaN(val)
+    ) {
+      const unitStr = p.value[2] ? ` ${escapeHtml(p.value[2])}` : ''
+      tooltipStr += `<br/>${p.marker ?? ''} ${escapeHtml(p.seriesName)}: <strong>${escapeHtml(val)}${unitStr}</strong>`
+      hasValidValues = true
+    }
+  }
+
+  if (!hasValidValues) return ''
+  return `${tooltipStr}${formatSupplementChangesTooltip(title, suppChangeMap)}`
 }
 
 const echartsOptions = {
@@ -33,49 +80,6 @@ const echartsOptions = {
       type: 'cross' as const,
     },
     ...DARK_TOOLTIP_STYLE,
-    formatter: (params: unknown) => {
-      const pArray = (Array.isArray(params) ? params : [params]) as Array<{
-        value?: [string, number | string, string]
-        marker?: string
-        seriesName?: string
-      }>
-      if (pArray.length === 0) return ''
-
-      let title = ''
-      for (let i = 0; i < pArray.length; i++) {
-        const val = pArray[i]?.value
-        if (val && val[0]) {
-          title = val[0]
-          break
-        }
-      }
-
-      if (!title) return ''
-
-      let tooltipStr = `<strong>${escapeHtml(title)}</strong>`
-      let hasValidValues = false
-
-      for (let i = 0; i < pArray.length; i++) {
-        const p = pArray[i]
-        if (!p?.value) continue
-        const val = p.value[1]
-
-        if (
-          val !== null &&
-          val !== undefined &&
-          val !== '-' &&
-          val !== '' &&
-          val !== 'NaN' &&
-          !Number.isNaN(val)
-        ) {
-          const unitStr = p.value[2] ? ` ${escapeHtml(p.value[2])}` : ''
-          tooltipStr += `<br/>${p.marker ?? ''} ${escapeHtml(p.seriesName)}: <strong>${escapeHtml(val)}${unitStr}</strong>`
-          hasValidValues = true
-        }
-      }
-
-      return hasValidValues ? tooltipStr : ''
-    },
   },
   legend: {
     type: 'scroll' as const,
@@ -102,6 +106,7 @@ export default memo(({ keys }: ScatterChartProps) => {
     () => (showSuppMarkers ? allSuppChangeDates : []),
     [allSuppChangeDates, showSuppMarkers],
   )
+  const suppChangeMap = useMemo(() => buildSupplementChangeMap(suppChangeDates), [suppChangeDates])
 
   const yAxes: YAXisComponentOption[] = useMemo(() => {
     const numKeys = keys.length
@@ -189,10 +194,8 @@ export default memo(({ keys }: ScatterChartProps) => {
         name: 'Supplement changes',
         type: 'line',
         yAxisIndex: 0,
-        silent: true,
         symbol: 'none',
         lineStyle: { width: 0, opacity: 0 },
-        tooltip: { show: false },
         data: [],
         markLine: buildSupplementMarkLine(suppChangeDates),
       } as unknown as ScatterSeriesOption)
@@ -208,6 +211,10 @@ export default memo(({ keys }: ScatterChartProps) => {
   const options = useMemo(
     () => ({
       ...echartsOptions,
+      tooltip: {
+        ...echartsOptions.tooltip,
+        formatter: (params: unknown) => formatScatterTooltip(params, suppChangeMap),
+      },
       xAxis: {
         ...echartsOptions.xAxis,
       },
@@ -225,7 +232,7 @@ export default memo(({ keys }: ScatterChartProps) => {
         bottom: 60,
       },
     }),
-    [yAxes, chartData, keys, gridLeft, gridRight],
+    [yAxes, chartData, keys, gridLeft, gridRight, suppChangeMap],
   )
 
   if (keys.length === 0 || !hasAnyData) {
