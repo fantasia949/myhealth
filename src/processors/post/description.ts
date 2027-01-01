@@ -32,6 +32,7 @@ const description: Record<string, string> = {
   NLR: '% Neutrophil / % Lymphocyte',
   VLDL: 'Triglyceride / 5',
   LDL: 'Total Cholesterol - HDL - VLDL',
+  'Free Testosterone - cFT': 'Vermeulen (1999) from Testosterone, SHBG, and Albumin',
 }
 
 // https://drjockers.com/functional-blood-analysis/

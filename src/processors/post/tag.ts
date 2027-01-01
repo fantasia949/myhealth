@@ -49,6 +49,7 @@ const tag: Record<string, string[]> = {
     'FT4',
     'Vitamin D Total',
     'Testosterone',
+    'Free Testosterone - cFT',
     'Cortisol',
     'DHEA.SO4',
     'SHBG',
