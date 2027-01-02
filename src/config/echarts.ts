@@ -79,6 +79,67 @@ export interface SupplementChangeDate {
   name: string
 }
 
+interface SupplementChangeGroup {
+  label: string
+  color: string
+  items: string[]
+}
+
+export function groupSupplementChanges(rawChanges: string): SupplementChangeGroup[] {
+  const increased: string[] = []
+  const added: string[] = []
+  const decreased: string[] = []
+  const removed: string[] = []
+  const beforeTest: string[] = []
+  const other: string[] = []
+
+  const tokens = rawChanges.split(',')
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i].trim()
+    if (!token) continue
+
+    if (token.startsWith('++')) {
+      const name = token.slice(2).trim()
+      if (name) increased.push(name)
+    } else if (token.startsWith('--')) {
+      const name = token.slice(2).trim()
+      if (name) decreased.push(name)
+    } else if (token.startsWith('~')) {
+      const name = token.slice(1).trim()
+      if (name) beforeTest.push(name)
+    } else if (token.startsWith('+')) {
+      const name = token.slice(1).trim()
+      if (name) added.push(name)
+    } else if (token.startsWith('-')) {
+      const name = token.slice(1).trim()
+      if (name) removed.push(name)
+    } else {
+      other.push(token)
+    }
+  }
+
+  const groups: SupplementChangeGroup[] = [
+    { label: 'Added', color: '#4ade80', items: added },
+    { label: 'Increased', color: '#60a5fa', items: increased },
+    { label: 'Removed', color: '#f87171', items: removed },
+    { label: 'Decreased', color: '#fb923c', items: decreased },
+    { label: 'Added before test', color: '#c084fc', items: beforeTest },
+    { label: 'Other', color: '#9ca3af', items: other },
+  ]
+  return groups.filter((g) => g.items.length > 0)
+}
+
+function renderSupplementGroupsHtml(rawChanges: string): string {
+  const groups = groupSupplementChanges(rawChanges)
+  if (groups.length === 0) return ''
+  return groups
+    .map(
+      (g) =>
+        `<div style="margin-top:2px"><strong style="color:${g.color}">${escapeHtml(g.label)}:</strong> ${escapeHtml(g.items.join(', '))}</div>`,
+    )
+    .join('')
+}
+
 export function buildSupplementMarkLine(dates: readonly SupplementChangeDate[]) {
   return {
     symbol: 'none',
@@ -86,8 +147,11 @@ export function buildSupplementMarkLine(dates: readonly SupplementChangeDate[]) 
     lineStyle: { color: '#6b7280', type: 'dashed' as const, width: 1, opacity: 0.6 },
     label: { show: false },
     tooltip: {
-      formatter: (param: unknown) =>
-        `<strong>Supplement change</strong><br/>${escapeHtml((param as { name?: string })?.name ?? '')}`,
+      formatter: (param: unknown) => {
+        const raw = (param as { name?: string })?.name ?? ''
+        const body = renderSupplementGroupsHtml(raw)
+        return `<div style="max-width:320px;white-space:normal;color:#d1d5db;font-size:11px;line-height:1.4"><strong style="color:#f3f4f6">Supplement changes</strong>${body}</div>`
+      },
     },
     data: [...dates],
   }
@@ -112,7 +176,9 @@ export function formatSupplementChangesTooltip(
 ): string {
   const changes = suppChangesByDate.get(date)
   if (!changes) return ''
-  return `<div style="max-width:300px;white-space:normal;color:#d1d5db;margin-top:6px;padding-top:4px;border-top:1px solid rgba(75,85,99,0.5);font-size:11px;line-height:1.35"><strong style="color:#f3f4f6">Supplement changes:</strong> ${escapeHtml(changes)}</div>`
+  const body = renderSupplementGroupsHtml(changes)
+  if (!body) return ''
+  return `<div style="max-width:320px;white-space:normal;color:#d1d5db;margin-top:6px;padding-top:4px;border-top:1px solid rgba(75,85,99,0.5);font-size:11px;line-height:1.4"><strong style="color:#f3f4f6">Supplement changes</strong>${body}</div>`
 }
 
 export { echarts }

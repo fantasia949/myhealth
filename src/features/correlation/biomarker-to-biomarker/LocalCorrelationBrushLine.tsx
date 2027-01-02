@@ -19,7 +19,12 @@ import {
 } from '../../../processors/correlationHelpers'
 import { formattedLabels } from '../../../data'
 import { CHART_PALETTE } from '../../../config/chartPalette'
-import { DARK_TOOLTIP_STYLE, buildSupplementMarkLine } from '../../../config/echarts'
+import {
+  DARK_TOOLTIP_STYLE,
+  buildSupplementChangeMap,
+  buildSupplementMarkLine,
+  formatSupplementChangesTooltip,
+} from '../../../config/echarts'
 import { escapeHtml } from '../../../utils/escapeHtml'
 import { formatCoeff, formatPValue } from '../../../utils/format'
 import EChart, { type EChartInstance } from '../../../components/charts/EChart'
@@ -152,6 +157,10 @@ export default memo(
       const allowed = new Set(rangeLabels)
       return allSuppChangeDates.filter((d) => allowed.has(d.xAxis))
     }, [allSuppChangeDates, showSuppMarkers, isGlobalFiltered, rangeLabels])
+    const suppChangeMap = useMemo(
+      () => buildSupplementChangeMap(suppChangeDates),
+      [suppChangeDates],
+    )
 
     // Align trajectories over rangeLabels (z-scores for Pearson, pairwise complete-case ranks for Spearman)
     const trajectoryData = useMemo(() => {
@@ -404,7 +413,8 @@ export default memo(
           ...DARK_TOOLTIP_STYLE,
           formatter: (params: unknown) => {
             if (!Array.isArray(params) || params.length === 0) return ''
-            const dateStr = escapeHtml(String((params[0] as { name?: string })?.name ?? ''))
+            const rawDate = String((params[0] as { name?: string })?.name ?? '')
+            const dateStr = escapeHtml(rawDate)
             let html = `<strong>${dateStr}</strong><br/>`
             for (const raw of params) {
               const p = raw as { value?: unknown[]; marker?: string; seriesName?: string }
@@ -417,7 +427,7 @@ export default memo(
                 : 'N/A'
               html += `${p?.marker ?? ''} ${escapeHtml(String(p?.seriesName ?? ''))}: <strong>${displayVal}</strong><br/>`
             }
-            return html
+            return `${html}${formatSupplementChangesTooltip(rawDate, suppChangeMap)}`
           },
         },
         legend: {
@@ -487,8 +497,6 @@ export default memo(
           {
             type: 'line',
             data: [],
-            silent: true,
-            tooltip: { show: false },
             markArea: {
               silent: true,
               data: markAreaPoints,
@@ -505,6 +513,7 @@ export default memo(
       stats,
       method,
       suppChangeDates,
+      suppChangeMap,
       rangeLabels,
     ])
 

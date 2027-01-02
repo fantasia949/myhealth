@@ -18,6 +18,11 @@ import {
   filterCorrelationEligible,
   parseBiomarkerNumericSeries,
 } from '../../src/processors/correlationHelpers'
+import {
+  buildSupplementChangeMap,
+  formatSupplementChangesTooltip,
+  groupSupplementChanges,
+} from '../../src/config/echarts'
 import type { BioMarker } from '../../src/types/biomarker'
 
 const makeMarker = (
@@ -334,5 +339,46 @@ test.describe('gist service guards', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+})
+
+test.describe('supplement tooltip helpers', () => {
+  test('groups changes by prefix and escapes supplement change HTML cleanly', () => {
+    const groups = groupSupplementChanges(
+      '++magnesium, +creatine, --digest-enzyme, -ginkgo, ~cardio, ~-coffee, <script>',
+    )
+    expect(groups.map((g) => [g.label, g.items])).toEqual([
+      ['Added', ['creatine']],
+      ['Increased', ['magnesium']],
+      ['Removed', ['ginkgo']],
+      ['Decreased', ['digest-enzyme']],
+      ['Added before test', ['cardio', '-coffee']],
+      ['Other', ['<script>']],
+    ])
+
+    const map = buildSupplementChangeMap([
+      { xAxis: '2025/10/15', name: '+creatine, -ginkgo, ++vitamin-c' },
+      { xAxis: '2025/10/15', name: '--zinc, ~cardio, <script>' },
+      { xAxis: '', name: 'ignored' },
+    ])
+    expect(map.get('2025/10/15')).toBe('+creatine, -ginkgo, ++vitamin-c, --zinc, ~cardio, <script>')
+    expect(map.has('')).toBe(false)
+
+    const html = formatSupplementChangesTooltip('2025/10/15', map)
+    expect(html).toContain('Supplement changes')
+    expect(html).toContain('Added:')
+    expect(html).toContain('creatine')
+    expect(html).toContain('Increased:')
+    expect(html).toContain('vitamin-c')
+    expect(html).toContain('Removed:')
+    expect(html).toContain('ginkgo')
+    expect(html).toContain('Decreased:')
+    expect(html).toContain('zinc')
+    expect(html).toContain('Added before test:')
+    expect(html).toContain('cardio')
+    expect(html).toContain('Other:')
+    expect(html).toContain('&lt;script&gt;')
+    expect(html).not.toContain('<script>')
+    expect(formatSupplementChangesTooltip('2025/01/01', map)).toBe('')
   })
 })

@@ -256,7 +256,7 @@ export default memo(({ name, values, rangeStr }: LineChartProps) => {
           if (item?.name === CBC_CHANGE_LABEL) {
             return `<strong>${escapeHtml(CBC_CHANGE_DISPLAY_DATE)}</strong><br/>${escapeHtml(CBC_CHANGE_LABEL)}`
           }
-          return `<strong>Supplement change</strong><br/>${escapeHtml(item?.name ?? '')}`
+          return baseMarkLine.tooltip.formatter(param)
         },
       },
       data: markLineData,
