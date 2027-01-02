@@ -73,17 +73,18 @@ export default {
     '+gingseng',
     '-nac',
     '+magnolia',
-    '+polygonatum', // hoang tinh
+    '-testo-binaural',
+    '+polygonatum-sibiricum',
   ],
   review: ['work-leg', 'mien', '+khoai lang', 'preload-glucose', ''],
   plan: [
     '+delphidin',
     '+cacao',
-    '+incarin',
+    '+icariin',
     '+HMB',
     '-fucoidan',
-    '+ngoc-truc',
-    '+sinh-dia',
+    '+polygonatum-odoratum',
+    '+rehmannia-glutinosa',
     '++DHEA',
   ],
 } satisfies RawEntry

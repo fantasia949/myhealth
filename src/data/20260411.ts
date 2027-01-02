@@ -71,7 +71,7 @@ export default {
     '+taurine',
     '+tongkat-ali',
     '-ashwagandha',
-    '-incarin',
+    '-icariin',
     '~leg-day',
     '+oyster',
     '-pregnenolone',

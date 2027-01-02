@@ -194,7 +194,7 @@ test('enrichTime handles ~- exclusions and strips trailing ? from transient toke
   const notes: Notes = {
     '20250101': {
       date: '2025-01-01',
-      items: ['fish-oil', '+incarin?', 'cold?'],
+      items: ['fish-oil', '+icariin?', 'cold?'],
       supps: [],
     },
     '20250201': {
@@ -205,7 +205,7 @@ test('enrichTime handles ~- exclusions and strips trailing ? from transient toke
   }
 
   const enriched = enrichTime(notes)
-  expect(enriched['20250101'].supps).toEqual(['fish-oil', 'incarin', 'cold'])
+  expect(enriched['20250101'].supps).toEqual(['fish-oil', 'icariin', 'cold'])
   expect(enriched['20250201'].supps).toEqual(['creatine'])
 })
 

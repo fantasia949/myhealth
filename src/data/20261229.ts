@@ -287,8 +287,8 @@ export default {
     ['Sleep score', 86],
   ],
   notes: <UpdateNote[]>[
-    '+ngoc-cau',
-    '+phuc-linh',
+    '+cynomorium-songaricum',
+    '+poria-cocos',
     '+lipoic-acid',
     '+blueberry',
     '+curcumin',

@@ -69,7 +69,7 @@ export default {
     '+inositol',
     '+sea-buckthon',
     '+gastrodia-elata',
-    '+urolithin',
+    '+urolithin-a',
     '-tmg',
     '-benfotiamine',
     '-theanine',
@@ -87,7 +87,7 @@ export default {
     '2 dose vitamin-c lower uric',
     'inositol does not have effect',
     'tongkat-ali confirmed not affect testosterone',
-    'New: garlic, urolithin, sea-buckthon',
+    'New: garlic, urolithin-a, sea-buckthon',
   ],
   plan: ['++DHEA', '+bromelain'],
 } satisfies RawEntry
