@@ -1,4 +1,5 @@
 import { getPhenotypicAge, getPhenotypicAge2 } from './phenoAge'
+import { getFreeTestosteroneVermeulen } from './vermeulen'
 import { labels } from '../../data'
 import { BioMarker } from '../../types/biomarker'
 import { TG_HDL_MGDL_TO_MMOL } from '../pre/convertUnit'
@@ -34,6 +35,11 @@ const recipes: Recipe[] = [
     'TIBC',
     ['TIBC', 'TSAT', 'Serum iron'],
     (_v0, tsat, iron) => `${((iron / tsat) * 100 * 0.1791).toFixed(2)}`,
+  ],
+  [
+    'Free Testosterone - cFT',
+    ['Testosterone', 'SHBG', 'Albumin'],
+    (t, shbg, alb) => getFreeTestosteroneVermeulen(t, shbg, alb).toFixed(1),
   ],
 ]
 
@@ -148,9 +154,16 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
             if (rawTgHdlRatios && fieldValues[1] !== 0) {
               rawTgHdlRatios[i] = fieldValues[0] / fieldValues[1]
             }
-            const computed = needsAge
-              ? func(...fieldValues, getAge(dates[i]))
-              : func(...fieldValues)
+            const computed =
+              name === 'Free Testosterone - cFT'
+                ? getFreeTestosteroneVermeulen(fieldValues[0], fieldValues[1], fieldValues[2], {
+                    testosteroneUnit: entryUnitMap.get('Testosterone'),
+                    shbgUnit: entryUnitMap.get('SHBG'),
+                    albuminUnit: entryUnitMap.get('Albumin'),
+                  }).toFixed(1)
+                : needsAge
+                  ? func(...fieldValues, getAge(dates[i]))
+                  : func(...fieldValues)
             values[i] = Number.isFinite(Number(computed)) ? computed : null
           } catch {
             values[i] = null
@@ -229,7 +242,14 @@ export default (entries: BioMarker[], dates: string[] = labels): BioMarker[] => 
         }
       }
     } else {
-      const unit = name === 'VLDL' ? 'mg/dL' : name === 'TIBC' ? 'µmol/L' : ''
+      const unit =
+        name === 'VLDL'
+          ? 'mg/dL'
+          : name === 'TIBC'
+            ? 'µmol/L'
+            : name === 'Free Testosterone - cFT'
+              ? 'pmol/L'
+              : ''
       data.push([name, values, unit, extra as BioMarker[3]])
     }
   }

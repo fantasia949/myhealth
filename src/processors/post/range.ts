@@ -28,6 +28,7 @@ export const range: Record<string, readonly [number, number]> = {
   Homocysteine: [5, 10],
   NLR: [1.2, 2],
   Testosterone: [8.64, 29],
+  'Free Testosterone - cFT': [170, 690],
   TSH: [0.27, 4.2],
   AST: [10, 30],
   ALT: [10, 26],
